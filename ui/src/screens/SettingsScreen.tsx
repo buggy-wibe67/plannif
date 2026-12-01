@@ -210,6 +210,35 @@ export function SettingsScreen() {
           </section>
 
           <section className="card">
+            <h2>Pause des professeurs</h2>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={draft.teacher_lunch.enabled}
+                onChange={(e) => update((s) => (s.teacher_lunch.enabled = e.target.checked))}
+              />
+              Exiger une pause déjeuner pour les professeurs
+            </label>
+            {draft.teacher_lunch.enabled && (
+              <label className="inline-form">
+                Durée minimale
+                <select value={draft.teacher_lunch.min_duration} onChange={(e) => update((s) => (s.teacher_lunch.min_duration = Number(e.target.value)))}>
+                  {timeOptions(step, 180, step).map((m) => (
+                    <option key={m} value={m}>
+                      {fmtDuration(m)}
+                    </option>
+                  ))}
+                </select>
+                dans la fenêtre {fmtRange(draft.lunch.window_start, draft.lunch.window_end)}
+              </label>
+            )}
+            <p className="muted small">
+              Règle distincte de celle des élèves, désactivée par défaut : la pause de 1h30 des classes ne s'applique pas automatiquement aux
+              professeurs.
+            </p>
+          </section>
+
+          <section className="card">
             <h2>Génération et préférences</h2>
             <div className="form-grid">
               <label>

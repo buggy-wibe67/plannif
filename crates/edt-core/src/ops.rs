@@ -53,7 +53,7 @@ fn edit_key(i: &Issue) -> String {
     match i.code.as_str() {
         // Ces problèmes sont identifiés par leur portée (classe, jour, semaine, matière),
         // pas par la liste des cours, afin de permettre une réparation progressive.
-        codes::PAUSE_DEJEUNER | codes::VOLUME_DEPASSE => {
+        codes::PAUSE_DEJEUNER | codes::PROF_PAUSE_DEJEUNER | codes::VOLUME_DEPASSE => {
             format!("{}|{:?}|{:?}|{:?}", i.code, i.class_ids, i.subject_ids, i.slots)
         }
         _ => i.key(),
@@ -396,6 +396,9 @@ pub fn set_settings(project: &mut Project, settings: Settings) -> OpResult<()> {
     }
     if l.window_start >= l.window_end {
         return Err(Refusal::new(codes::PARAM_DEJEUNER, "Le début de la fenêtre déjeuner doit précéder sa fin."));
+    }
+    if settings.teacher_lunch.min_duration == 0 || settings.teacher_lunch.min_duration % step != 0 {
+        return Err(Refusal::new(codes::PARAM_DEJEUNER, "La pause des professeurs doit être un multiple du pas de la grille."));
     }
     if settings.generation.time_limit_seconds == 0 || settings.generation.time_limit_seconds > 3600 {
         return Err(Refusal::new(codes::SAISIE_INVALIDE, "La limite de temps doit être comprise entre 1 et 3600 secondes."));
