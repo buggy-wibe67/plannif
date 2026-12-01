@@ -11,13 +11,13 @@ use crate::time::Minutes;
 pub const DEFAULT_STEP: Minutes = 30;
 
 /// Paramètres initiaux : lundi–vendredi, 08h00–17h00, samedi désactivé,
-/// pause de 90 min dans la fenêtre 11h00–13h00.
+/// pause de 90 min dans la fenêtre 11h00–13h30.
 pub fn default_settings() -> Settings {
     let days = (0u8..6).map(|d| DayConfig { day: d, enabled: d < 5, start: 8 * 60, end: 17 * 60, closed_slots: vec![] }).collect();
     Settings {
         grid_step: DEFAULT_STEP,
         days,
-        lunch: LunchSettings { min_duration: 90, window_start: 11 * 60, window_end: 13 * 60 },
+        lunch: LunchSettings { min_duration: 90, window_start: 11 * 60, window_end: 13 * 60 + 30 },
         generation: GenerationSettings { time_limit_seconds: 20 },
         preferences: PreferenceSettings { week_balance_tolerance: 60 },
     }

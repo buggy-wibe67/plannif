@@ -154,15 +154,6 @@ pub struct LunchSettings {
     pub window_end: Minutes,
 }
 
-impl LunchSettings {
-    /// Heure de séparation matin / après-midi : milieu de la fenêtre déjeuner.
-    /// Un cours commençant avant cette heure est « du matin », un cours finissant
-    /// après elle est « de l'après-midi ».
-    pub fn midday(&self) -> Minutes {
-        (self.window_start + self.window_end) / 2
-    }
-}
-
 /// Paramètres de la génération automatique.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GenerationSettings {

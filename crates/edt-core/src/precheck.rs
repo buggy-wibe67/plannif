@@ -58,11 +58,10 @@ pub fn day_capacity(day: &DayConfig, step: Minutes, lunch: &LunchSettings) -> Mi
     if !day.enabled {
         return 0;
     }
-    let mid = lunch.midday();
+    // Toute journée avec cours doit laisser une plage libre de `min_duration` dans la
+    // fenêtre : on retire le minimum de minutes ouvertes qu'une telle plage peut couvrir.
     let all = open_minutes(day, step, 0, 24 * 60);
-    let morning_only = open_minutes(day, step, 0, mid);
-    let afternoon_only = open_minutes(day, step, mid, 24 * 60);
-    let mut best = morning_only.max(afternoon_only);
+    let mut best = 0;
     if lunch.window_end >= lunch.window_start + lunch.min_duration {
         let mut g = lunch.window_start;
         let mut min_lost = Minutes::MAX;

@@ -210,20 +210,24 @@ impl Constraint for NoOverlap {
 /// Résultat de l'analyse du déjeuner pour une classe, un jour et une semaine.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LunchState {
-    /// Cours uniquement le matin, uniquement l'après-midi, ou aucun cours.
+    /// Aucun cours ce jour-là.
     NotNeeded,
-    /// Pause respectée : plus longue plage libre dans la fenêtre.
-    Ok { start: Minutes, end: Minutes },
+    /// Pause respectée : plus longue plage libre dans la fenêtre. `between_lessons` indique
+    /// qu'elle sépare des cours (journée complète) : elle est alors affichée ; pour une
+    /// demi-journée (plage avant le premier ou après le dernier cours), rien n'est affiché.
+    Ok { start: Minutes, end: Minutes, between_lessons: bool },
     /// Pause impossible : plus longue plage libre trouvée (éventuellement vide).
     Violated { longest: Option<(Minutes, Minutes)> },
 }
 
-/// Analyse du déjeuner à partir des cours d'une journée (une classe, une semaine).
+/// Analyse du déjeuner à partir des cours d'une journée (une classe ou un professeur, une semaine).
+///
+/// Règle : dès qu'une journée comporte au moins un cours, il doit exister une plage libre
+/// continue d'au moins `min_duration` entièrement comprise dans la fenêtre
+/// `[window_start, window_end]`. Cette plage peut se situer entre deux cours, avant le
+/// premier cours ou après le dernier (demi-journée). Aucune notion de « milieu de journée ».
 pub fn lunch_for_day(lessons: &[&Lesson], lunch: &LunchSettings) -> LunchState {
-    let mid = lunch.midday();
-    let morning = lessons.iter().any(|l| l.start < mid);
-    let afternoon = lessons.iter().any(|l| l.end() > mid);
-    if !(morning && afternoon) {
+    if lessons.is_empty() {
         return LunchState::NotNeeded;
     }
     // Plages libres dans la fenêtre [window_start, window_end].
@@ -250,7 +254,11 @@ pub fn lunch_for_day(lessons: &[&Lesson], lunch: &LunchSettings) -> LunchState {
         consider(cursor, lunch.window_end, &mut best);
     }
     match best {
-        Some((s, e)) if e - s >= lunch.min_duration => LunchState::Ok { start: s, end: e },
+        Some((s, e)) if e - s >= lunch.min_duration => LunchState::Ok {
+            start: s,
+            end: e,
+            between_lessons: lessons.iter().any(|l| l.end() <= s) && lessons.iter().any(|l| l.start >= e),
+        },
         other => LunchState::Violated { longest: other },
     }
 }

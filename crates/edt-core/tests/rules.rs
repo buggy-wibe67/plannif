@@ -122,6 +122,30 @@ fn creneau_ferme_mercredi_apres_midi() {
     assert_eq!(ops::add_lesson(&mut p, &draft(c, fr, 2, h(13, 0), 60, WeekPattern::Both)).unwrap_err().code, codes::CRENEAU_FERME);
 }
 
+/// Projet 5e avec des cours posés directement (sans passer par l'éditeur).
+fn with_lessons(spec: &[(u8, u32, u32, WeekPattern)]) -> (Project, u32) {
+    let (mut p, c) = project_5e();
+    let fr = subject_id(&p, "FRA");
+    for (i, &(day, start, duration, weeks)) in spec.iter().enumerate() {
+        p.lessons.push(Lesson { id: 1000 + i as u32, class_id: c, subject_id: fr, day, start, duration, weeks, locked: false });
+    }
+    (p, c)
+}
+
+fn lunch_errors(p: &Project) -> usize {
+    validate(p).issues.iter().filter(|i| i.code == codes::PAUSE_DEJEUNER).count()
+}
+
+fn shown_lunches(p: &Project, c: u32, day: u8) -> Vec<(Week, u32, u32)> {
+    validate(p).lunches.iter().filter(|l| l.class_id == c && l.day == day).map(|l| (l.week, l.start, l.end)).collect()
+}
+
+#[test]
+fn fenetre_dejeuner_par_defaut() {
+    let (p, _) = project_5e();
+    assert_eq!((p.settings.lunch.min_duration, p.settings.lunch.window_start, p.settings.lunch.window_end), (90, h(11, 0), h(13, 30)));
+}
+
 #[test]
 fn seance_de_10h_a_11h30_puis_pause() {
     let (mut p, c) = project_5e();
@@ -152,44 +176,77 @@ fn seance_de_90_minutes_refusee_a_un_autre_horaire() {
 }
 
 #[test]
-fn pauses_dejeuner_valides_et_invalides() {
+fn trois_pauses_minimales_autorisees() {
+    use WeekPattern::Both;
+    // 11h00–12h30
+    let (p, c) = with_lessons(&[(0, h(10, 0), 60, Both), (0, h(12, 30), 60, Both)]);
+    assert_eq!(lunch_errors(&p), 0);
+    assert_eq!(shown_lunches(&p, c, 0), vec![(Week::Even, h(11, 0), h(12, 30)), (Week::Odd, h(11, 0), h(12, 30))]);
+    // 11h30–13h00
+    let (p, c) = with_lessons(&[(0, h(10, 30), 60, Both), (0, h(13, 0), 60, Both)]);
+    assert_eq!(lunch_errors(&p), 0);
+    assert_eq!(shown_lunches(&p, c, 0)[0], (Week::Even, h(11, 30), h(13, 0)));
+    // 12h00–13h30 : reprise exactement à 13h30.
+    let (p, c) = with_lessons(&[(0, h(11, 0), 60, Both), (0, h(13, 30), 60, Both)]);
+    assert_eq!(lunch_errors(&p), 0);
+    assert_eq!(shown_lunches(&p, c, 0)[0], (Week::Even, h(12, 0), h(13, 30)));
+    // Pause plus longue dans la fenêtre : 11h00–13h30.
+    let (p, c) = with_lessons(&[(0, h(10, 0), 60, Both), (0, h(13, 30), 60, Both)]);
+    assert_eq!(lunch_errors(&p), 0);
+    assert_eq!(shown_lunches(&p, c, 0)[0], (Week::Even, h(11, 0), h(13, 30)));
+}
+
+#[test]
+fn pause_trop_courte_ou_hors_fenetre() {
+    use WeekPattern::Both;
+    // 11h30–12h30 : 1h seulement.
+    let (p, _) = with_lessons(&[(0, h(10, 30), 60, Both), (0, h(12, 30), 60, Both)]);
+    assert_eq!(lunch_errors(&p), 1);
+    // Plage libre 13h30–15h00, mais hors fenêtre : dans 11h00–13h30, seule 12h00–12h30 est libre.
+    let (p, _) = with_lessons(&[(0, h(11, 0), 60, Both), (0, h(12, 30), 60, Both), (0, h(15, 0), 60, Both)]);
+    assert_eq!(lunch_errors(&p), 1);
+    // Journée 08h00–12h30 : il ne reste que 12h30–13h30 (1h) dans la fenêtre.
+    let (p, _) = with_lessons(&[
+        (0, h(8, 0), 60, Both),
+        (0, h(9, 0), 60, Both),
+        (0, h(10, 0), 60, Both),
+        (0, h(11, 0), 60, Both),
+        (0, h(11, 30), 60, Both),
+    ]);
+    assert!(lunch_errors(&p) >= 1);
+}
+
+#[test]
+fn journee_du_matin_seulement() {
+    use WeekPattern::Both;
+    // 08h00–12h00 sans cours l'après-midi : pause 12h00–13h30 après le dernier cours, non affichée.
+    let (p, c) = with_lessons(&[(0, h(8, 0), 60, Both), (0, h(9, 0), 60, Both), (0, h(10, 0), 60, Both), (0, h(11, 0), 60, Both)]);
+    assert_eq!(lunch_errors(&p), 0);
+    assert!(shown_lunches(&p, c, 0).is_empty());
+}
+
+#[test]
+fn journee_de_l_apres_midi_seulement() {
+    use WeekPattern::Both;
+    // 13h30–17h00 sans cours le matin : pause 11h00–13h30 avant le premier cours, non affichée.
+    let (p, c) = with_lessons(&[(0, h(13, 30), 60, Both), (0, h(14, 30), 60, Both), (0, h(15, 30), 60, Both), (0, h(16, 30), 30, Both)]);
+    assert_eq!(lunch_errors(&p), 0);
+    assert!(shown_lunches(&p, c, 0).is_empty());
+    // Une journée commençant à 13h00 ne laisse que 11h00–13h00 : toujours valide (2h).
+    let (p, _) = with_lessons(&[(0, h(13, 0), 60, Both)]);
+    assert_eq!(lunch_errors(&p), 0);
+}
+
+#[test]
+fn le_meme_controle_pour_l_editeur() {
     let (mut p, c) = project_5e();
     let fr = subject_id(&p, "FRA");
     let math = subject_id(&p, "MATH");
-    let hg = subject_id(&p, "HG");
-    // Pause 11h00–12h30 : valide.
-    ops::add_lesson(&mut p, &draft(c, fr, 0, h(10, 0), 60, WeekPattern::Both)).unwrap();
-    ops::add_lesson(&mut p, &draft(c, math, 0, h(12, 30), 60, WeekPattern::Both)).unwrap();
-    assert!(codes_of(&p).is_empty());
-    // Pause réduite à 11h00–12h00 : refusée.
-    let err = ops::add_lesson(&mut p, &draft(c, hg, 0, h(12, 0), 60, WeekPattern::Odd));
-    // 12h00–13h00 chevauche MATH 12h30 : on teste plutôt un autre jour.
-    assert!(err.is_err());
-    ops::add_lesson(&mut p, &draft(c, fr, 1, h(10, 0), 60, WeekPattern::Both)).unwrap();
-    let err = ops::add_lesson(&mut p, &draft(c, math, 1, h(12, 0), 60, WeekPattern::Both)).unwrap_err();
+    ops::add_lesson(&mut p, &draft(c, fr, 1, h(10, 30), 60, WeekPattern::Both)).unwrap();
+    let err = ops::add_lesson(&mut p, &draft(c, math, 1, h(12, 30), 60, WeekPattern::Both)).unwrap_err();
     assert_eq!(err.code, codes::PAUSE_DEJEUNER);
-    // Journée uniquement le matin (jusqu'à 12h00) : pas de pause requise.
-    ops::add_lesson(&mut p, &draft(c, math, 1, h(11, 0), 60, WeekPattern::Both)).unwrap();
-    assert!(codes_of(&p).is_empty());
-    // La pause est vérifiée par semaine : un cours en semaine impaire 11h30–12h30 casse la pause du mardi impair.
-    ops::add_lesson(&mut p, &draft(c, hg, 1, h(14, 0), 60, WeekPattern::Even)).unwrap_err(); // matin 8h-12h + 14h : pause 12h–13h trop courte
-                                                                                             // Pause 11h30–13h00 : valide.
-    ops::add_lesson(&mut p, &draft(c, hg, 3, h(10, 30), 60, WeekPattern::Both)).unwrap();
-    ops::add_lesson(&mut p, &draft(c, hg, 3, h(13, 0), 60, WeekPattern::Even)).unwrap();
-    assert!(codes_of(&p).is_empty());
-    // Journée uniquement l'après-midi : pas de pause requise.
-    let mut q = p.clone();
-    q.lessons.push(Lesson {
-        id: 900,
-        class_id: c,
-        subject_id: hg,
-        day: 4,
-        start: h(12, 0),
-        duration: 60,
-        weeks: WeekPattern::Odd,
-        locked: false,
-    });
-    assert!(!codes_of(&q).contains(&codes::PAUSE_DEJEUNER.to_string()));
+    assert!(err.message.contains("13h30"), "{}", err.message);
+    ops::add_lesson(&mut p, &draft(c, math, 1, h(13, 0), 60, WeekPattern::Both)).unwrap();
 }
 
 #[test]
@@ -200,17 +257,17 @@ fn pause_differente_selon_la_semaine() {
     let hg = subject_id(&p, "HG");
     ops::add_lesson(&mut p, &draft(c, fr, 0, h(8, 0), 60, WeekPattern::Both)).unwrap();
     ops::add_lesson(&mut p, &draft(c, math, 0, h(14, 0), 60, WeekPattern::Both)).unwrap();
-    // Semaine paire : 11h00–12h00 laisserait seulement 12h00–13h00 libre -> refus.
-    let err = ops::add_lesson(&mut p, &draft(c, fr, 0, h(11, 0), 60, WeekPattern::Even)).unwrap_err();
+    // Semaine paire : 10h30–11h30 puis 12h30–13h30 laisseraient seulement 11h30–12h30 : refus.
+    ops::add_lesson(&mut p, &draft(c, fr, 0, h(10, 30), 60, WeekPattern::Even)).unwrap();
+    let err = ops::add_lesson(&mut p, &draft(c, hg, 0, h(12, 30), 60, WeekPattern::Even)).unwrap_err();
     assert_eq!(err.code, codes::PAUSE_DEJEUNER);
     assert!(err.message.contains("semaine paire"), "{}", err.message);
-    // Pause 11h30–13h00 en semaine paire, 11h00–12h30 en semaine impaire.
-    ops::add_lesson(&mut p, &draft(c, fr, 0, h(10, 30), 60, WeekPattern::Even)).unwrap();
+    // Semaine impaire : cours 12h30–13h30 -> pause 11h00–12h30.
     ops::add_lesson(&mut p, &draft(c, hg, 0, h(12, 30), 60, WeekPattern::Odd)).unwrap();
     let r = validate(&p);
     assert_eq!(r.error_count, 0, "{:?}", r.issues);
     let get = |w: Week| r.lunches.iter().find(|l| l.class_id == c && l.day == 0 && l.week == w).map(|l| (l.start, l.end));
-    assert_eq!(get(Week::Even), Some((h(11, 30), h(13, 0))));
+    assert_eq!(get(Week::Even), Some((h(11, 30), h(13, 30))));
     assert_eq!(get(Week::Odd), Some((h(11, 0), h(12, 30))));
 }
 

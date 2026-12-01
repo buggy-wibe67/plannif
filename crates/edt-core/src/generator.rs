@@ -550,21 +550,11 @@ fn build_problem(project: &Project, class: &Class) -> ClassProblem {
         }
     }
     let lunch_s = &s.lunch;
-    let mid = lunch_s.midday();
-    let mut morning = 0u128;
-    let mut afternoon = 0u128;
-    for k in 0..(24 * 60 / step) {
-        if k * step < mid {
-            morning |= 1u128 << k;
-        }
-        if (k + 1) * step > mid {
-            afternoon |= 1u128 << k;
-        }
-    }
     let lunch = LunchMasks {
+        // Toute journée comportant au moins un cours exige la pause (règle V2).
         needed: true,
-        morning,
-        afternoon,
+        morning: u128::MAX,
+        afternoon: u128::MAX,
         window: bits(slot(lunch_s.window_start), slot(lunch_s.window_end)),
         min_slots: (lunch_s.min_duration / step).max(1),
     };

@@ -203,9 +203,9 @@ export function SettingsScreen() {
             </div>
             {lunchInfo && <p className={lunchInfo.ok ? "muted small" : "error-text"}>{lunchInfo.text}</p>}
             <p className="muted small">
-              La pause est exigée pour chaque classe et chaque journée (par semaine) comportant des cours le matin et l'après-midi : une plage libre
-              continue d'au moins la durée minimale, entièrement comprise dans la fenêtre. Matin = cours commençant avant{" "}
-              {fmtTime(Math.floor((draft.lunch.window_start + draft.lunch.window_end) / 2))} ; après-midi = cours finissant après cette heure.
+              Pour chaque classe et chaque journée de cours (par semaine), une plage libre continue d'au moins la durée minimale doit exister,
+              entièrement comprise dans la fenêtre. Elle peut se situer entre deux cours, avant le premier cours ou après le dernier (demi-journée :
+              aucun bloc déjeuner n'est alors affiché). Une reprise exactement à la fin de la fenêtre est autorisée.
             </p>
           </section>
 

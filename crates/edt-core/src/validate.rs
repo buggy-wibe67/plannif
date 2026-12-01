@@ -181,7 +181,9 @@ pub fn validate(project: &Project) -> Report {
         for day in 0u8..7 {
             for w in Week::ALL {
                 let ls = ctx.day_lessons(class.id, day, w);
-                if let crate::constraints::LunchState::Ok { start, end } = lunch_for_day(&ls, &project.settings.lunch) {
+                if let crate::constraints::LunchState::Ok { start, end, between_lessons: true } =
+                    lunch_for_day(&ls, &project.settings.lunch)
+                {
                     lunches.push(LunchBlock { class_id: class.id, week: w, day, start, end });
                 }
             }

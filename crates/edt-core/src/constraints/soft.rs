@@ -65,7 +65,7 @@ impl Constraint for Gaps {
                             continue;
                         }
                         let pause = match lunch_for_day(&ls, lunch) {
-                            LunchState::Ok { start, end } => Some((start, end)),
+                            LunchState::Ok { start, end, .. } => Some((start, end)),
                             _ => None,
                         };
                         let closed = ctx.project.settings.day(day).map(|d| d.closed_slots.clone()).unwrap_or_default();

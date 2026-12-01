@@ -60,23 +60,30 @@ salles, groupes, cours partagés, vacances et dates réelles, récréations.
 
 ## Pause du midi
 
-Pour chaque classe, chaque jour et **chaque semaine** :
+Pour chaque classe, chaque jour et **chaque semaine** comportant au moins un cours :
 
-- la journée « comporte des cours le matin et l'après-midi » si un cours commence avant
-  le **milieu de la fenêtre** (12h00 par défaut) et qu'un cours se termine après ce
-  milieu ;
-- dans ce cas, il faut une plage libre continue d'au moins `min_duration` (90 min)
-  entièrement comprise dans `[window_start, window_end]` (11h00–13h00) ; aucun cours ne
-  la chevauche ;
-- au pas de 30 min, pauses minimales possibles : 11h00–12h30 et 11h30–13h00 ; une pause
-  plus longue est permise dans la fenêtre ;
-- la pause affichée est la plus longue plage libre dans la fenêtre ; elle peut différer
-  selon la classe et la semaine ;
-- journée uniquement le matin ou uniquement l'après-midi : pas de pause exigée.
+- il doit exister une plage libre continue d'au moins `min_duration` (90 min par défaut)
+  **entièrement comprise** dans `[window_start, window_end]` (11h00–13h30 par défaut) ;
+  aucun cours ne la chevauche ;
+- cette plage peut se situer entre deux cours, **avant le premier cours** ou **après le
+  dernier cours** (demi-journée travaillée) ; il n'y a plus de notion de « milieu de
+  journée » (règle V2, remplace la convention V1) ;
+- au pas de 30 min, pauses minimales possibles : 11h00–12h30, 11h30–13h00, 12h00–13h30 ;
+  une pause plus longue est permise dans la fenêtre ; une reprise exactement à 13h30 est
+  autorisée ;
+- exemples valides : journée 08h00–12h00 seule (pause 12h00–13h30 après le dernier
+  cours) ; journée 13h30–17h00 seule (pause avant le premier cours) ;
+- exemples invalides : 11h30–12h30 seulement de libre ; journée 08h00–12h30 (il ne reste
+  que 12h30–13h30) ;
+- la pause **affichée** est la plus longue plage libre dans la fenêtre, uniquement
+  lorsqu'elle sépare deux cours (journée complète) ; aucune pause n'est affichée pour
+  une demi-journée ; elle peut différer selon la classe et la semaine ;
+- le générateur, l'éditeur manuel et le validateur appliquent la même règle.
 
-Hypothèse : le découpage matin / après-midi au milieu de la fenêtre est une convention de
-la V1 (un cours 11h00–13h00 seul dans la journée est donc à la fois du matin et de
-l'après-midi, et viole la pause).
+Projets V1 : les paramètres enregistrés (par ex. fenêtre 11h00–13h00) sont conservés tels
+quels et restent modifiables dans « Paramètres et contraintes ». Avec la nouvelle règle,
+une demi-journée finissant à 12h00 et une fenêtre 11h00–13h00 laisse moins de 90 min :
+élargir la fenêtre à 13h30 si nécessaire.
 
 Paramètres : durée minimale, début et fin de la fenêtre. Si la fenêtre est plus courte que
 la durée minimale, l'écran Paramètres et les contrôles préalables l'expliquent avant toute
@@ -88,7 +95,7 @@ génération (`PARAM_DEJEUNER`).
   heures de fin imposées).
 - Profil initial : 60 min ; 90 min uniquement si la séance se termine à 11h30 ; 120 min
   pour l'EPS ; 30 min désactivées (activables par matière).
-- Ex. : 10h00–11h30 (90 min) valide, suivi d'une pause 11h30–13h00 ; 08h00–09h30 refusé
+- Ex. : 10h00–11h30 (90 min) valide, suivi d'une pause 11h30–13h00 (ou plus longue) ; 08h00–09h30 refusé
   (`FIN_DE_SEANCE_NON_AUTORISEE`).
 - Le générateur ne crée jamais de séance de 30 min si cette durée n'est pas autorisée.
 

@@ -72,8 +72,8 @@ export function HelpScreen() {
           <li>Un cours « toutes les semaines » occupe le même jour et le même horaire en semaine paire et impaire.</li>
           <li>Les chevauchements sont vérifiés sur les semaines réellement concernées.</li>
           <li>
-            Pause déjeuner : pour chaque classe et chaque journée comportant des cours le matin et l'après-midi, une plage libre continue d'au moins
-            1h30 entièrement comprise entre 11h00 et 13h00 (valeurs modifiables). Elle peut différer selon la classe et la semaine.
+            Pause déjeuner : pour chaque classe et chaque journée de cours, une plage libre continue d'au moins
+            1h30 entièrement comprise entre 11h00 et 13h30 (valeurs modifiables) : 11h00–12h30, 11h30–13h00 ou 12h00–13h30 au minimum. Elle peut se situer avant le premier ou après le dernier cours pour une demi-journée, et différer selon la classe et la semaine.
           </li>
           <li>
             Durées initiales : séances de 1h ; 1h30 seulement si la séance se termine à 11h30 ; 2h pour l'EPS ; 30 min désactivées (activables par
