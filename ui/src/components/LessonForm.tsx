@@ -46,6 +46,8 @@ export function LessonForm({ project, classId, report, lesson, initial, onClose 
   const rule = subject?.durations.find((r) => r.minutes === draft.duration && r.enabled);
   const vol = report?.subjects.find((s) => s.subject_id === draft.subject_id);
   const days = project.settings.days.filter((d) => d.enabled);
+  const teacherId = cls.assignments[String(draft.subject_id)];
+  const teacher = project.teachers.find((t) => t.id === teacherId);
   const lockedPositionChange =
     lesson?.locked &&
     (draft.day !== lesson.day || draft.start !== lesson.start || draft.duration !== lesson.duration || draft.weeks !== lesson.weeks || draft.subject_id !== lesson.subject_id);
@@ -128,6 +130,12 @@ export function LessonForm({ project, classId, report, lesson, initial, onClose 
           {rule && rule.allowed_ends.length > 0 && ` — séance de ${fmtDuration(rule.minutes)} autorisée uniquement si elle se termine à ${rule.allowed_ends.map(fmtTime).join(" ou ")}`}
           {vol && ` — ${subject?.name} : attendu ${fmtDuration(vol.cycle_expected)} sur le cycle, placé ${fmtDuration(vol.cycle_placed)}`}
         </p>
+        {project.teachers.length > 0 && (
+          <p className="small">
+            Professeur : {teacher ? <strong>{teacher.name}</strong> : <span className="warn-text">aucun professeur affecté à cet enseignement</span>}
+            {teacher && <span className="muted"> — ses disponibilités et ses autres cours sont vérifiés.</span>}
+          </p>
+        )}
         <fieldset className="radio-group">
           <legend>Occurrence</legend>
           {(["both", "even", "odd"] as WeekPattern[]).map((w) => (

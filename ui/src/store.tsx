@@ -4,7 +4,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BackendError } from "./api/backend";
 import { api } from "./api/client";
-import type { Issue, JobStatus, StateView } from "./api/types";
+import type { Issue, JobStatus, StateView, Week } from "./api/types";
 
 export type Screen = "projects" | "classes" | "subjects" | "teachers" | "assignments" | "settings" | "timetable" | "validation" | "help";
 
@@ -41,6 +41,14 @@ interface Store {
   setSelectedClassId: (id: number | null) => void;
   job: JobStatus | null;
   setJob: (j: JobStatus | null) => void;
+  /** Vue de l'écran Emplois du temps : par classe ou par professeur. */
+  ttView: "class" | "teacher";
+  setTtView: (v: "class" | "teacher") => void;
+  selectedTeacherId: number | null;
+  setSelectedTeacherId: (id: number | null) => void;
+  /** Accès à un problème : ouvre la bonne vue et met les cours concernés en évidence. */
+  focusIssue: (i: Issue) => void;
+  highlight: { ids: number[]; week: Week | null; stamp: number } | null;
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -58,6 +66,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null);
   const [selectedClassId, setSelectedClassId] = useState<number | null>(null);
   const [job, setJob] = useState<JobStatus | null>(null);
+  const [ttView, setTtView] = useState<"class" | "teacher">("class");
+  const [selectedTeacherId, setSelectedTeacherId] = useState<number | null>(null);
+  const [highlight, setHighlight] = useState<Store["highlight"]>(null);
   const nextId = useRef(1);
 
   const dismiss = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
@@ -133,6 +144,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       .catch(() => {});
   }, []);
 
+  const focusIssue = useCallback(
+    (i: Issue) => {
+      if (!state) return;
+      const lesson = state.project.lessons.find((l) => i.lesson_ids.includes(l.id));
+      if (i.teacher_ids.length > 0 && (ttView === "teacher" || !lesson)) {
+        setTtView("teacher");
+        setSelectedTeacherId(i.teacher_ids[0]);
+      } else if (lesson) {
+        setTtView("class");
+        setSelectedClassId(lesson.class_id);
+      } else if (i.class_ids.length > 0) {
+        setTtView("class");
+        setSelectedClassId(i.class_ids[0]);
+      }
+      const week = i.slots.find((sl) => sl.week)?.week ?? (lesson && lesson.weeks !== "both" ? lesson.weeks : null);
+      setHighlight({ ids: i.lesson_ids, week: week ?? null, stamp: Date.now() });
+      setScreen("timetable");
+    },
+    [state, ttView],
+  );
+
   // Garde une classe sélectionnée valide.
   useEffect(() => {
     if (!state) return;
@@ -159,8 +191,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setSelectedClassId,
       job,
       setJob,
+      ttView,
+      setTtView,
+      selectedTeacherId,
+      setSelectedTeacherId,
+      focusIssue,
+      highlight,
     }),
-    [state, screen, toasts, notify, dismiss, run, attempt, confirm, confirmRequest, answerConfirm, selectedClassId, job],
+    [state, screen, toasts, notify, dismiss, run, attempt, confirm, confirmRequest, answerConfirm, selectedClassId, job, ttView, selectedTeacherId, focusIssue, highlight],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

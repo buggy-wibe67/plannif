@@ -3,7 +3,7 @@
 
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
-import type { Issue, Outcome } from "../api/types";
+import type { GenerationMode, Issue, Outcome } from "../api/types";
 import { IssueList } from "../screens/SettingsScreen";
 import { useStore } from "../store";
 import { fmtDuration } from "../util/time";
@@ -31,15 +31,17 @@ export function GenerationDialog({ classId, onClose, onPreview }: { classId: num
   const [scope, setScope] = useState<"class" | "all">(classId !== null ? "class" : "all");
   const [seconds, setSeconds] = useState(project.settings.generation.time_limit_seconds);
   const [pre, setPre] = useState<Issue[] | null>(null);
+  const hasTeachers = project.teachers.length > 0;
+  const [mode, setMode] = useState<GenerationMode>(hasTeachers ? "with_teachers" : "classes_only");
   const classIds = scope === "class" && classId !== null ? [classId] : null;
   const className = project.classes.find((c) => c.id === classId)?.name;
   const lockedCount = project.lessons.filter((l) => l.locked && (classIds === null || classIds.includes(l.class_id))).length;
   const replacedCount = project.lessons.filter((l) => !l.locked && (classIds === null || classIds.includes(l.class_id))).length;
 
   useEffect(() => {
-    if (!job || job.result) api.precheck(classIds ?? undefined).then(setPre).catch(() => setPre(null));
+    if (!job || job.result) api.precheck(classIds ?? undefined, mode).then(setPre).catch(() => setPre(null));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scope]);
+  }, [scope, mode]);
 
   // Suivi de la tâche en arrière-plan (l'interface reste utilisable).
   useEffect(() => {
@@ -55,7 +57,7 @@ export function GenerationDialog({ classId, onClose, onPreview }: { classId: num
   }, [job?.running, job?.job_id, setJob]);
 
   const start = async () => {
-    const r = await attempt(() => api.startGeneration(classIds, seconds));
+    const r = await attempt(() => api.startGeneration(classIds, seconds, mode));
     if (r) setJob({ job_id: r.job_id, running: true, elapsed_ms: 0, nodes: 0, classes_done: 0, classes_total: 0, result: null });
   };
 
@@ -76,6 +78,7 @@ export function GenerationDialog({ classId, onClose, onPreview }: { classId: num
   };
 
   const blocking = (pre ?? []).filter((i) => i.severity === "error");
+  const missing = (pre ?? []).filter((i) => i.code === "AFFECTATION_MANQUANTE");
   const result = job?.result;
 
   return (
@@ -85,6 +88,25 @@ export function GenerationDialog({ classId, onClose, onPreview }: { classId: num
 
         {!job && (
           <>
+            <fieldset className="radio-group">
+              <legend>Mode de génération</legend>
+              <label className="check">
+                <input type="radio" checked={mode === "classes_only"} onChange={() => setMode("classes_only")} />
+                Répartition des classes seules (comme en V1 : les professeurs sont ignorés)
+              </label>
+              <label className="check">
+                <input type="radio" checked={mode === "with_teachers"} disabled={!hasTeachers} onChange={() => setMode("with_teachers")} />
+                Génération avec professeurs (conflits et disponibilités vérifiés entre toutes les classes)
+                {!hasTeachers && <span className="muted small"> — aucun professeur</span>}
+              </label>
+            </fieldset>
+            {mode === "with_teachers" && missing.length > 0 && (
+              <p className="warn-box">
+                {missing.length === 1 ? "Une classe a" : `${missing.length} classes ont`} des enseignements sans professeur : ils seront placés sans
+                contrainte de professeur et le résultat ne sera <strong>pas</strong> un emploi du temps complet avec professeurs. Complétez d'abord les
+                affectations pour une génération complète.
+              </p>
+            )}
             <fieldset className="radio-group">
               <legend>Classes à générer</legend>
               {classId !== null && (
@@ -148,7 +170,7 @@ export function GenerationDialog({ classId, onClose, onPreview }: { classId: num
 
         {result && (
           <>
-            <div className={`outcome outcome-${OUTCOME_CLASS[result.outcome]}`}>
+            <div className={`outcome outcome-${result.outcome === "complete" && result.mode === "with_teachers" && !result.teachers_complete ? "warn" : OUTCOME_CLASS[result.outcome]}`}>
               <strong>{result.title}</strong>
               <p>{result.message}</p>
               <p className="muted small">

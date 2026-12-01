@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
-use edt_core::defaults::{demo_input, new_project, NewProjectInput};
+use edt_core::defaults::{demo_project, new_project, NewProjectInput};
 use edt_core::format::{export_json, import_json};
 use edt_core::generator::{generate, GenerationControl, GenerationMode, GenerationRequest, GenerationResult, Outcome};
 use edt_core::issues::{codes, Issue};
@@ -111,6 +111,16 @@ fn param<T: DeserializeOwned>(v: Value) -> ApiResult<T> {
     serde_json::from_value(v).map_err(|e| ApiError::new(codes::SAISIE_INVALIDE, format!("Paramètres invalides : {e}")))
 }
 
+/// État enregistré d'un projet : un planning complet dont les enseignements ne sont pas
+/// tous affectés n'est jamais enregistré comme « complet » s'il a des professeurs.
+fn project_status(p: &Project) -> &'static str {
+    let r = validate(p);
+    if r.status == PlanningStatus::Complete && !p.teachers.is_empty() && !r.teachers_ready {
+        return "complete_classes";
+    }
+    status_str(r.status)
+}
+
 fn status_str(s: PlanningStatus) -> &'static str {
     match s {
         PlanningStatus::Complete => "complete",
@@ -195,7 +205,7 @@ impl AppService {
     }
 
     fn save_project(&self, p: &Project) -> ApiResult<()> {
-        let status = status_str(validate(p).status);
+        let status = project_status(p);
         lock(&self.store).save(p, status)?;
         Ok(())
     }
@@ -221,12 +231,13 @@ impl AppService {
         Ok(self.set_open(p, false))
     }
 
-    /// Crée le projet de démonstration (une classe par niveau) avec un emploi du temps généré.
+    /// Crée le projet de démonstration (une classe par niveau, professeurs partagés) avec un
+    /// emploi du temps généré en mode « avec professeurs ».
     pub fn create_demo_project(&self) -> ApiResult<StateView> {
-        let mut p = new_project(self.new_project_id(), &demo_input());
+        let mut p = demo_project(self.new_project_id());
         let r = generate(
             &p,
-            &GenerationRequest { class_ids: None, time_limit_ms: 10_000, mode: Default::default() },
+            &GenerationRequest { class_ids: None, time_limit_ms: 20_000, mode: GenerationMode::WithTeachers },
             &GenerationControl::default(),
         );
         if let (Outcome::Complete, Some(prop)) = (r.outcome, r.proposal) {
@@ -245,7 +256,7 @@ impl AppService {
     pub fn save(&self) -> ApiResult<StateView> {
         let mut guard = lock(&self.open);
         let o = guard.as_mut().ok_or_else(no_project)?;
-        let status = status_str(validate(&o.project).status);
+        let status = project_status(&o.project);
         lock(&self.store).save(&o.project, status)?;
         o.dirty = false;
         Ok(AppService::view(o))
@@ -294,7 +305,7 @@ impl AppService {
         if p.id.trim().is_empty() || store.exists(&p.id)? {
             p.id = self.new_project_id();
         }
-        let status = status_str(validate(&p).status);
+        let status = project_status(&p);
         let mut store = store;
         store.save(&p, status)?;
         drop(store);

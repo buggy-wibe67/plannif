@@ -3,6 +3,7 @@
 import { call } from "./backend";
 import type {
   AppInfo,
+  GenerationMode,
   Issue,
   JobStatus,
   LessonDraft,
@@ -59,9 +60,9 @@ export const api = {
   setLockedAll: (class_id: number | null, locked: boolean) => call<StateView>("set_locked_all", { class_id, locked }),
   clearUnlocked: (class_id: number | null) => call<StateView>("clear_unlocked", { class_id }),
 
-  precheck: (class_ids?: number[]) => call<Issue[]>("precheck", { class_ids }),
-  startGeneration: (class_ids: number[] | null, time_limit_seconds: number) =>
-    call<{ job_id: number }>("start_generation", { class_ids, time_limit_seconds }),
+  precheck: (class_ids?: number[], mode: GenerationMode = "classes_only") => call<Issue[]>("precheck", { class_ids, mode }),
+  startGeneration: (class_ids: number[] | null, time_limit_seconds: number, mode: GenerationMode) =>
+    call<{ job_id: number }>("start_generation", { class_ids, time_limit_seconds, mode }),
   generationStatus: (job_id: number) => call<JobStatus>("generation_status", { job_id }),
   cancelGeneration: (job_id: number) => call<null>("cancel_generation", { job_id }),
   acceptProposal: (job_id: number) => call<StateView>("accept_proposal", { job_id }),

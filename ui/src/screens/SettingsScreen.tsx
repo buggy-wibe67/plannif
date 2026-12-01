@@ -16,12 +16,17 @@ function TimeSelect({ value, onChange, from = 6 * 60, to = 20 * 60, step, label 
   );
 }
 
-export function IssueList({ issues, empty }: { issues: Issue[]; empty?: string }) {
+export function IssueList({ issues, empty, onOpen }: { issues: Issue[]; empty?: string; onOpen?: (i: Issue) => void }) {
   if (issues.length === 0) return empty ? <p className="ok-text">{empty}</p> : null;
   return (
     <ul className="issue-list">
       {issues.map((i, k) => (
-        <li key={k} className={`issue issue-${i.severity}`}>
+        <li
+          key={k}
+          className={`issue issue-${i.severity} ${onOpen && i.lesson_ids.length > 0 ? "clickable" : ""}`}
+          title={onOpen && i.lesson_ids.length > 0 ? "Afficher les cours concernés" : undefined}
+          onClick={() => onOpen && i.lesson_ids.length > 0 && onOpen(i)}
+        >
           <span className="issue-code">{i.code}</span>
           <span>{i.message}</span>
         </li>

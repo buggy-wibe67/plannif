@@ -1,21 +1,22 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { Issue } from "../api/types";
-import { StatusBadge } from "../App";
+import { overallStatus, StatusBadge } from "../App";
 import { useStore } from "../store";
 import { fmtDuration } from "../util/time";
 import { IssueList } from "./SettingsScreen";
 
 export function ValidationScreen() {
-  const { state, setScreen, setSelectedClassId } = useStore();
+  const { state, setScreen, setSelectedClassId, focusIssue } = useStore();
   const [pre, setPre] = useState<Issue[] | null>(null);
   useEffect(() => {
-    if (state) api.precheck().then(setPre).catch(() => setPre(null));
+    if (state) api.precheck(undefined, state.project.teachers.length > 0 ? "with_teachers" : "classes_only").then(setPre).catch(() => setPre(null));
   }, [state?.revision]);
   if (!state) return null;
   const { report, project } = state;
   const by = (sev: Issue["severity"]) => report.issues.filter((i) => i.severity === sev);
-  const errors = by("error");
+  const errors = by("error").filter((i) => !i.code.startsWith("PROF_"));
+  const teacherConflicts = by("error").filter((i) => i.code.startsWith("PROF_"));
   const incompletes = by("incomplete");
   const warnings = by("warning");
 
@@ -23,12 +24,12 @@ export function ValidationScreen() {
     <div className="screen">
       <header className="screen-header">
         <h1>Validation</h1>
-        <StatusBadge status={report.status} />
+        <StatusBadge status={overallStatus(report, project.teachers.length)} />
       </header>
       <div className="summary-row">
-        <div className={`summary ${errors.length ? "bad" : "ok"}`}>
-          <div className="summary-number">{errors.length}</div>
-          <div>contrainte(s) obligatoire(s) violée(s)</div>
+        <div className={`summary ${errors.length + teacherConflicts.length ? "bad" : "ok"}`}>
+          <div className="summary-number">{errors.length + teacherConflicts.length}</div>
+          <div>contrainte(s) obligatoire(s) violée(s){teacherConflicts.length > 0 ? `, dont ${teacherConflicts.length} conflit(s) de professeurs` : ""}</div>
         </div>
         <div className={`summary ${incompletes.length ? "warn" : "ok"}`}>
           <div className="summary-number">{incompletes.length}</div>
@@ -86,16 +87,32 @@ export function ValidationScreen() {
 
       <section className="card">
         <h2>Contraintes obligatoires</h2>
-        <IssueList issues={errors} empty="Toutes les contraintes obligatoires sont respectées." />
+        <IssueList issues={errors} onOpen={focusIssue} empty="Toutes les contraintes obligatoires des classes sont respectées." />
       </section>
+      {project.teachers.length > 0 && (
+        <section className="card">
+          <h2>Professeurs</h2>
+          {!report.teachers_ready && (
+            <p className="warn-box small">
+              {report.unassigned.length > 0
+                ? `${report.unassigned.length} enseignement(s) sans professeur : le planning ne peut pas être considéré comme complet avec professeurs.`
+                : "Des affectations sont incompatibles avec les matières des professeurs."}{" "}
+              <button className="link" onClick={() => setScreen("assignments")}>
+                Voir les affectations
+              </button>
+            </p>
+          )}
+          <IssueList issues={teacherConflicts} onOpen={focusIssue} empty="Aucun conflit de professeur (chevauchement, indisponibilité)." />
+        </section>
+      )}
       <section className="card">
         <h2>Heures restantes</h2>
-        <IssueList issues={incompletes} empty="Tous les volumes sont placés." />
+        <IssueList issues={incompletes} onOpen={focusIssue} empty="Tous les volumes sont placés." />
       </section>
       <section className="card">
         <h2>Préférences</h2>
         <p className="muted small">Les préférences ne rendent jamais un planning invalide. Pénalité totale : {report.preference_penalty}.</p>
-        <IssueList issues={warnings} empty="Toutes les préférences sont satisfaites." />
+        <IssueList issues={warnings} onOpen={focusIssue} empty="Toutes les préférences sont satisfaites." />
       </section>
       <section className="card">
         <h2>Contrôles avant génération</h2>

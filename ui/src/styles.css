@@ -976,3 +976,39 @@ details {
   margin-left: auto;
   flex-wrap: wrap;
 }
+
+/* Vue professeur et conflits */
+.tt-cell.unavailable {
+  background: repeating-linear-gradient(45deg, #fbe2e2, #fbe2e2 4px, #fff4f4 4px, #fff4f4 8px);
+}
+.tt-secondary {
+  font-size: 0.85em;
+  font-weight: 600;
+  opacity: 0.9;
+}
+.tt-lesson.highlight {
+  outline: 3px solid #1f2a44;
+  outline-offset: 1px;
+  z-index: 4;
+  animation: pulse 1s ease-in-out 3;
+}
+@keyframes pulse {
+  50% {
+    transform: scale(1.03);
+  }
+}
+.issue.clickable {
+  cursor: pointer;
+}
+.issue.clickable:hover {
+  filter: brightness(0.97);
+}
+.view-toggle {
+  margin-right: 4px;
+}
+.warn-box {
+  background: var(--warn-soft);
+  border-left: 4px solid var(--warn);
+  padding: 8px 10px;
+  border-radius: 6px;
+}

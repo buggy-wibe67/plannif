@@ -191,7 +191,7 @@ export interface ProjectSummary {
   id: string;
   name: string;
   school_year: string;
-  status: PlanningStatus;
+  status: PlanningStatus | "complete_classes";
   class_count: number;
   lesson_count: number;
   updated_at: number;
@@ -203,6 +203,8 @@ export interface NewProjectInput {
   class_counts: [number, number, number, number];
   wednesday_afternoon_off: boolean;
 }
+
+export type GenerationMode = "classes_only" | "with_teachers";
 
 export type Outcome = "complete" | "partial" | "infeasible" | "time_limit" | "cancelled" | "internal_error";
 export type ClassStatus = "complete" | "infeasible" | "time_limit" | "cancelled" | "not_searched";
@@ -216,10 +218,13 @@ export interface ClassResult {
   nodes: number;
   elapsed_ms: number;
   explanation: string;
+  component_size: number;
 }
 
 export interface GenerationResult {
   outcome: Outcome;
+  mode: GenerationMode;
+  teachers_complete: boolean;
   title: string;
   message: string;
   classes: ClassResult[];

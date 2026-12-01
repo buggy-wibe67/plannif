@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
-import type { Lesson, Week, WeekPattern } from "../api/types";
+import type { Issue, Lesson, Week, WeekPattern } from "../api/types";
 import { StatusBadge } from "../App";
 import { GenerationDialog } from "../components/GenerationDialog";
 import { LessonForm } from "../components/LessonForm";
@@ -9,30 +9,111 @@ import { VolumePanel } from "../components/VolumePanel";
 import { useStore } from "../store";
 import { fmtDuration } from "../util/time";
 
+const SEVERITY_LABEL: Record<string, string> = { error: "Erreur", incomplete: "À placer", warning: "Préférence" };
+
+function IssuesPanel({ issues, onOpen }: { issues: Issue[]; onOpen: (i: Issue) => void }) {
+  const errors = issues.filter((i) => i.severity === "error");
+  return (
+    <section className="card">
+      <h2>
+        Problèmes ({issues.length}){errors.length > 0 && <span className="error-text small"> — {errors.length} conflit(s)</span>}
+      </h2>
+      {issues.length === 0 ? (
+        <p className="ok-text">Aucun problème.</p>
+      ) : (
+        <ul className="issue-list">
+          {issues.map((i, k) => (
+            <li
+              key={k}
+              className={`issue issue-${i.severity} ${i.lesson_ids.length > 0 ? "clickable" : ""}`}
+              title={i.lesson_ids.length > 0 ? "Afficher les cours concernés" : undefined}
+              onClick={() => i.lesson_ids.length > 0 && onOpen(i)}
+            >
+              <span className="issue-code">{SEVERITY_LABEL[i.severity]}</span>
+              <span>{i.message}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 export function TimetableScreen() {
-  const { state, run, confirm, selectedClassId, setSelectedClassId, job, setJob, attempt } = useStore();
+  const {
+    state,
+    run,
+    confirm,
+    selectedClassId,
+    setSelectedClassId,
+    selectedTeacherId,
+    setSelectedTeacherId,
+    ttView: view,
+    setTtView: setView,
+    focusIssue,
+    highlight,
+    job,
+    setJob,
+    attempt,
+  } = useStore();
   const [week, setWeek] = useState<Week>("even");
   const [form, setForm] = useState<{ lesson: Lesson | null; initial: { day: number; start: number; weeks: WeekPattern } | null } | null>(null);
   const [genOpen, setGenOpen] = useState(false);
   const [preview, setPreview] = useState(false);
-  if (!state) return null;
-  const project = state.project;
+  const [highlightIds, setHighlightIds] = useState<Set<number>>(new Set());
+
+  // Accès depuis une liste de problèmes : bonne semaine + cours mis en évidence.
+  useEffect(() => {
+    if (!highlight) return;
+    if (highlight.week) setWeek(highlight.week);
+    setHighlightIds(new Set(highlight.ids));
+    const t = setTimeout(() => setHighlightIds(new Set()), 4000);
+    return () => clearTimeout(t);
+  }, [highlight]);
+
+  const teachers = state?.project.teachers ?? [];
+  useEffect(() => {
+    if (selectedTeacherId === null || !teachers.some((t) => t.id === selectedTeacherId)) setSelectedTeacherId(teachers[0]?.id ?? null);
+  }, [teachers, selectedTeacherId, setSelectedTeacherId]);
+
+  const project = state?.project;
+  const teacherOf = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const c of project?.classes ?? []) for (const [sid, tid] of Object.entries(c.assignments)) map.set(`${c.id}-${sid}`, tid);
+    return (l: Lesson) => map.get(`${l.class_id}-${l.subject_id}`);
+  }, [project?.classes]);
+
+  if (!state || !project) return null;
   const cls = project.classes.find((c) => c.id === selectedClassId);
+  const teacher = project.teachers.find((t) => t.id === selectedTeacherId);
+  const teacherView = view === "teacher" && !!teacher;
 
   const proposal = preview ? job?.result?.proposal : null;
-  const previewReport = preview ? job?.result?.report : null;
-  const report = previewReport ?? state.report;
+  const report = (preview ? job?.result?.report : null) ?? state.report;
   const allLessons = proposal ? proposal.lessons : project.lessons;
-  const classLessons = allLessons.filter((l) => l.class_id === selectedClassId);
-  const weekLessons = classLessons.filter((l) => l.weeks === "both" || l.weeks === week);
-  const lunches = report.lunches.filter((l) => l.class_id === selectedClassId && l.week === week);
+  const viewLessons = teacherView ? allLessons.filter((l) => teacherOf(l) === teacher!.id) : allLessons.filter((l) => l.class_id === selectedClassId);
+  const weekLessons = viewLessons.filter((l) => l.weeks === "both" || l.weeks === week);
+  const lunches = teacherView ? [] : report.lunches.filter((l) => l.class_id === selectedClassId && l.week === week);
   const classReport = report.classes.find((c) => c.class_id === selectedClassId);
-  const classIssues = report.issues.filter((i) => selectedClassId !== null && i.class_ids.includes(selectedClassId));
-  const errorIds = new Set(classIssues.filter((i) => i.severity === "error").flatMap((i) => i.lesson_ids));
-  const loadOf = (w: Week) => classLessons.filter((l) => l.weeks === "both" || l.weeks === w).reduce((a, l) => a + l.duration, 0);
+  const teacherReport = teacher ? report.teachers.find((t) => t.teacher_id === teacher.id) : undefined;
+  const viewIssues = teacherView
+    ? report.issues.filter((i) => i.teacher_ids.includes(teacher!.id))
+    : report.issues.filter((i) => selectedClassId !== null && i.class_ids.includes(selectedClassId));
+  const errorIds = new Set(viewIssues.filter((i) => i.severity === "error").flatMap((i) => i.lesson_ids));
+  const loadOf = (w: Week) => viewLessons.filter((l) => l.weeks === "both" || l.weeks === w).reduce((a, l) => a + l.duration, 0);
+  const unavailable = teacherView ? new Set((week === "even" ? teacher!.unavailable_even : teacher!.unavailable_odd).map((s) => `${s.day}-${s.start}`)) : undefined;
+  const short = (sid: number) => project.subjects.find((s) => s.id === sid)?.short_name ?? "?";
+  const className = (id: number) => project.classes.find((c) => c.id === id)?.name ?? "?";
+  const secondary = teacherView
+    ? (l: Lesson) => className(l.class_id)
+    : (l: Lesson) => {
+        const tid = teacherOf(l);
+        return tid === undefined ? "sans prof." : (project.teachers.find((t) => t.id === tid)?.short_name ?? "?");
+      };
 
   const drop = (l: Lesson, day: number, start: number) => {
-    // En cas de refus, le moteur renvoie une explication et la position précédente est conservée.
+    // Le moteur vérifie les contraintes de la classe ET du professeur ; en cas de refus,
+    // il renvoie une explication et la position précédente est conservée.
     run(() => api.moveLesson(l.id, day, start));
   };
 
@@ -63,8 +144,31 @@ export function TimetableScreen() {
     <div className="screen timetable-screen">
       <header className="screen-header">
         <div className="toolbar">
-          <label className="inline-form">
-            Classe
+          <div className="segmented view-toggle" role="group" aria-label="Vue">
+            <button className={!teacherView ? "active" : ""} onClick={() => setView("class")}>
+              Classe
+            </button>
+            <button
+              className={teacherView ? "active" : ""}
+              disabled={project.teachers.length === 0}
+              title={project.teachers.length === 0 ? "Aucun professeur" : undefined}
+              onClick={() => setView("teacher")}
+            >
+              Professeur
+            </button>
+          </div>
+          {teacherView ? (
+            <select value={selectedTeacherId ?? ""} onChange={(e) => setSelectedTeacherId(Number(e.target.value))} aria-label="Professeur">
+              {project.teachers.map((t) => {
+                const conflicts = report.issues.some((i) => i.severity === "error" && i.teacher_ids.includes(t.id));
+                return (
+                  <option key={t.id} value={t.id}>
+                    {t.name} ({t.short_name}){conflicts ? " ⚠" : ""}
+                  </option>
+                );
+              })}
+            </select>
+          ) : (
             <select value={selectedClassId ?? ""} onChange={(e) => setSelectedClassId(Number(e.target.value))} aria-label="Classe">
               {project.classes.map((c) => {
                 const st = report.classes.find((r) => r.class_id === c.id)?.status;
@@ -76,7 +180,7 @@ export function TimetableScreen() {
                 );
               })}
             </select>
-          </label>
+          )}
           <div className="segmented" role="group" aria-label="Semaine">
             <button className={week === "even" ? "active" : ""} onClick={() => setWeek("even")}>
               Semaine paire <span className="muted small">{fmtDuration(loadOf("even"))}</span>
@@ -85,28 +189,32 @@ export function TimetableScreen() {
               Semaine impaire <span className="muted small">{fmtDuration(loadOf("odd"))}</span>
             </button>
           </div>
-          {classReport && <StatusBadge status={classReport.status} />}
+          {!teacherView && classReport && <StatusBadge status={classReport.status} />}
         </div>
         {!proposal && (
           <div className="actions">
-            <button className="btn" onClick={() => setForm({ lesson: null, initial: null })}>
-              Ajouter un cours
-            </button>
-            <button className="btn" onClick={() => run(() => api.setLockedAll(selectedClassId, true), `Tous les cours de ${cls?.name} sont verrouillés.`)}>
-              Tout verrouiller
-            </button>
-            <button className="btn" onClick={() => run(() => api.setLockedAll(selectedClassId, false), `Cours de ${cls?.name} déverrouillés.`)}>
-              Tout déverrouiller
-            </button>
-            <button
-              className="btn"
-              onClick={async () => {
-                if (await confirm(`Supprimer tous les cours non verrouillés de ${cls?.name} ?`, "Vider", true))
-                  run(() => api.clearUnlocked(selectedClassId), "Cours non verrouillés supprimés.");
-              }}
-            >
-              Vider
-            </button>
+            {!teacherView && (
+              <>
+                <button className="btn" onClick={() => setForm({ lesson: null, initial: null })}>
+                  Ajouter un cours
+                </button>
+                <button className="btn" onClick={() => run(() => api.setLockedAll(selectedClassId, true), `Tous les cours de ${cls?.name} sont verrouillés.`)}>
+                  Tout verrouiller
+                </button>
+                <button className="btn" onClick={() => run(() => api.setLockedAll(selectedClassId, false), `Cours de ${cls?.name} déverrouillés.`)}>
+                  Tout déverrouiller
+                </button>
+                <button
+                  className="btn"
+                  onClick={async () => {
+                    if (await confirm(`Supprimer tous les cours non verrouillés de ${cls?.name} ?`, "Vider", true))
+                      run(() => api.clearUnlocked(selectedClassId), "Cours non verrouillés supprimés.");
+                  }}
+                >
+                  Vider
+                </button>
+              </>
+            )}
             <button className="btn primary" onClick={() => setGenOpen(true)}>
               Générer…
             </button>
@@ -140,9 +248,16 @@ export function TimetableScreen() {
           </button>
         </div>
       )}
-      {classReport?.status === "incomplete" && !proposal && (
+      {!teacherView && classReport?.status === "incomplete" && !proposal && (
         <p className="incomplete-note">
           Planning incomplet : {fmtDuration(classReport.total_remaining)} restent à placer sur le cycle. Il peut être enregistré tel quel.
+        </p>
+      )}
+      {teacherView && (
+        <p className="muted small">
+          Vue du professeur : cours de toutes ses classes (classe indiquée dans chaque cours). Les créneaux hachurés en rouge sont ses
+          indisponibilités pour la semaine affichée. Glissez un cours pour le déplacer : les contraintes de la classe et du professeur sont
+          vérifiées.
         </p>
       )}
 
@@ -154,50 +269,72 @@ export function TimetableScreen() {
             lessons={weekLessons}
             lunches={lunches}
             errorLessonIds={errorIds}
+            highlightIds={highlightIds}
+            unavailable={unavailable}
+            secondary={project.teachers.length > 0 || teacherView ? secondary : undefined}
             readOnly={!!proposal}
             onLessonClick={(l) => !proposal && setForm({ lesson: l, initial: null })}
-            onEmptyClick={(day, start) => setForm({ lesson: null, initial: { day, start, weeks: "both" } })}
+            onEmptyClick={(day, start) => !teacherView && setForm({ lesson: null, initial: { day, start, weeks: "both" } })}
             onDrop={drop}
           />
-          <p className="muted small">
-            Cliquez sur une case libre pour ajouter un cours, sur un cours pour le modifier ; faites-le glisser pour le déplacer. Les cours d'une
-            seule semaine ont un bord en pointillés. 🔒 = verrouillé (conservé lors des régénérations).
-          </p>
+          {!teacherView && (
+            <p className="muted small">
+              Cliquez sur une case libre pour ajouter un cours, sur un cours pour le modifier ; faites-le glisser pour le déplacer. Les cours d'une
+              seule semaine ont un bord en pointillés. 🔒 = verrouillé (conservé lors des régénérations).
+            </p>
+          )}
         </div>
         <aside className="timetable-side">
-          <section className="card">
-            <h2>Volumes {cls?.name}</h2>
-            <VolumePanel report={classReport} subjects={project.subjects} />
-          </section>
-          <section className="card">
-            <h2>Problèmes ({classIssues.length})</h2>
-            {classIssues.length === 0 ? (
-              <p className="ok-text">Aucun problème pour cette classe.</p>
-            ) : (
-              <ul className="issue-list">
-                {classIssues.map((i, k) => (
-                  <li key={k} className={`issue issue-${i.severity}`}>
-                    <span className="issue-code">{i.severity === "error" ? "Erreur" : i.severity === "incomplete" ? "À placer" : "Préférence"}</span>
-                    <span>{i.message}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+          {teacherView && teacher ? (
+            <section className="card">
+              <h2>{teacher.name}</h2>
+              {teacherReport && (
+                <table className="table compact">
+                  <tbody>
+                    <tr>
+                      <td>Service affecté (moyenne)</td>
+                      <td>{fmtDuration(teacherReport.assigned_weekly)}</td>
+                    </tr>
+                    <tr>
+                      <td>Placé semaine paire / impaire</td>
+                      <td>
+                        {fmtDuration(teacherReport.placed_even)} / {fmtDuration(teacherReport.placed_odd)}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td>Objectif</td>
+                      <td>{teacherReport.target !== null ? fmtDuration(teacherReport.target) : "—"}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              )}
+              <p className="small">
+                {teacherReport?.assignments.map((a) => `${short(a.subject_id)} ${className(a.class_id)}`).join(" · ") || (
+                  <span className="muted">Aucune affectation.</span>
+                )}
+              </p>
+            </section>
+          ) : (
+            <section className="card">
+              <h2>Volumes {cls?.name}</h2>
+              <VolumePanel report={classReport} subjects={project.subjects} />
+            </section>
+          )}
+          <IssuesPanel issues={viewIssues} onOpen={focusIssue} />
         </aside>
       </div>
 
-      {form && selectedClassId !== null && (
+      {form && (form.lesson || selectedClassId !== null) && (
         <LessonForm
           project={project}
-          classId={selectedClassId}
-          report={state.report.classes.find((c) => c.class_id === selectedClassId)}
+          classId={form.lesson?.class_id ?? selectedClassId!}
+          report={state.report.classes.find((c) => c.class_id === (form.lesson?.class_id ?? selectedClassId))}
           lesson={form.lesson}
-          initial={form.initial ? { ...form.initial, weeks: form.initial.weeks } : { day: project.settings.days.find((d) => d.enabled)?.day ?? 0, start: 8 * 60, weeks: "both" }}
+          initial={form.initial ?? { day: project.settings.days.find((d) => d.enabled)?.day ?? 0, start: 8 * 60, weeks: "both" }}
           onClose={() => setForm(null)}
         />
       )}
-      {genOpen && <GenerationDialog classId={selectedClassId} onClose={() => setGenOpen(false)} onPreview={() => setPreview(true)} />}
+      {genOpen && <GenerationDialog classId={teacherView ? null : selectedClassId} onClose={() => setGenOpen(false)} onPreview={() => setPreview(true)} />}
     </div>
   );
 }

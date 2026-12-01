@@ -13,6 +13,12 @@ interface Props {
   lessons: Lesson[];
   lunches: LunchBlock[];
   errorLessonIds: Set<number>;
+  /** Cours mis en évidence (accès depuis la liste des conflits). */
+  highlightIds?: Set<number>;
+  /** Créneaux indisponibles affichés (vue professeur), clés « jour-début ». */
+  unavailable?: Set<string>;
+  /** Libellé secondaire d'un cours (professeur en vue classe, classe en vue professeur). */
+  secondary?: (l: Lesson) => string;
   readOnly: boolean;
   onLessonClick: (l: Lesson) => void;
   onEmptyClick: (day: number, start: number) => void;
@@ -28,7 +34,7 @@ interface Drag {
   target: { day: number; start: number } | null;
 }
 
-export function TimetableGrid({ settings, subjects, lessons, lunches, errorLessonIds, readOnly, onLessonClick, onEmptyClick, onDrop }: Props) {
+export function TimetableGrid({ settings, subjects, lessons, lunches, errorLessonIds, highlightIds, unavailable, secondary, readOnly, onLessonClick, onEmptyClick, onDrop }: Props) {
   const step = settings.grid_step;
   const days = settings.days.filter((d) => d.enabled);
   const gridStart = Math.min(...days.map((d) => d.start), 8 * 60);
@@ -116,12 +122,13 @@ export function TimetableGrid({ settings, subjects, lessons, lunches, errorLesso
         >
           {rows.map((t) => {
             const open = t >= d.start && t + step <= d.end && !d.closed_slots.includes(t);
+            const unav = open && unavailable?.has(`${d.day}-${t}`);
             return (
               <div
                 key={t}
-                className={`tt-cell ${open ? "open" : "closed"} ${t % 60 === 0 ? "hour" : ""}`}
+                className={`tt-cell ${open ? "open" : "closed"} ${unav ? "unavailable" : ""} ${t % 60 === 0 ? "hour" : ""}`}
                 style={{ top: top(t), height: ROW }}
-                title={open ? `${DAY_NAMES[d.day]} ${fmtTime(t)} — cliquer pour ajouter un cours` : "Créneau fermé"}
+                title={unav ? `${DAY_NAMES[d.day]} ${fmtTime(t)} — professeur indisponible` : open ? `${DAY_NAMES[d.day]} ${fmtTime(t)} — cliquer pour ajouter un cours` : "Créneau fermé"}
                 onClick={() => !readOnly && open && onEmptyClick(d.day, t)}
               />
             );
@@ -143,9 +150,9 @@ export function TimetableGrid({ settings, subjects, lessons, lunches, errorLesso
               return (
                 <div
                   key={l.id}
-                  className={`tt-lesson ${l.weeks !== "both" ? "single-week" : ""} ${errorLessonIds.has(l.id) ? "has-error" : ""} ${isDragged ? "ghosted" : ""} ${readOnly ? "readonly" : ""}`}
+                  className={`tt-lesson ${l.weeks !== "both" ? "single-week" : ""} ${errorLessonIds.has(l.id) ? "has-error" : ""} ${isDragged ? "ghosted" : ""} ${readOnly ? "readonly" : ""} ${highlightIds?.has(l.id) ? "highlight" : ""}`}
                   style={{ top: top(l.start) + 1, height: (l.duration / step) * ROW - 2, background: color, color: textColorFor(color) }}
-                  title={`${s?.name ?? "?"} — ${fmtRange(l.start, l.start + l.duration)} (${fmtDuration(l.duration)})${l.weeks !== "both" ? " — " + weekShort(l.weeks) : ""}${l.locked ? " — verrouillé" : ""}`}
+                  title={`${s?.name ?? "?"}${secondary ? " — " + secondary(l) : ""} — ${fmtRange(l.start, l.start + l.duration)} (${fmtDuration(l.duration)})${l.weeks !== "both" ? " — " + weekShort(l.weeks) : ""}${l.locked ? " — verrouillé" : ""}`}
                   onPointerDown={(e) => {
                     if (readOnly || e.button !== 0) return;
                     e.preventDefault();
@@ -158,6 +165,7 @@ export function TimetableGrid({ settings, subjects, lessons, lunches, errorLesso
                   <div className="tt-lesson-title">
                     <strong>{s?.short_name ?? "?"}</strong>
                     {l.locked && <span className="lock" aria-label="verrouillé">🔒</span>}
+                    {secondary && <span className="tt-secondary">{secondary(l)}</span>}
                     {l.weeks !== "both" && <span className="week-tag">{weekShort(l.weeks)}</span>}
                   </div>
                   <div className="tt-lesson-time">

@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { api } from "./api/client";
-import type { PlanningStatus } from "./api/types";
+import type { PlanningStatus, Report } from "./api/types";
 import { type Screen, useStore } from "./store";
 import { ProjectsScreen } from "./screens/ProjectsScreen";
 import { ClassesScreen } from "./screens/ClassesScreen";
@@ -24,9 +24,20 @@ const NAV: { id: Screen; label: string; needsProject: boolean }[] = [
   { id: "help", label: "Aide", needsProject: false },
 ];
 
-export function StatusBadge({ status }: { status: PlanningStatus }) {
-  const label = status === "complete" ? "Complet" : status === "incomplete" ? "Incomplet" : "Invalide";
-  return <span className={`badge badge-${status}`}>{label}</span>;
+export function StatusBadge({ status }: { status: PlanningStatus | "complete_classes" }) {
+  const label =
+    status === "complete" ? "Complet" : status === "complete_classes" ? "Complet (classes seules)" : status === "incomplete" ? "Incomplet" : "Invalide";
+  return (
+    <span className={`badge badge-${status === "complete_classes" ? "incomplete" : status}`} title={status === "complete_classes" ? "Tous les volumes sont placés, mais des enseignements n'ont pas de professeur (ou des affectations sont incompatibles) : ce n'est pas un emploi du temps complet avec professeurs." : undefined}>
+      {label}
+    </span>
+  );
+}
+
+/** État global affiché : un planning complet sans affectations complètes n'est jamais présenté comme complet avec professeurs. */
+export function overallStatus(report: Report, teacherCount: number): PlanningStatus | "complete_classes" {
+  if (report.status === "complete" && teacherCount > 0 && !report.teachers_ready) return "complete_classes";
+  return report.status;
 }
 
 export function App() {
@@ -81,7 +92,7 @@ export function App() {
             </div>
             <div className="muted">{state.project.school_year}</div>
             <div className="sidebar-status">
-              <StatusBadge status={state.report.status} />
+              <StatusBadge status={overallStatus(state.report, state.project.teachers.length)} />
               {state.dirty && <span className="dirty">Non enregistré</span>}
             </div>
             <button className="btn primary block" onClick={() => run(api.saveProject, "Projet enregistré.")} disabled={!state.dirty}>
