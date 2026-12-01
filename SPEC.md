@@ -1,9 +1,11 @@
-# Spécification fonctionnelle (V1)
+# Spécification fonctionnelle (V2)
 
 Logiciel de création et de gestion des emplois du temps d'un collège français. Hors ligne,
 sans compte, interface en français.
 
-## Périmètre V1
+## Périmètre
+
+V1 :
 
 - Projet d'établissement (nom, année scolaire), classes par niveau (6e, 5e, 4e, 3e).
 - Matières, volumes horaires, durées de séance, couleurs, libellés courts.
@@ -12,8 +14,17 @@ sans compte, interface en français.
 - Édition manuelle, génération automatique, contrôle des contraintes.
 - Sauvegarde, réouverture, duplication, export / import JSON.
 
-**Hors périmètre V1** (affiché dans l'aide) : professeurs (services, disponibilités),
-salles, groupes, cours partagés, vacances et dates réelles, récréations.
+V2 :
+
+- Correction de la pause du midi (fenêtre 11h00–13h30, sans notion de milieu de journée).
+- Professeurs (matières, disponibilités par semaine, objectif de service informatif).
+- Affectation des enseignements (un professeur par matière et par classe), services.
+- Contraintes des professeurs ; génération coordonnée entre les classes ; vue par
+  professeur.
+
+**Hors périmètre** (affiché dans l'aide) : salles, groupes, enseignements partagés entre
+plusieurs professeurs, cours communs à plusieurs classes, vacances et dates réelles,
+récréations, versions web et mobile.
 
 ## Classes
 
@@ -123,7 +134,11 @@ Obligatoires (erreur, code stable, message en français, classes / cours / crén
 | `PAUSE_DEJEUNER` | Pause du midi. |
 | `VOLUME_DEPASSE` | Volume placé > attendu sur le cycle. |
 | `VERROU_NON_RESPECTE` | Cours verrouillés conservés à l'identique par la génération. |
-| `REFERENCE_INVALIDE` | Classe / matière existante. |
+| `REFERENCE_INVALIDE` | Classe / matière / professeur existant. |
+| `AFFECTATION_INCOMPATIBLE` | Le professeur affecté enseigne la matière (corrigible depuis « Affectations »). |
+| `PROF_CHEVAUCHEMENT` | Un professeur n'assure pas deux cours simultanément (semaines réellement concernées). |
+| `PROF_INDISPONIBLE` | Chaque cours respecte les disponibilités de son professeur pour chaque semaine concernée. |
+| `PROF_PAUSE_DEJEUNER` | Pause des professeurs, **uniquement si la règle est activée** (désactivée par défaut). |
 
 Incomplétude (`VOLUME_INCOMPLET`, gravité « incomplete ») : volume placé < attendu. Le
 planning est alors **incomplet** (enregistrable, signalé comme tel), pas invalide.
@@ -134,7 +149,50 @@ défaut), `PREF_MATIERE_MEME_JOUR` (plusieurs séances d'une matière le même j
 `PREF_JOURNEE_ETALEE` (≤ 2h de cours étalées sur ≥ 4h).
 
 État d'un planning : **complet** (aucune erreur, tous volumes placés), **incomplet**,
-**invalide**.
+**invalide**. Si le projet a des professeurs mais que des enseignements n'ont pas de
+professeur (ou ont une affectation incompatible), un planning complet est affiché et
+enregistré comme **« Complet (classes seules) »**, jamais comme complet avec professeurs.
+
+## Professeurs
+
+- Nom, libellé court unique (1 à 8 caractères), une ou plusieurs matières, objectif de
+  service hebdomadaire facultatif (informatif : l'écart est affiché, jamais bloquant).
+- Disponibilités saisies graphiquement par créneau (cliquer-glisser) : indisponible
+  **toutes les semaines**, **exception en semaine paire**, **exception en semaine impaire**.
+  Stockage : créneaux indisponibles de la semaine paire et de la semaine impaire.
+- Suppression : confirmation s'il a des affectations (elles sont retirées) ; refusée si
+  des cours verrouillés en dépendent.
+- Pause des professeurs : règle distincte de celle des élèves, désactivée par défaut,
+  durée réglable, même fenêtre que les élèves.
+
+## Affectations et services
+
+- Un enseignement = (classe, matière avec un volume). Il est assuré par **un seul**
+  professeur en V2. Aucune affectation n'est créée automatiquement par l'application
+  (la démonstration et les mesures utilisent une affectation de démonstration explicite).
+- Écran « Affectations » : matrice par classe, affectation groupée (un professeur, une
+  matière, plusieurs classes), affectations par professeur, enseignements sans
+  professeur, affectations incompatibles avec correction (« ajouter la matière » ou
+  « retirer l'affectation »).
+- Le professeur d'un cours est celui de l'affectation de sa classe et de sa matière. Un
+  changement d'affectation est refusé si des cours verrouillés de cet enseignement
+  existent (ils conservent leur affectation) ; sinon il est accepté et revalidé.
+- Service d'un professeur : **affecté** = somme des volumes hebdomadaires moyens de ses
+  enseignements (cycle = double) ; **placé** = heures présentes en semaine paire, en
+  semaine impaire et moyenne. Le service affecté n'est pas réparti par semaine (seul le
+  placement le détermine).
+
+## Contraintes des professeurs
+
+- Un cours toutes les semaines entre en conflit avec un cours pair ou impair au même
+  horaire ; un cours uniquement pair et un cours uniquement impair au même horaire sont
+  compatibles pour le même professeur.
+- La pause de 1h30 des élèves ne s'applique pas aux professeurs.
+- Une modification de disponibilité ou d'affectation est acceptée et déclenche une
+  nouvelle validation (les cours devenus incompatibles sont signalés). Un déplacement
+  manuel est refusé s'il crée un conflit de classe **ou** de professeur.
+- Un projet incomplet ou comportant des conflits peut être enregistré ; son état est
+  clairement signalé (« Incomplet », « Invalide », « Complet (classes seules) »).
 
 ## Édition manuelle
 
@@ -148,9 +206,23 @@ défaut), `PREF_MATIERE_MEME_JOUR` (plusieurs séances d'une matière le même j
 
 ## Génération
 
+- Deux modes explicites : **classes seules** (comme la V1, professeurs ignorés ; les
+  conflits de professeurs restants sont signalés) et **avec professeurs** (contraintes
+  des professeurs entre toutes les classes ; les classes partageant un professeur sont
+  calculées ensemble).
+- En mode « avec professeurs », les enseignements sans professeur sont signalés avant le
+  lancement (`AFFECTATION_MANQUANTE`) ; ils sont placés sans contrainte de professeur et le
+  résultat est intitulé « Solution complète pour les classes — affectations
+  incomplètes », jamais « avec professeurs ».
 - Périmètre : classe sélectionnée ou toutes les classes ; les autres classes sont
-  inchangées. Cours verrouillés conservés, cours non verrouillés du périmètre remplacés.
-- Contrôles préalables (paramètres, capacités, durées, verrous) affichés avant le lancement.
+  inchangées et leurs cours bloquent les professeurs partagés. Cours verrouillés
+  conservés (position et professeur), cours non verrouillés du périmètre remplacés.
+- Contrôles préalables affichés avant le lancement : paramètres, capacités des classes,
+  compatibilité volumes / durées, cours verrouillés (y compris conflits entre classes via
+  un professeur, `VERROU_INVALIDE`) et, en mode « avec professeurs », affectations
+  manquantes ou incompatibles, charge de chaque professeur face à ses disponibilités
+  (`CAPACITE_PROFESSEUR`), séance impossible avec ses disponibilités
+  (`PROF_AUCUN_CRENEAU`).
 - Exécution en arrière-plan, limite de temps configurable (20 s par défaut), annulation.
 - Le planning existant reste inchangé jusqu'à **Accepter** ; aperçu possible ; refus si le
   projet a été modifié entre-temps (`PROJET_MODIFIE`).
@@ -162,8 +234,13 @@ défaut), `PREF_MATIERE_MEME_JOUR` (plusieurs séances d'une matière le même j
 ## Données
 
 - Sauvegarde locale SQLite, réouverture, duplication, suppression.
-- Export / import JSON versionné (classes, matières, paramètres, cours, occurrences,
-  verrous). Une erreur d'import n'écrase pas le projet ouvert ; l'import crée un nouveau
-  projet.
-- Projet de démonstration : une classe par niveau, mercredi après-midi libéré, emploi du
-  temps généré (`demo/college-demo.edt.json`).
+- Export / import JSON versionné (format 2 : classes, affectations, matières,
+  professeurs, paramètres, cours, occurrences, verrous). Les fichiers au format 1 (V1)
+  sont migrés : aucun professeur, cours et paramètres conservés. Une erreur d'import
+  n'écrase pas le projet ouvert ; l'import crée un nouveau projet.
+- Base SQLite : migrations 2 (professeurs) et 3 (affectations) ; une base V1 est migrée à
+  l'ouverture, ses projets restent utilisables en mode « classes seules ».
+- Projet de démonstration : une classe par niveau, mercredi après-midi libéré, 11
+  professeurs partagés entre les 4 classes, indisponibilités (dont exceptions paire /
+  impaire), emploi du temps généré en mode « avec professeurs »
+  (`demo/college-demo.edt.json`).

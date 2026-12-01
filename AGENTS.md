@@ -44,6 +44,14 @@ dans `ARCHITECTURE.md`, l'état vérifié dans `HANDOFF.md`, les tâches dans `T
 - Interface **entièrement en français**. Textes courts, écrans sobres.
 - Le générateur ne doit **jamais** présenter une limite de temps comme une preuve
   d'impossibilité, ni proposer une solution non vérifiée par le validateur.
+- Le professeur d'un cours est **déduit** de l'affectation (classe, matière) ; ne pas le
+  stocker dans le cours. L'application ne crée jamais d'affectation automatiquement
+  (`demo_staffing` est réservé à la démonstration et aux mesures).
+- Deux modes de génération (`GenerationMode`) : toute évolution du générateur doit
+  préserver le mode « classes seules » (V1) et ne jamais qualifier de « complet avec
+  professeurs » un résultat sans affectations complètes (`teachers_complete`).
+- Codes liés aux professeurs : préfixe `PROF_` ou `AFFECTATION_` (voir
+  `precheck::is_teacher_code`).
 
 ## Vérifications avant de rendre la main
 

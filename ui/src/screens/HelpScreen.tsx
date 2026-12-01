@@ -22,9 +22,11 @@ export function HelpScreen() {
         <h2>Limites de cette version (V1)</h2>
         <ul>
           <li>
-            La génération et les contrôles concernent <strong>uniquement les classes</strong>. Les professeurs (services, disponibilités), les salles,
-            les groupes et les cours partagés ne sont pas encore pris en charge : ils seront ajoutés dans une version ultérieure.
+            Les <strong>professeurs</strong> sont pris en charge (matières, disponibilités par semaine, affectations, services) : un seul professeur
+            par enseignement d'une classe. Les <strong>salles</strong>, les <strong>groupes</strong>, les enseignements partagés entre plusieurs
+            professeurs et les cours communs à plusieurs classes ne sont pas encore pris en charge.
           </li>
+          <li>L'objectif de service d'un professeur est informatif : les écarts sont affichés, sans bloquer la génération.</li>
           <li>
             Le calendrier est un <strong>cycle abstrait de deux semaines</strong> (paire / impaire). Les vacances et les dates réelles ne sont pas
             gérées.
@@ -43,6 +45,10 @@ export function HelpScreen() {
           </li>
           <li>
             <strong>Classes</strong> : renommez, ajoutez ou supprimez des classes ; définissez si besoin des volumes propres à une classe.
+          </li>
+          <li>
+            <strong>Professeurs</strong> puis <strong>Affectations</strong> : créez les professeurs (matières, disponibilités) et affectez-les aux
+            enseignements. Rien n'est affecté automatiquement.
           </li>
           <li>
             <strong>Matières et volumes</strong> : ajustez le profil horaire (volumes hebdomadaires moyens), les couleurs, les libellés courts et les
@@ -109,7 +115,12 @@ export function HelpScreen() {
             <strong>Annulation</strong> : la recherche a été interrompue ; rien n'est modifié.
           </li>
         </ul>
-        <p>Les cours verrouillés (🔒) sont conservés. Le planning actuel n'est remplacé que si vous acceptez la proposition.</p>
+        <p>
+          Deux modes : <strong>classes seules</strong> (comme la V1, les professeurs sont ignorés) et <strong>avec professeurs</strong> (un même
+          professeur ne peut pas être à deux endroits, ses disponibilités sont respectées ; les classes qui partagent des professeurs sont
+          calculées ensemble). Sans affectations complètes, le résultat n'est jamais présenté comme un emploi du temps complet avec professeurs.
+        </p>
+        <p>Les cours verrouillés (🔒) sont conservés, ainsi que leur professeur. Le planning actuel n'est remplacé que si vous acceptez la proposition.</p>
       </section>
 
       <section className="card">

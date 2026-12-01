@@ -1,9 +1,10 @@
-# EDT Collège — emplois du temps de collège (V1)
+# EDT Collège — emplois du temps de collège (V2)
 
 Application de bureau hors ligne pour créer et gérer les emplois du temps des classes d'un
 collège français : assistant de création, matières et volumes horaires, horaires et pause
-du midi, semaines paires / impaires, édition manuelle avec contrôle immédiat des
-contraintes, génération automatique, sauvegarde locale et échange JSON.
+du midi, semaines paires / impaires, **professeurs** (matières, disponibilités,
+affectations, services), édition manuelle avec contrôle immédiat des contraintes,
+génération automatique coordonnée entre les classes, sauvegarde locale et échange JSON.
 
 - Moteur métier, validation et génération : **Rust** (`crates/edt-core`)
 - Application de bureau : **Tauri 2** (`src-tauri`)
@@ -12,10 +13,12 @@ contraintes, génération automatique, sauvegarde locale et échange JSON.
 
 Sans compte, sans service en ligne, sans dépendance payante.
 
-## Limites de la V1
+## Limites de la V2
 
-- La génération concerne **uniquement les classes** : professeurs (services,
-  disponibilités), salles, groupes et cours partagés seront ajoutés plus tard.
+- Un seul professeur par enseignement d'une classe ; pas encore de salles, de groupes,
+  d'enseignements partagés entre professeurs ni de cours communs à plusieurs classes.
+- L'objectif de service des professeurs est informatif (écarts affichés, non bloquants).
+- La pause des professeurs est une règle distincte, désactivée par défaut.
 - Cycle abstrait de deux semaines (paire / impaire) : pas de dates réelles ni de vacances.
 - Pas de récréations ; grille au pas de 30 minutes.
 - Plateformes : **seul Linux (Debian 13, x86_64) a été testé** (voir `HANDOFF.md`).
@@ -97,36 +100,50 @@ cargo run --release -p edt-core --example bench
 
 ## Démarrage rapide
 
-1. **Projets** → « Projet de démonstration » (une classe par niveau, emploi du temps
-   généré) ou « Nouveau projet » (assistant).
+1. **Projets** → « Projet de démonstration » (une classe par niveau, 11 professeurs
+   partagés, emploi du temps généré) ou « Nouveau projet » (assistant).
 2. **Matières et volumes**, **Classes**, **Paramètres et contraintes** : ajuster le profil.
-3. **Emplois du temps** : cliquer pour ajouter, glisser pour déplacer, « Générer… » pour
-   une proposition à accepter ou rejeter.
-4. **Validation** : erreurs, heures restantes, préférences. **Ctrl+S** pour enregistrer.
+3. **Professeurs** (matières, disponibilités) puis **Affectations** (aucune affectation
+   n'est créée automatiquement).
+4. **Emplois du temps** (vue par classe ou par professeur) : cliquer pour ajouter,
+   glisser pour déplacer, « Générer… » (mode « classes seules » ou « avec professeurs »)
+   pour une proposition à accepter ou rejeter.
+5. **Validation** : erreurs, conflits de professeurs (cliquables), heures restantes,
+   préférences. **Ctrl+S** pour enregistrer.
 
 Un fichier de démonstration est aussi fourni : `demo/college-demo.edt.json` (Projets →
 Importer).
 
-## Performances mesurées du générateur
+## Performances mesurées du générateur (V2)
 
-Mesures réelles (`cargo run --release -p edt-core --example bench`), profil horaire par
-défaut, mercredi après-midi libéré sauf mention, sur un portable AMD Ryzen 5 PRO 3500U
-(4 cœurs / 8 fils), Debian 13. Les classes sont résolues indépendamment (V1).
+Mesures réelles du 2026-12-01 (`cargo run --release -p edt-core --example bench`), profil
+horaire par défaut, mercredi après-midi libéré sauf mention, limite de 60 s, sur un
+portable AMD Ryzen 5 PRO 3500U (4 cœurs / 8 fils), Debian 13. Les professeurs sont
+créés par l'affectation **de démonstration** (`demo_staffing` : par matière, classes
+données à un professeur jusqu'à 18h de service). Avec ce schéma, toutes les classes
+partagent au moins un professeur : chaque configuration forme **une seule composante**
+résolue globalement.
 
-| Configuration | Classes | Résultat | Temps |
-|---|---|---|---|
-| 1 classe par niveau | 4 | solution complète | ≈ 0,15 s |
-| 1 classe par niveau, mercredi entier travaillé | 4 | solution complète | ≈ 0,11 s |
-| 4 classes par niveau | 16 | solution complète | ≈ 0,65 s |
-| 6 classes par niveau | 24 | solution complète | ≈ 0,9 s |
-| 8 classes par niveau | 32 | solution complète | ≈ 1,4 s |
-| 10 classes par niveau | 40 | solution complète | ≈ 1,6 s |
+| Mode | Classes | Professeurs | Résultat | Temps |
+|---|---|---|---|---|
+| classes seules | 4 | — | solution complète | 0,10 s |
+| classes seules | 16 | — | solution complète | 0,44 s |
+| classes seules | 40 | — | solution complète | 1,05 s |
+| avec professeurs | 4 | 11 | solution complète | 0,15 s |
+| avec professeurs | 16 | 25 | solution complète | 0,70 s |
+| avec professeurs | 24 | 41 | solution complète | 1,05 s |
+| avec professeurs | 32 | 49 | solution complète | 1,42 s |
+| avec professeurs | 40 | 64 | solution complète | 1,83 s |
+| avec professeurs + ½ journée indisponible par professeur | 16 | 25 | solution complète | 1,05 s |
+| avec professeurs + ½ journée indisponible par professeur | 40 | 64 | solution complète | 1,88 s |
 
-L'essentiel du temps est consacré à l'amélioration des préférences (≤ 150 ms par classe) ;
-la première solution est trouvée en quelques millisecondes par classe. Aucune autre
-configuration n'a été mesurée : ces chiffres ne garantissent rien pour des paramètres très
-contraints, qui peuvent atteindre la limite de temps (le résultat l'indique alors
-explicitement, sans le présenter comme une impossibilité).
+Une part importante du temps va à l'amélioration des préférences (budget borné). Ces
+chiffres ne valent que pour ces configurations : des services très chargés, des
+disponibilités réduites ou de nombreux cours verrouillés peuvent rendre la recherche
+beaucoup plus longue et atteindre la limite de temps — le résultat l'indique alors
+explicitement, **sans** le présenter comme une impossibilité. La qualité des
+préférences (trous, répartition) est nettement moins bonne en mode « avec professeurs »
+(pénalité ×5 environ). Le tableau complet est dans `HANDOFF.md`.
 
 ## Documentation
 

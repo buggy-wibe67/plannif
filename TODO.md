@@ -3,32 +3,34 @@
 ## À vérifier (non testé à ce jour)
 
 - [ ] Compilation et exécution sous **Windows** et **macOS** (seul Linux a été testé).
-- [ ] `npm run tauri build` (paquets .deb / .AppImage / .msi / .dmg) : seule la compilation
-      de l'exécutable a été vérifiée sous Linux.
-- [ ] Interaction réelle dans la fenêtre Tauri (glisser-déposer dans WebKitGTK, boîte de
-      dialogue d'export) : l'interface a été testée dans un navigateur via `edt-devserver`.
+- [ ] `npm run tauri build` en V2 (le paquet .deb n'a été produit qu'en V1 ; en V2 seule
+      la compilation debug et le lancement de la fenêtre ont été vérifiés).
+- [ ] Boîte de dialogue native d'export dans la fenêtre Tauri.
+- [ ] Comportement du générateur sur des établissements réels (services très chargés,
+      nombreuses indisponibilités) : seules les configurations du banc d'essai ont été
+      mesurées.
 
-## V1 — améliorations possibles
+## V2 — améliorations possibles
 
-- [ ] Annuler / rétablir (historique des modifications).
-- [ ] Impression / export PDF des emplois du temps.
-- [ ] Vue d'ensemble de toutes les classes (tableau de bord par jour).
-- [ ] Copier l'emploi du temps d'une classe vers une autre classe du même niveau.
-- [ ] Recherche locale après génération (déplacements améliorant les préférences).
-- [ ] Préférences paramétrables (poids, activation) dans l'écran Paramètres.
-- [ ] Pas de grille de 15 ou 60 minutes dans l'interface (le moteur l'accepte).
-- [ ] Sauvegarde automatique optionnelle et copie de sécurité de la base.
-- [ ] Tests de bout en bout de l'interface (Playwright) et tests unitaires TypeScript.
-- [ ] Mode sombre.
+- [ ] Qualité des propositions en mode « avec professeurs » (pénalité de préférences ~5×
+      celle du mode classes seules) : recherche locale après génération, préférences des
+      professeurs (trous, nombre de demi-journées).
+- [ ] Apprentissage de conflits / retour arrière non chronologique, ou solveur CP-SAT, si
+      les grandes composantes très contraintes atteignent la limite de temps.
+- [ ] Capacité « avec professeurs » par composante plutôt que globale (aujourd'hui une
+      surcharge d'un professeur bloque toute la génération).
+- [ ] Ajout d'un cours depuis la vue professeur (choix de la classe dans le formulaire).
+- [ ] Copier les disponibilités d'un professeur à un autre ; saisie par demi-journée.
+- [ ] Annuler / rétablir ; impression / export PDF par classe et par professeur.
+- [ ] Tests automatisés de l'interface (Playwright).
+- [ ] Nettoyage des tâches de génération terminées non acceptées.
 
-## Versions suivantes (hors V1)
+## Versions suivantes (hors V2)
 
-- [ ] Professeurs : services, disponibilités, contraintes d'emploi du temps.
+- [ ] Enseignements partagés entre plusieurs professeurs (co-intervention, alternance).
 - [ ] Salles (capacité, spécialisées : sciences, EPS, technologie).
-- [ ] Groupes, langues, options et cours partagés entre classes (barrettes).
-- [ ] Le générateur devra alors traiter les classes conjointement (ressources partagées) :
-      étendre `generator.rs` (variables communes) ou intégrer un solveur CP-SAT.
-- [ ] Calendrier réel (dates, vacances, semaines A/B datées).
-- [ ] Récréations et contraintes d'intercours.
+- [ ] Groupes, langues, options et cours communs à plusieurs classes (barrettes).
+- [ ] Objectif de service bloquant / paramétrable (heures supplémentaires).
+- [ ] Calendrier réel (dates, vacances) ; récréations.
 - [ ] Version web (servir `dist/` + `AppService::dispatch`, ou `edt-core` en WebAssembly).
 - [ ] Version mobile (Tauri 2 Android / iOS) en consultation.

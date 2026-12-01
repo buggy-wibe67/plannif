@@ -12,7 +12,7 @@ function currentSchoolYear(): string {
 }
 
 function NewProjectWizard({ onClose }: { onClose: () => void }) {
-  const { run, setScreen } = useStore();
+  const { state, run, setScreen, confirm } = useStore();
   const [input, setInput] = useState<NewProjectInput>({
     name: "",
     school_year: currentSchoolYear(),
@@ -23,6 +23,7 @@ function NewProjectWizard({ onClose }: { onClose: () => void }) {
     Array.from({ length: Math.min(n, 4) }, (_, i) => `${prefix}${String.fromCharCode(65 + i)}`).join(", ") + (n > 4 ? "…" : "");
 
   const submit = async () => {
+    if (state?.dirty && !(await confirm("Le projet ouvert a des modifications non enregistrées. Les abandonner ?", "Abandonner les modifications", true))) return;
     if (await run(() => api.createProject(input), "Projet créé.")) {
       onClose();
       setScreen("subjects");
