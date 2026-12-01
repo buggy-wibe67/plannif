@@ -213,7 +213,7 @@ pub fn add_class(project: &mut Project, level: Level, name: Option<&str>) -> OpR
     let id = project.alloc_id();
     // Insère après la dernière classe du même niveau pour garder l'ordre 6e → 3e.
     let pos = project.classes.iter().rposition(|c| c.level <= level).map(|i| i + 1).unwrap_or(0);
-    project.classes.insert(pos, Class { id, name, level, overrides: BTreeMap::new() });
+    project.classes.insert(pos, Class { id, name, level, overrides: BTreeMap::new(), assignments: BTreeMap::new() });
     Ok(id)
 }
 
@@ -398,4 +398,92 @@ pub fn set_settings(project: &mut Project, settings: Settings) -> OpResult<()> {
     }
     project.settings = settings;
     Ok(())
+}
+
+// ---------------------------------------------------------------- professeurs
+
+fn check_teacher(project: &Project, t: &Teacher) -> OpResult<()> {
+    let step = project.settings.grid_step;
+    if t.name.trim().is_empty() {
+        return Err(Refusal::new(codes::SAISIE_INVALIDE, "Le nom du professeur ne peut pas être vide."));
+    }
+    let short = t.short_name.trim();
+    if short.is_empty() || short.chars().count() > 8 {
+        return Err(Refusal::new(codes::SAISIE_INVALIDE, "Le libellé court du professeur doit comporter de 1 à 8 caractères."));
+    }
+    if project.teachers.iter().any(|x| x.id != t.id && x.short_name.trim().eq_ignore_ascii_case(short)) {
+        return Err(Refusal::new(
+            codes::SAISIE_INVALIDE,
+            format!("Le libellé court « {short} » est déjà utilisé par un autre professeur."),
+        ));
+    }
+    if let Some(sid) = t.subject_ids.iter().find(|&&sid| project.subject(sid).is_none()) {
+        return Err(Refusal::new(codes::INTROUVABLE, format!("Matière #{sid} introuvable.")));
+    }
+    if let Some(m) = t.service_target {
+        if m % step != 0 || m > 60 * 60 {
+            return Err(Refusal::new(
+                codes::SAISIE_INVALIDE,
+                "L'objectif de service doit être un multiple du pas de la grille (et inférieur à 60h).",
+            ));
+        }
+    }
+    if t.unavailable_even.iter().chain(&t.unavailable_odd).any(|s| s.start % step != 0 || s.day > 6) {
+        return Err(Refusal::new(codes::SAISIE_INVALIDE, "Les créneaux d'indisponibilité doivent être alignés sur la grille."));
+    }
+    Ok(())
+}
+
+/// Ajoute (id = 0) ou met à jour un professeur (nom, matières, service, disponibilités).
+/// Une modification des disponibilités n'est jamais refusée : elle déclenche une nouvelle
+/// validation qui signale les cours devenus incompatibles.
+pub fn upsert_teacher(project: &mut Project, mut t: Teacher) -> OpResult<u32> {
+    check_teacher(project, &t)?;
+    t.name = t.name.trim().to_string();
+    t.short_name = t.short_name.trim().to_string();
+    t.subject_ids.sort_unstable();
+    t.subject_ids.dedup();
+    for v in [&mut t.unavailable_even, &mut t.unavailable_odd] {
+        v.sort_unstable();
+        v.dedup();
+    }
+    if t.id == 0 || project.teacher(t.id).is_none() {
+        t.id = project.alloc_id();
+        let id = t.id;
+        project.teachers.push(t);
+        Ok(id)
+    } else {
+        let id = t.id;
+        *project.teachers.iter_mut().find(|x| x.id == id).expect("vérifié") = t;
+        Ok(id)
+    }
+}
+
+/// Supprime un professeur et ses affectations. Refusé si des cours verrouillés en
+/// dépendent ; confirmation requise s'il a des affectations.
+pub fn delete_teacher(project: &mut Project, id: u32, confirm: bool) -> OpResult<usize> {
+    let t = project.teacher(id).cloned().ok_or_else(|| Refusal::new(codes::INTROUVABLE, "Professeur introuvable."))?;
+    let assigned: Vec<(u32, u32)> =
+        project.classes.iter().flat_map(|c| c.assignments.iter().filter(|(_, &tid)| tid == id).map(move |(&sid, _)| (c.id, sid))).collect();
+    if project.lessons.iter().any(|l| l.locked && assigned.contains(&(l.class_id, l.subject_id))) {
+        return Err(Refusal::new(
+            codes::COURS_VERROUILLE,
+            format!("Des cours verrouillés sont assurés par {} : déverrouillez-les avant de supprimer ce professeur.", t.name),
+        ));
+    }
+    if !assigned.is_empty() && !confirm {
+        return Err(Refusal::new(
+            codes::CONFIRMATION_REQUISE,
+            format!(
+                "{} a {} affectation(s) ; elles seront retirées (les cours restent en place, sans professeur). Confirmez la suppression.",
+                t.name,
+                assigned.len()
+            ),
+        ));
+    }
+    for c in &mut project.classes {
+        c.assignments.retain(|_, tid| *tid != id);
+    }
+    project.teachers.retain(|x| x.id != id);
+    Ok(assigned.len())
 }

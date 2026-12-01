@@ -12,6 +12,7 @@ import type {
   Settings,
   StateView,
   Subject,
+  Teacher,
   WeekPattern,
 } from "./types";
 
@@ -40,6 +41,9 @@ export const api = {
   upsertSubject: (subject: Subject) => call<StateView>("upsert_subject", { subject }),
   updateSubjects: (subjects: Subject[]) => call<StateView>("update_subjects", { subjects }),
   deleteSubject: (id: number, confirm: boolean) => call<StateView>("delete_subject", { id, confirm }),
+
+  upsertTeacher: (teacher: Teacher) => call<StateView>("upsert_teacher", { teacher }),
+  deleteTeacher: (id: number, confirm: boolean) => call<StateView>("delete_teacher", { id, confirm }),
 
   setSettings: (settings: Settings) => call<StateView>("set_settings", { settings }),
 

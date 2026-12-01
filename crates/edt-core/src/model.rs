@@ -177,6 +177,24 @@ pub struct Settings {
     pub lunch: LunchSettings,
     pub generation: GenerationSettings,
     pub preferences: PreferenceSettings,
+    /// Règle de pause des professeurs (distincte de celle des élèves, désactivée par défaut).
+    #[serde(default)]
+    pub teacher_lunch: TeacherLunchSettings,
+}
+
+/// Pause déjeuner des professeurs : règle distincte de celle des élèves, **désactivée par
+/// défaut**. Lorsqu'elle est activée, chaque journée de cours d'un professeur doit laisser
+/// une plage libre d'au moins `min_duration` dans la fenêtre déjeuner des élèves.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TeacherLunchSettings {
+    pub enabled: bool,
+    pub min_duration: Minutes,
+}
+
+impl Default for TeacherLunchSettings {
+    fn default() -> Self {
+        TeacherLunchSettings { enabled: false, min_duration: 60 }
+    }
 }
 
 impl Settings {
@@ -238,6 +256,56 @@ pub struct Class {
     /// Surcharges de volume hebdomadaire par matière pour cette classe (0 = non enseignée).
     #[serde(default)]
     pub overrides: BTreeMap<u32, Minutes>,
+    /// Affectations : matière -> professeur (un seul professeur par enseignement en V2).
+    #[serde(default)]
+    pub assignments: BTreeMap<u32, u32>,
+}
+
+/// Créneau de grille (début) d'un jour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct SlotPos {
+    pub day: u8,
+    pub start: Minutes,
+}
+
+/// Professeur.
+///
+/// Les disponibilités sont décrites par les créneaux **indisponibles** de chaque semaine.
+/// Un créneau indisponible les deux semaines correspond à « toutes les semaines » ; un
+/// créneau indisponible dans une seule semaine est une exception paire ou impaire.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Teacher {
+    pub id: u32,
+    pub name: String,
+    pub short_name: String,
+    /// Matières que le professeur peut enseigner.
+    #[serde(default)]
+    pub subject_ids: Vec<u32>,
+    /// Objectif de service hebdomadaire (informatif).
+    #[serde(default)]
+    pub service_target: Option<Minutes>,
+    #[serde(default)]
+    pub unavailable_even: Vec<SlotPos>,
+    #[serde(default)]
+    pub unavailable_odd: Vec<SlotPos>,
+}
+
+impl Teacher {
+    pub fn unavailable(&self, week: Week) -> &[SlotPos] {
+        match week {
+            Week::Even => &self.unavailable_even,
+            Week::Odd => &self.unavailable_odd,
+        }
+    }
+
+    /// Le créneau de grille commençant à `start` est-il disponible cette semaine-là ?
+    pub fn is_available(&self, week: Week, day: u8, start: Minutes) -> bool {
+        !self.unavailable(week).contains(&SlotPos { day, start })
+    }
+
+    pub fn teaches(&self, subject_id: u32) -> bool {
+        self.subject_ids.contains(&subject_id)
+    }
 }
 
 /// Cours placé dans l'emploi du temps d'une classe.
@@ -279,6 +347,9 @@ pub struct Project {
     pub subjects: Vec<Subject>,
     pub classes: Vec<Class>,
     pub lessons: Vec<Lesson>,
+    /// Professeurs (absents des projets V1 : liste vide).
+    #[serde(default)]
+    pub teachers: Vec<Teacher>,
     /// Prochain identifiant libre (classes, matières, cours).
     pub next_id: u32,
 }
@@ -298,6 +369,7 @@ impl Project {
             .map(|s| s.id)
             .chain(self.classes.iter().map(|c| c.id))
             .chain(self.lessons.iter().map(|l| l.id))
+            .chain(self.teachers.iter().map(|t| t.id))
             .max()
             .unwrap_or(0);
         if self.next_id <= max {
@@ -307,6 +379,20 @@ impl Project {
 
     pub fn class(&self, id: u32) -> Option<&Class> {
         self.classes.iter().find(|c| c.id == id)
+    }
+
+    pub fn teacher(&self, id: u32) -> Option<&Teacher> {
+        self.teachers.iter().find(|t| t.id == id)
+    }
+
+    /// Professeur affecté à l'enseignement d'une matière dans une classe.
+    pub fn assigned_teacher(&self, class_id: u32, subject_id: u32) -> Option<u32> {
+        self.class(class_id).and_then(|c| c.assignments.get(&subject_id).copied())
+    }
+
+    /// Professeur d'un cours (déduit de l'affectation de sa classe et de sa matière).
+    pub fn lesson_teacher(&self, lesson: &Lesson) -> Option<u32> {
+        self.assigned_teacher(lesson.class_id, lesson.subject_id)
     }
 
     pub fn subject(&self, id: u32) -> Option<&Subject> {

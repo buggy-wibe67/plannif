@@ -76,7 +76,27 @@ pub const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX lessons_by_class ON lessons(project_id, class_id);
     "#,
+    // Version 2 : professeurs (V2). Les projets V1 n'en ont aucun.
+    r#"
+    CREATE TABLE teachers (
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        id INTEGER NOT NULL,
+        position INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        short_name TEXT NOT NULL,
+        subjects_json TEXT NOT NULL,
+        service_target INTEGER,
+        unavailable_json TEXT NOT NULL,
+        PRIMARY KEY (project_id, id)
+    );
+    "#,
 ];
+
+#[derive(Serialize, Deserialize, Default)]
+struct UnavailableJson {
+    even: Vec<SlotPos>,
+    odd: Vec<SlotPos>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoreError(pub String);
@@ -281,6 +301,23 @@ impl Store {
                     l.locked
                 ])?;
             }
+            let mut ins_teacher = tx.prepare(
+                "INSERT INTO teachers (project_id, id, position, name, short_name, subjects_json, service_target, unavailable_json)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            )?;
+            for (pos, t) in p.teachers.iter().enumerate() {
+                let unavailable = UnavailableJson { even: t.unavailable_even.clone(), odd: t.unavailable_odd.clone() };
+                ins_teacher.execute(params![
+                    p.id,
+                    t.id,
+                    pos as u32,
+                    t.name,
+                    t.short_name,
+                    serde_json::to_string(&t.subject_ids)?,
+                    t.service_target,
+                    serde_json::to_string(&unavailable)?
+                ])?;
+            }
         }
         tx.commit()?;
         Ok(())
@@ -340,7 +377,13 @@ impl Store {
             let rows = stmt.query_map([id], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
             for row in rows {
                 let (cid, name, level) = row?;
-                classes.push(Class { id: cid, name, level: level_from(&level)?, overrides: overrides.remove(&cid).unwrap_or_default() });
+                classes.push(Class {
+                    id: cid,
+                    name,
+                    level: level_from(&level)?,
+                    overrides: overrides.remove(&cid).unwrap_or_default(),
+                    assignments: Default::default(),
+                });
             }
         }
         let mut lessons = vec![];
@@ -365,8 +408,46 @@ impl Store {
                 lessons.push(Lesson { id: lid, class_id, subject_id, day, start, duration, weeks: weeks_from(&weeks)?, locked });
             }
         }
-        let mut p =
-            Project { id: id.to_string(), name: head.0, school_year: head.1, settings, subjects, classes, lessons, next_id: head.2 };
+        let mut teachers = vec![];
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, name, short_name, subjects_json, service_target, unavailable_json FROM teachers WHERE project_id = ?1 ORDER BY position",
+            )?;
+            let rows = stmt.query_map([id], |r| {
+                Ok((
+                    r.get::<_, u32>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, Option<u32>>(4)?,
+                    r.get::<_, String>(5)?,
+                ))
+            })?;
+            for row in rows {
+                let (tid, name, short_name, subjects, target, unavailable) = row?;
+                let u: UnavailableJson = serde_json::from_str(&unavailable)?;
+                teachers.push(Teacher {
+                    id: tid,
+                    name,
+                    short_name,
+                    subject_ids: serde_json::from_str(&subjects)?,
+                    service_target: target,
+                    unavailable_even: u.even,
+                    unavailable_odd: u.odd,
+                });
+            }
+        }
+        let mut p = Project {
+            id: id.to_string(),
+            name: head.0,
+            school_year: head.1,
+            settings,
+            subjects,
+            classes,
+            lessons,
+            teachers,
+            next_id: head.2,
+        };
         p.normalize_next_id();
         Ok(p)
     }
@@ -401,6 +482,19 @@ mod tests {
         )
         .unwrap();
         ops::set_class_override(&mut p, c, fr, Some(300)).unwrap();
+        ops::upsert_teacher(
+            &mut p,
+            Teacher {
+                id: 0,
+                name: "Mme Martin".into(),
+                short_name: "MAR".into(),
+                subject_ids: vec![fr],
+                service_target: Some(18 * 60),
+                unavailable_even: vec![SlotPos { day: 2, start: 480 }],
+                unavailable_odd: vec![SlotPos { day: 2, start: 480 }, SlotPos { day: 4, start: 960 }],
+            },
+        )
+        .unwrap();
         p
     }
 

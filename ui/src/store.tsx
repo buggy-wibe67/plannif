@@ -6,7 +6,7 @@ import { BackendError } from "./api/backend";
 import { api } from "./api/client";
 import type { Issue, JobStatus, StateView } from "./api/types";
 
-export type Screen = "projects" | "classes" | "subjects" | "settings" | "timetable" | "validation" | "help";
+export type Screen = "projects" | "classes" | "subjects" | "teachers" | "settings" | "timetable" | "validation" | "help";
 
 export interface Toast {
   id: number;

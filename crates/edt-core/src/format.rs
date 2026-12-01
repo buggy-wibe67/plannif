@@ -15,7 +15,9 @@ use serde_json::Value;
 use crate::model::Project;
 
 pub const FORMAT_NAME: &str = "edt-college";
-pub const FORMAT_VERSION: u32 = 1;
+/// Historique : 1 = V1 (classes seules) ; 2 = V2 (professeurs, affectations,
+/// pause des professeurs, fenêtre déjeuner 11h00–13h30 par défaut).
+pub const FORMAT_VERSION: u32 = 2;
 
 #[derive(Serialize, Deserialize)]
 pub struct ProjectFile {
@@ -33,8 +35,13 @@ pub fn export_json(project: &Project) -> String {
 fn migrate(mut doc: Value, from: u32) -> Result<Value, String> {
     let mut v = from;
     while v < FORMAT_VERSION {
-        // Exemple pour une future version 2 :
-        // if v == 1 { doc["project"]["nouveau_champ"] = json!(valeur_par_defaut); }
+        if v == 1 {
+            // V1 -> V2 : aucun professeur, aucune affectation. Les paramètres enregistrés
+            // (dont la fenêtre déjeuner) sont conservés tels quels.
+            if let Some(p) = doc.get_mut("project").and_then(Value::as_object_mut) {
+                p.entry("teachers").or_insert_with(|| Value::Array(vec![]));
+            }
+        }
         v += 1;
         doc["format_version"] = Value::from(v);
     }
@@ -44,7 +51,14 @@ fn migrate(mut doc: Value, from: u32) -> Result<Value, String> {
 /// Vérifie la cohérence interne d'un projet importé.
 pub fn check_integrity(p: &Project) -> Result<(), String> {
     let mut ids = HashSet::new();
-    for id in p.subjects.iter().map(|s| s.id).chain(p.classes.iter().map(|c| c.id)).chain(p.lessons.iter().map(|l| l.id)) {
+    for id in p
+        .subjects
+        .iter()
+        .map(|s| s.id)
+        .chain(p.classes.iter().map(|c| c.id))
+        .chain(p.lessons.iter().map(|l| l.id))
+        .chain(p.teachers.iter().map(|t| t.id))
+    {
         if !ids.insert(id) {
             return Err(format!("identifiant {id} utilisé plusieurs fois"));
         }
@@ -55,6 +69,13 @@ pub fn check_integrity(p: &Project) -> Result<(), String> {
         }
         if p.subject(l.subject_id).is_none() {
             return Err(format!("le cours {} référence une matière inexistante ({})", l.id, l.subject_id));
+        }
+    }
+    for c in &p.classes {
+        for (sid, tid) in &c.assignments {
+            if p.subject(*sid).is_none() || p.teacher(*tid).is_none() {
+                return Err(format!("affectation invalide dans la classe {} (matière {sid}, professeur {tid})", c.name));
+            }
         }
     }
     if p.settings.grid_step == 0 || 60 % p.settings.grid_step != 0 {

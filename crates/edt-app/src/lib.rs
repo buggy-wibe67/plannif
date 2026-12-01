@@ -550,6 +550,25 @@ impl AppService {
                 let p: P = param(params)?;
                 self.state_json(|pr| ops::delete_subject(pr, p.id, p.confirm).map(|_| ()))
             }
+            // Professeurs
+            "upsert_teacher" => {
+                #[derive(Deserialize)]
+                struct P {
+                    teacher: Teacher,
+                }
+                let p: P = param(params)?;
+                self.state_json(|pr| ops::upsert_teacher(pr, p.teacher).map(|_| ()))
+            }
+            "delete_teacher" => {
+                #[derive(Deserialize)]
+                struct P {
+                    id: u32,
+                    #[serde(default)]
+                    confirm: bool,
+                }
+                let p: P = param(params)?;
+                self.state_json(|pr| ops::delete_teacher(pr, p.id, p.confirm).map(|_| ()))
+            }
             // Paramètres
             "set_settings" => {
                 #[derive(Deserialize)]

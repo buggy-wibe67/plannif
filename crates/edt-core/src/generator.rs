@@ -604,6 +604,7 @@ fn class_penalty(project: &Project, class: &Class, placed: &[PlacedLesson]) -> u
         subjects: project.subjects.clone(),
         classes: vec![class.clone()],
         lessons: project.lessons.iter().filter(|l| l.class_id == class.id && l.locked).cloned().collect(),
+        teachers: vec![],
         next_id: 0,
     };
     p.normalize_next_id();

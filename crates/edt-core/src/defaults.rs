@@ -20,6 +20,7 @@ pub fn default_settings() -> Settings {
         lunch: LunchSettings { min_duration: 90, window_start: 11 * 60, window_end: 13 * 60 + 30 },
         generation: GenerationSettings { time_limit_seconds: 20 },
         preferences: PreferenceSettings { week_balance_tolerance: 60 },
+        teacher_lunch: TeacherLunchSettings::default(),
     }
 }
 
@@ -138,11 +139,18 @@ pub fn new_project(id: String, input: &NewProjectInput) -> Project {
         subjects,
         classes: vec![],
         lessons: vec![],
+        teachers: vec![],
     };
     for (lvl, &count) in Level::ALL.iter().zip(input.class_counts.iter()) {
         for i in 0..count {
             let id = project.alloc_id();
-            project.classes.push(Class { id, name: class_name(*lvl, i), level: *lvl, overrides: BTreeMap::new() });
+            project.classes.push(Class {
+                id,
+                name: class_name(*lvl, i),
+                level: *lvl,
+                overrides: BTreeMap::new(),
+                assignments: BTreeMap::new(),
+            });
         }
     }
     project

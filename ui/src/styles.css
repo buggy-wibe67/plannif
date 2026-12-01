@@ -879,3 +879,71 @@ details {
 .tt.readonly .tt-cell.open:hover {
   background: transparent;
 }
+
+/* Professeurs */
+.teachers-layout {
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.4fr);
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 3px 10px;
+  cursor: pointer;
+  font-size: 0.88em;
+  background: white;
+}
+.chip.on {
+  background: var(--accent-soft);
+  border-color: #b7c7f2;
+}
+.chip input {
+  margin: 0;
+}
+.avail-grid {
+  display: grid;
+  gap: 2px;
+  user-select: none;
+  touch-action: none;
+}
+.avail-cell {
+  height: 16px;
+  border-radius: 3px;
+  font-size: 0.7em;
+  font-weight: 700;
+  color: white;
+  text-align: center;
+  line-height: 16px;
+  cursor: pointer;
+}
+.legend .avail-cell {
+  display: inline-block;
+  width: 18px;
+  vertical-align: middle;
+  margin: 0 3px 0 10px;
+}
+.avail-cell.free {
+  background: #c8e6c9;
+}
+.avail-cell.u-both {
+  background: #e57373;
+}
+.avail-cell.u-even,
+.avail-cell.u-odd {
+  background: repeating-linear-gradient(45deg, #e57373, #e57373 4px, #f4b6b6 4px, #f4b6b6 8px);
+}
+.avail-cell.closed {
+  background: #eceff3;
+  cursor: default;
+}
+.legend {
+  margin-top: 6px;
+  color: var(--muted);
+}

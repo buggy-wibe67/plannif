@@ -26,6 +26,22 @@ export interface Settings {
   lunch: LunchSettings;
   generation: { time_limit_seconds: number };
   preferences: { week_balance_tolerance: number };
+  teacher_lunch: { enabled: boolean; min_duration: number };
+}
+
+export interface SlotPos {
+  day: number;
+  start: number;
+}
+
+export interface Teacher {
+  id: number;
+  name: string;
+  short_name: string;
+  subject_ids: number[];
+  service_target: number | null;
+  unavailable_even: SlotPos[];
+  unavailable_odd: SlotPos[];
 }
 
 export interface DurationRule {
@@ -48,6 +64,8 @@ export interface Class {
   name: string;
   level: Level;
   overrides: Record<string, number>;
+  /** matière -> professeur */
+  assignments: Record<string, number>;
 }
 
 export interface Lesson {
@@ -79,6 +97,7 @@ export interface Project {
   subjects: Subject[];
   classes: Class[];
   lessons: Lesson[];
+  teachers: Teacher[];
   next_id: number;
 }
 
