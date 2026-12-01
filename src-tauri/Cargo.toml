@@ -1,0 +1,20 @@
+[package]
+name = "edt-college"
+description = "Application de bureau (Tauri 2) : coquille fine autour du service edt-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version = "1.92"
+
+[lib]
+name = "edt_college_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+edt-app = { path = "../crates/edt-app" }
+serde_json.workspace = true
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"

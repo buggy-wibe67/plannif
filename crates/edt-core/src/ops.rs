@@ -1,0 +1,401 @@
+//! Opérations d'édition du projet. Toute modification d'emploi du temps passe par
+//! le validateur central : une modification qui introduit une nouvelle violation
+//! d'une contrainte obligatoire est refusée et le projet reste inchangé.
+
+use std::collections::{BTreeMap, HashSet};
+
+use serde::{Deserialize, Serialize};
+
+use crate::defaults::next_class_name;
+use crate::issues::{codes, Issue, Severity};
+use crate::model::*;
+use crate::time::{fmt_duration, fmt_time, Minutes};
+use crate::validate::hard_issues;
+
+/// Refus d'une opération, avec code stable et explication.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Refusal {
+    pub code: String,
+    pub message: String,
+    #[serde(default)]
+    pub issues: Vec<Issue>,
+}
+
+impl Refusal {
+    pub fn new(code: &str, message: impl Into<String>) -> Refusal {
+        Refusal { code: code.to_string(), message: message.into(), issues: vec![] }
+    }
+}
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} : {}", self.code, self.message)
+    }
+}
+
+pub type OpResult<T> = Result<T, Refusal>;
+
+/// Données d'un cours saisies dans l'interface.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LessonDraft {
+    pub class_id: u32,
+    pub subject_id: u32,
+    pub day: u8,
+    pub start: Minutes,
+    pub duration: Minutes,
+    pub weeks: WeekPattern,
+    #[serde(default)]
+    pub locked: bool,
+}
+
+/// Clé de comparaison avant / après pour détecter les violations nouvelles.
+fn edit_key(i: &Issue) -> String {
+    match i.code.as_str() {
+        // Ces problèmes sont identifiés par leur portée (classe, jour, semaine, matière),
+        // pas par la liste des cours, afin de permettre une réparation progressive.
+        codes::PAUSE_DEJEUNER | codes::VOLUME_DEPASSE => {
+            format!("{}|{:?}|{:?}|{:?}", i.code, i.class_ids, i.subject_ids, i.slots)
+        }
+        _ => i.key(),
+    }
+}
+
+/// Applique `change` sur une copie ; refuse si de nouvelles erreurs obligatoires apparaissent.
+fn guarded<T>(project: &mut Project, change: impl FnOnce(&mut Project) -> OpResult<T>) -> OpResult<T> {
+    let before: HashSet<String> = hard_issues(project).iter().filter(|i| i.severity == Severity::Error).map(edit_key).collect();
+    let mut candidate = project.clone();
+    let value = change(&mut candidate)?;
+    let new_errors: Vec<Issue> =
+        hard_issues(&candidate).into_iter().filter(|i| i.severity == Severity::Error && !before.contains(&edit_key(i))).collect();
+    if let Some(first) = new_errors.first() {
+        let mut r = Refusal::new(&first.code, format!("Modification refusée : {}", first.message));
+        r.issues = new_errors;
+        return Err(r);
+    }
+    *project = candidate;
+    Ok(value)
+}
+
+fn check_draft(project: &Project, d: &LessonDraft) -> OpResult<()> {
+    if project.class(d.class_id).is_none() {
+        return Err(Refusal::new(codes::INTROUVABLE, "Classe introuvable."));
+    }
+    if project.subject(d.subject_id).is_none() {
+        return Err(Refusal::new(codes::INTROUVABLE, "Matière introuvable."));
+    }
+    if d.duration == 0 {
+        return Err(Refusal::new(codes::SAISIE_INVALIDE, "La durée d'un cours doit être positive."));
+    }
+    Ok(())
+}
+
+fn locked_refusal(l: &Lesson) -> Refusal {
+    Refusal::new(
+        codes::COURS_VERROUILLE,
+        format!(
+            "Ce cours ({} à {}) est verrouillé : déverrouillez-le avant de le modifier, de le déplacer ou de le supprimer.",
+            crate::time::day_name(l.day),
+            fmt_time(l.start)
+        ),
+    )
+}
+
+/// Ajoute un cours. Retourne son identifiant.
+pub fn add_lesson(project: &mut Project, d: &LessonDraft) -> OpResult<u32> {
+    check_draft(project, d)?;
+    guarded(project, |p| {
+        let id = p.alloc_id();
+        p.lessons.push(Lesson {
+            id,
+            class_id: d.class_id,
+            subject_id: d.subject_id,
+            day: d.day,
+            start: d.start,
+            duration: d.duration,
+            weeks: d.weeks,
+            locked: d.locked,
+        });
+        Ok(id)
+    })
+}
+
+/// Modifie un cours (matière, jour, horaire, durée, occurrence, verrou).
+pub fn update_lesson(project: &mut Project, id: u32, d: &LessonDraft) -> OpResult<()> {
+    check_draft(project, d)?;
+    let current = project.lesson(id).cloned().ok_or_else(|| Refusal::new(codes::INTROUVABLE, "Cours introuvable."))?;
+    let changes_position = current.class_id != d.class_id
+        || current.subject_id != d.subject_id
+        || current.day != d.day
+        || current.start != d.start
+        || current.duration != d.duration
+        || current.weeks != d.weeks;
+    if current.locked && changes_position {
+        return Err(locked_refusal(&current));
+    }
+    guarded(project, |p| {
+        let l = p.lessons.iter_mut().find(|l| l.id == id).expect("vérifié");
+        l.class_id = d.class_id;
+        l.subject_id = d.subject_id;
+        l.day = d.day;
+        l.start = d.start;
+        l.duration = d.duration;
+        l.weeks = d.weeks;
+        l.locked = d.locked;
+        Ok(())
+    })
+}
+
+/// Déplace un cours (glisser-déposer ou formulaire).
+pub fn move_lesson(project: &mut Project, id: u32, day: u8, start: Minutes, weeks: Option<WeekPattern>) -> OpResult<()> {
+    let current = project.lesson(id).cloned().ok_or_else(|| Refusal::new(codes::INTROUVABLE, "Cours introuvable."))?;
+    let draft = LessonDraft {
+        class_id: current.class_id,
+        subject_id: current.subject_id,
+        day,
+        start,
+        duration: current.duration,
+        weeks: weeks.unwrap_or(current.weeks),
+        locked: current.locked,
+    };
+    update_lesson(project, id, &draft)
+}
+
+pub fn delete_lesson(project: &mut Project, id: u32) -> OpResult<()> {
+    let current = project.lesson(id).cloned().ok_or_else(|| Refusal::new(codes::INTROUVABLE, "Cours introuvable."))?;
+    if current.locked {
+        return Err(locked_refusal(&current));
+    }
+    project.lessons.retain(|l| l.id != id);
+    Ok(())
+}
+
+pub fn set_locked(project: &mut Project, id: u32, locked: bool) -> OpResult<()> {
+    let l = project.lessons.iter_mut().find(|l| l.id == id).ok_or_else(|| Refusal::new(codes::INTROUVABLE, "Cours introuvable."))?;
+    l.locked = locked;
+    Ok(())
+}
+
+/// Verrouille ou déverrouille tous les cours d'une classe (ou de toutes si `None`).
+pub fn set_locked_all(project: &mut Project, class_id: Option<u32>, locked: bool) -> usize {
+    let mut n = 0;
+    for l in project.lessons.iter_mut().filter(|l| class_id.is_none_or(|c| l.class_id == c)) {
+        l.locked = locked;
+        n += 1;
+    }
+    n
+}
+
+/// Supprime tous les cours non verrouillés d'une classe.
+pub fn clear_unlocked(project: &mut Project, class_id: Option<u32>) -> usize {
+    let before = project.lessons.len();
+    project.lessons.retain(|l| l.locked || class_id.is_some_and(|c| l.class_id != c));
+    before - project.lessons.len()
+}
+
+// ---------------------------------------------------------------- classes
+
+fn check_class_name(project: &Project, name: &str, except: Option<u32>) -> OpResult<String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(Refusal::new(codes::SAISIE_INVALIDE, "Le nom de la classe ne peut pas être vide."));
+    }
+    if project.classes.iter().any(|c| c.name == name && Some(c.id) != except) {
+        return Err(Refusal::new(codes::SAISIE_INVALIDE, format!("Une classe s'appelle déjà « {name} ».")));
+    }
+    Ok(name.to_string())
+}
+
+pub fn add_class(project: &mut Project, level: Level, name: Option<&str>) -> OpResult<u32> {
+    let name = match name {
+        Some(n) if !n.trim().is_empty() => check_class_name(project, n, None)?,
+        _ => next_class_name(project, level),
+    };
+    let id = project.alloc_id();
+    // Insère après la dernière classe du même niveau pour garder l'ordre 6e → 3e.
+    let pos = project.classes.iter().rposition(|c| c.level <= level).map(|i| i + 1).unwrap_or(0);
+    project.classes.insert(pos, Class { id, name, level, overrides: BTreeMap::new() });
+    Ok(id)
+}
+
+pub fn rename_class(project: &mut Project, id: u32, name: &str) -> OpResult<()> {
+    let name = check_class_name(project, name, Some(id))?;
+    let c = project.classes.iter_mut().find(|c| c.id == id).ok_or_else(|| Refusal::new(codes::INTROUVABLE, "Classe introuvable."))?;
+    c.name = name;
+    Ok(())
+}
+
+/// Supprime une classe. Si elle a des cours, `confirm` doit être vrai.
+pub fn delete_class(project: &mut Project, id: u32, confirm: bool) -> OpResult<usize> {
+    let class = project.class(id).cloned().ok_or_else(|| Refusal::new(codes::INTROUVABLE, "Classe introuvable."))?;
+    let n = project.lessons_of_class(id).count();
+    if n > 0 && !confirm {
+        return Err(Refusal::new(
+            codes::CONFIRMATION_REQUISE,
+            format!("La suppression de la classe {} effacera {} cours. Confirmez la suppression.", class.name, n),
+        ));
+    }
+    project.lessons.retain(|l| l.class_id != id);
+    project.classes.retain(|c| c.id != id);
+    Ok(n)
+}
+
+/// Définit (ou retire avec `None`) une surcharge de volume hebdomadaire pour une classe.
+pub fn set_class_override(project: &mut Project, class_id: u32, subject_id: u32, minutes: Option<Minutes>) -> OpResult<()> {
+    if project.subject(subject_id).is_none() {
+        return Err(Refusal::new(codes::INTROUVABLE, "Matière introuvable."));
+    }
+    let step = project.settings.grid_step;
+    if let Some(m) = minutes {
+        check_volume(m, step)?;
+    }
+    let c = project.classes.iter_mut().find(|c| c.id == class_id).ok_or_else(|| Refusal::new(codes::INTROUVABLE, "Classe introuvable."))?;
+    match minutes {
+        Some(m) => c.overrides.insert(subject_id, m),
+        None => c.overrides.remove(&subject_id),
+    };
+    Ok(())
+}
+
+// ---------------------------------------------------------------- matières
+
+fn check_volume(m: Minutes, step: Minutes) -> OpResult<()> {
+    // Le volume hebdomadaire moyen doit être un multiple de la demi-grille :
+    // sur le cycle (×2), il est alors multiple du pas.
+    if (2 * m) % step != 0 {
+        return Err(Refusal::new(
+            codes::SAISIE_INVALIDE,
+            format!(
+                "Le volume {} n'est pas compatible avec la grille de {} (le volume sur deux semaines doit en être un multiple).",
+                fmt_duration(m),
+                fmt_duration(step)
+            ),
+        ));
+    }
+    if m > 40 * 60 {
+        return Err(Refusal::new(codes::SAISIE_INVALIDE, "Volume hebdomadaire trop élevé."));
+    }
+    Ok(())
+}
+
+fn check_subject(project: &Project, s: &Subject) -> OpResult<()> {
+    let step = project.settings.grid_step;
+    if s.name.trim().is_empty() {
+        return Err(Refusal::new(codes::SAISIE_INVALIDE, "Le nom de la matière ne peut pas être vide."));
+    }
+    if s.short_name.trim().is_empty() || s.short_name.chars().count() > 8 {
+        return Err(Refusal::new(codes::SAISIE_INVALIDE, "Le libellé court doit comporter de 1 à 8 caractères."));
+    }
+    let valid_color = s.color.len() == 7 && s.color.starts_with('#') && s.color[1..].chars().all(|c| c.is_ascii_hexdigit());
+    if !valid_color {
+        return Err(Refusal::new(codes::SAISIE_INVALIDE, "La couleur doit être au format #rrggbb."));
+    }
+    for v in s.volumes.values() {
+        check_volume(*v, step)?;
+    }
+    let mut seen = HashSet::new();
+    for r in &s.durations {
+        if r.minutes == 0 || r.minutes % step != 0 {
+            return Err(Refusal::new(
+                codes::SAISIE_INVALIDE,
+                format!("La durée {} n'est pas un multiple du pas de la grille.", fmt_duration(r.minutes)),
+            ));
+        }
+        if !seen.insert(r.minutes) {
+            return Err(Refusal::new(codes::SAISIE_INVALIDE, format!("La durée {} est définie deux fois.", fmt_duration(r.minutes))));
+        }
+        if r.allowed_ends.iter().any(|e| e % step != 0) {
+            return Err(Refusal::new(codes::SAISIE_INVALIDE, "Les heures de fin imposées doivent être alignées sur la grille."));
+        }
+    }
+    Ok(())
+}
+
+/// Ajoute (id = 0) ou met à jour une matière.
+pub fn upsert_subject(project: &mut Project, mut s: Subject) -> OpResult<u32> {
+    check_subject(project, &s)?;
+    s.name = s.name.trim().to_string();
+    s.short_name = s.short_name.trim().to_string();
+    s.durations.sort_by_key(|r| r.minutes);
+    if s.id == 0 || project.subject(s.id).is_none() {
+        s.id = project.alloc_id();
+        let id = s.id;
+        project.subjects.push(s);
+        Ok(id)
+    } else {
+        let id = s.id;
+        *project.subjects.iter_mut().find(|x| x.id == id).expect("vérifié") = s;
+        Ok(id)
+    }
+}
+
+/// Remplace plusieurs matières en une seule opération (ex. répartition du bloc de sciences).
+pub fn update_subjects(project: &mut Project, subjects: Vec<Subject>) -> OpResult<()> {
+    let mut candidate = project.clone();
+    for s in subjects {
+        upsert_subject(&mut candidate, s)?;
+    }
+    *project = candidate;
+    Ok(())
+}
+
+pub fn delete_subject(project: &mut Project, id: u32, confirm: bool) -> OpResult<usize> {
+    let s = project.subject(id).cloned().ok_or_else(|| Refusal::new(codes::INTROUVABLE, "Matière introuvable."))?;
+    let n = project.lessons.iter().filter(|l| l.subject_id == id).count();
+    if n > 0 && !confirm {
+        return Err(Refusal::new(
+            codes::CONFIRMATION_REQUISE,
+            format!("La suppression de la matière {} effacera {} cours. Confirmez la suppression.", s.name, n),
+        ));
+    }
+    if project.lessons.iter().any(|l| l.subject_id == id && l.locked) && !confirm {
+        return Err(Refusal::new(codes::CONFIRMATION_REQUISE, "Cette matière a des cours verrouillés."));
+    }
+    project.lessons.retain(|l| l.subject_id != id);
+    project.subjects.retain(|x| x.id != id);
+    for c in &mut project.classes {
+        c.overrides.remove(&id);
+    }
+    Ok(n)
+}
+
+// ---------------------------------------------------------------- paramètres
+
+/// Contrôle de cohérence élémentaire des paramètres avant enregistrement.
+pub fn set_settings(project: &mut Project, settings: Settings) -> OpResult<()> {
+    let step = settings.grid_step;
+    if step == 0 || 60 % step != 0 {
+        return Err(Refusal::new(codes::PARAM_GRILLE, "Le pas de la grille doit diviser une heure (15, 30 ou 60 minutes)."));
+    }
+    for d in &settings.days {
+        if d.day > 6 {
+            return Err(Refusal::new(codes::PARAM_JOURS, "Jour inconnu."));
+        }
+        if d.start % step != 0 || d.end % step != 0 || d.start >= d.end || d.end > 24 * 60 {
+            return Err(Refusal::new(
+                codes::PARAM_JOURS,
+                format!(
+                    "Horaires du {} invalides : l'ouverture doit précéder la fermeture et les deux doivent être alignées sur la grille.",
+                    crate::time::day_name(d.day)
+                ),
+            ));
+        }
+        if d.closed_slots.iter().any(|t| t % step != 0) {
+            return Err(Refusal::new(codes::PARAM_JOURS, "Les créneaux fermés doivent être alignés sur la grille."));
+        }
+    }
+    let l = &settings.lunch;
+    if l.window_start % step != 0 || l.window_end % step != 0 || l.min_duration % step != 0 {
+        return Err(Refusal::new(
+            codes::PARAM_DEJEUNER,
+            "La fenêtre et la durée de la pause déjeuner doivent être alignées sur la grille.",
+        ));
+    }
+    if l.window_start >= l.window_end {
+        return Err(Refusal::new(codes::PARAM_DEJEUNER, "Le début de la fenêtre déjeuner doit précéder sa fin."));
+    }
+    if settings.generation.time_limit_seconds == 0 || settings.generation.time_limit_seconds > 3600 {
+        return Err(Refusal::new(codes::SAISIE_INVALIDE, "La limite de temps doit être comprise entre 1 et 3600 secondes."));
+    }
+    project.settings = settings;
+    Ok(())
+}

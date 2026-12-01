@@ -1,0 +1,161 @@
+// Formulaire d'ajout / modification d'un cours (alternative précise au glisser-déposer).
+
+import { useMemo, useState } from "react";
+import { api } from "../api/client";
+import type { ClassReport, Lesson, LessonDraft, Project, WeekPattern } from "../api/types";
+import { useStore } from "../store";
+import { DAY_NAMES, fmtDuration, fmtTime, timeOptions, weekPatternLabel } from "../util/time";
+
+interface Props {
+  project: Project;
+  classId: number;
+  report: ClassReport | undefined;
+  lesson: Lesson | null;
+  initial: { day: number; start: number; weeks: WeekPattern } | null;
+  onClose: () => void;
+}
+
+export function LessonForm({ project, classId, report, lesson, initial, onClose }: Props) {
+  const { run, confirm } = useStore();
+  const step = project.settings.grid_step;
+  const cls = project.classes.find((c) => c.id === classId)!;
+  // Matières prévues pour la classe, celles avec des heures restantes d'abord.
+  const subjects = useMemo(() => {
+    const remaining = (id: number) => report?.subjects.find((s) => s.subject_id === id)?.remaining ?? 0;
+    const planned = (id: number) => report?.subjects.some((s) => s.subject_id === id && s.cycle_expected > 0) ?? false;
+    return [...project.subjects].sort((a, b) => Number(planned(b.id)) - Number(planned(a.id)) || remaining(b.id) - remaining(a.id));
+  }, [project.subjects, report]);
+  const firstWithRemaining = subjects.find((s) => (report?.subjects.find((v) => v.subject_id === s.id)?.remaining ?? 0) > 0) ?? subjects[0];
+
+  const [draft, setDraft] = useState<LessonDraft>(() =>
+    lesson
+      ? { class_id: lesson.class_id, subject_id: lesson.subject_id, day: lesson.day, start: lesson.start, duration: lesson.duration, weeks: lesson.weeks, locked: lesson.locked }
+      : {
+          class_id: classId,
+          subject_id: firstWithRemaining?.id ?? 0,
+          day: initial?.day ?? 0,
+          start: initial?.start ?? 8 * 60,
+          duration: firstWithRemaining?.durations.find((r) => r.enabled)?.minutes ?? 60,
+          weeks: initial?.weeks ?? "both",
+          locked: false,
+        },
+  );
+
+  const subject = project.subjects.find((s) => s.id === draft.subject_id);
+  const durations = Array.from(new Set([...(subject?.durations.filter((r) => r.enabled).map((r) => r.minutes) ?? []), draft.duration])).sort((a, b) => a - b);
+  const rule = subject?.durations.find((r) => r.minutes === draft.duration && r.enabled);
+  const vol = report?.subjects.find((s) => s.subject_id === draft.subject_id);
+  const days = project.settings.days.filter((d) => d.enabled);
+  const lockedPositionChange =
+    lesson?.locked &&
+    (draft.day !== lesson.day || draft.start !== lesson.start || draft.duration !== lesson.duration || draft.weeks !== lesson.weeks || draft.subject_id !== lesson.subject_id);
+
+  const submit = async () => {
+    const ok = lesson
+      ? await run(() => api.updateLesson(lesson.id, draft), "Cours modifié.")
+      : await run(() => api.addLesson(draft), "Cours ajouté.");
+    if (ok) onClose();
+  };
+
+  const remove = async () => {
+    if (!lesson) return;
+    if (await confirm("Supprimer ce cours ?", "Supprimer", true)) {
+      if (await run(() => api.deleteLesson(lesson.id), "Cours supprimé.")) onClose();
+    }
+  };
+
+  return (
+    <div className="modal-backdrop">
+      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="lesson-title">
+        <h2 id="lesson-title">
+          {lesson ? "Modifier le cours" : "Ajouter un cours"} – {cls.name}
+        </h2>
+        <div className="form-grid">
+          <label>
+            Matière
+            <select
+              value={draft.subject_id}
+              onChange={(e) => {
+                const s = project.subjects.find((x) => x.id === Number(e.target.value));
+                const allowed = s?.durations.filter((r) => r.enabled).map((r) => r.minutes) ?? [];
+                setDraft({ ...draft, subject_id: Number(e.target.value), duration: allowed.includes(draft.duration) ? draft.duration : (allowed[0] ?? 60) });
+              }}
+            >
+              {subjects.map((s) => {
+                const v = report?.subjects.find((x) => x.subject_id === s.id);
+                return (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                    {v ? ` — reste ${fmtDuration(v.remaining)} / cycle` : " — non prévue"}
+                  </option>
+                );
+              })}
+            </select>
+          </label>
+          <label>
+            Jour
+            <select value={draft.day} onChange={(e) => setDraft({ ...draft, day: Number(e.target.value) })}>
+              {days.map((d) => (
+                <option key={d.day} value={d.day}>
+                  {DAY_NAMES[d.day]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Début
+            <select value={draft.start} onChange={(e) => setDraft({ ...draft, start: Number(e.target.value) })}>
+              {timeOptions(6 * 60, 20 * 60, step).map((t) => (
+                <option key={t} value={t}>
+                  {fmtTime(t)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Durée
+            <select value={draft.duration} onChange={(e) => setDraft({ ...draft, duration: Number(e.target.value) })}>
+              {durations.map((m) => (
+                <option key={m} value={m}>
+                  {fmtDuration(m)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <p className="muted small">
+          Fin : {fmtTime(draft.start + draft.duration)}
+          {rule && rule.allowed_ends.length > 0 && ` — séance de ${fmtDuration(rule.minutes)} autorisée uniquement si elle se termine à ${rule.allowed_ends.map(fmtTime).join(" ou ")}`}
+          {vol && ` — ${subject?.name} : attendu ${fmtDuration(vol.cycle_expected)} sur le cycle, placé ${fmtDuration(vol.cycle_placed)}`}
+        </p>
+        <fieldset className="radio-group">
+          <legend>Occurrence</legend>
+          {(["both", "even", "odd"] as WeekPattern[]).map((w) => (
+            <label key={w} className="check">
+              <input type="radio" name="weeks" checked={draft.weeks === w} onChange={() => setDraft({ ...draft, weeks: w })} />
+              {weekPatternLabel(w)}
+            </label>
+          ))}
+        </fieldset>
+        <label className="check">
+          <input type="checkbox" checked={draft.locked} onChange={(e) => setDraft({ ...draft, locked: e.target.checked })} />
+          Verrouiller ce cours (conservé lors des régénérations)
+        </label>
+        {lockedPositionChange && <p className="error-text">Ce cours est verrouillé : décochez « Verrouiller » et enregistrez d'abord pour pouvoir le déplacer.</p>}
+        <div className="modal-actions">
+          {lesson && (
+            <button className="btn danger-outline" onClick={remove} style={{ marginRight: "auto" }}>
+              Supprimer
+            </button>
+          )}
+          <button className="btn" onClick={onClose}>
+            Annuler
+          </button>
+          <button className="btn primary" onClick={submit}>
+            {lesson ? "Enregistrer" : "Ajouter"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

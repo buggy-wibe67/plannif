@@ -1,0 +1,13 @@
+[package]
+name = "edt-app"
+description = "Service applicatif commun (commandes, état du projet ouvert, tâches de génération) sans dépendance Tauri"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+edt-core = { path = "../edt-core" }
+edt-store = { path = "../edt-store" }
+serde.workspace = true
+serde_json.workspace = true

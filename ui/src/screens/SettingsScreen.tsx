@@ -1,0 +1,273 @@
+import { useEffect, useMemo, useState } from "react";
+import { api } from "../api/client";
+import type { AppInfo, Issue, Settings } from "../api/types";
+import { useStore } from "../store";
+import { DAY_NAMES, fmtDuration, fmtRange, fmtTime, timeOptions } from "../util/time";
+
+function TimeSelect({ value, onChange, from = 6 * 60, to = 20 * 60, step, label }: { value: number; onChange: (v: number) => void; from?: number; to?: number; step: number; label: string }) {
+  return (
+    <select value={value} aria-label={label} onChange={(e) => onChange(Number(e.target.value))}>
+      {timeOptions(from, to, step).map((t) => (
+        <option key={t} value={t}>
+          {fmtTime(t)}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+export function IssueList({ issues, empty }: { issues: Issue[]; empty?: string }) {
+  if (issues.length === 0) return empty ? <p className="ok-text">{empty}</p> : null;
+  return (
+    <ul className="issue-list">
+      {issues.map((i, k) => (
+        <li key={k} className={`issue issue-${i.severity}`}>
+          <span className="issue-code">{i.code}</span>
+          <span>{i.message}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function SettingsScreen() {
+  const { state, run } = useStore();
+  const [draft, setDraft] = useState<Settings | null>(null);
+  const [info, setInfo] = useState<AppInfo | null>(null);
+  const [checks, setChecks] = useState<Issue[] | null>(null);
+
+  useEffect(() => {
+    if (state) setDraft(structuredClone(state.project.settings));
+  }, [state?.project.settings]);
+  useEffect(() => {
+    api.appInfo().then(setInfo).catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (state) api.precheck().then(setChecks).catch(() => setChecks(null));
+  }, [state?.revision]);
+
+  const step = draft?.grid_step ?? 30;
+  const lunchInfo = useMemo(() => {
+    if (!draft) return null;
+    const l = draft.lunch;
+    if (l.window_end - l.window_start < l.min_duration) {
+      return {
+        ok: false,
+        text: `Pause impossible : la fenêtre ${fmtRange(l.window_start, l.window_end)} (${fmtDuration(Math.max(0, l.window_end - l.window_start))}) est plus courte que la durée minimale (${fmtDuration(l.min_duration)}). Toute journée avec cours le matin et l'après-midi serait invalide.`,
+      };
+    }
+    const options = [];
+    for (let s = l.window_start; s + l.min_duration <= l.window_end; s += step) options.push(fmtRange(s, s + l.min_duration));
+    return { ok: true, text: `Pauses minimales possibles : ${options.join(" ; ")}. Une pause plus longue est autorisée dans la fenêtre.` };
+  }, [draft, step]);
+
+  if (!state || !draft) return null;
+  const changed = JSON.stringify(draft) !== JSON.stringify(state.project.settings);
+  const update = (f: (s: Settings) => void) => {
+    const n = structuredClone(draft);
+    f(n);
+    setDraft(n);
+  };
+  const enabledDays = draft.days.filter((d) => d.enabled);
+  const minStart = Math.min(...enabledDays.map((d) => d.start), 8 * 60);
+  const maxEnd = Math.max(...enabledDays.map((d) => d.end), 17 * 60);
+  const slots = timeOptions(minStart, maxEnd - step, step);
+
+  const toggleSlot = (dayIdx: number, t: number) =>
+    update((s) => {
+      const d = s.days[dayIdx];
+      d.closed_slots = d.closed_slots.includes(t) ? d.closed_slots.filter((x) => x !== t) : [...d.closed_slots, t].sort((a, b) => a - b);
+    });
+
+  const setAfternoon = (dayIdx: number, closed: boolean) =>
+    update((s) => {
+      const d = s.days[dayIdx];
+      const pm = timeOptions(12 * 60, d.end - step, step);
+      d.closed_slots = closed ? Array.from(new Set([...d.closed_slots, ...pm])).sort((a, b) => a - b) : d.closed_slots.filter((t) => t < 12 * 60);
+    });
+
+  return (
+    <div className="screen">
+      <header className="screen-header">
+        <h1>Paramètres et contraintes</h1>
+        <div className="actions">
+          <button className="btn" disabled={!changed} onClick={() => setDraft(structuredClone(state.project.settings))}>
+            Annuler les changements
+          </button>
+          <button className="btn primary" disabled={!changed} onClick={() => run(() => api.setSettings(draft), "Paramètres appliqués.")}>
+            Appliquer les paramètres
+          </button>
+        </div>
+      </header>
+
+      <div className="two-columns">
+        <div>
+          <section className="card">
+            <h2>Jours et horaires</h2>
+            <p className="muted small">Grille au pas de {fmtDuration(step)}. Un cours peut se terminer exactement à l'heure de fermeture.</p>
+            <table className="table compact">
+              <thead>
+                <tr>
+                  <th>Jour</th>
+                  <th>Travaillé</th>
+                  <th>Ouverture</th>
+                  <th>Fermeture</th>
+                  <th>Après-midi</th>
+                </tr>
+              </thead>
+              <tbody>
+                {draft.days.map((d, i) => {
+                  const pmClosed = d.enabled && timeOptions(12 * 60, d.end - step, step).every((t) => d.closed_slots.includes(t));
+                  return (
+                    <tr key={d.day}>
+                      <td>{DAY_NAMES[d.day]}</td>
+                      <td>
+                        <input type="checkbox" checked={d.enabled} aria-label={`${DAY_NAMES[d.day]} travaillé`} onChange={(e) => update((s) => (s.days[i].enabled = e.target.checked))} />
+                      </td>
+                      <td>
+                        <TimeSelect label="Ouverture" step={step} value={d.start} onChange={(v) => update((s) => (s.days[i].start = v))} />
+                      </td>
+                      <td>
+                        <TimeSelect label="Fermeture" step={step} value={d.end} onChange={(v) => update((s) => (s.days[i].end = v))} />
+                      </td>
+                      <td>
+                        {d.enabled && (
+                          <label className="check small">
+                            <input type="checkbox" checked={!pmClosed} onChange={(e) => setAfternoon(i, !e.target.checked)} />
+                            {pmClosed ? "désactivé" : "ouvert"}
+                          </label>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </section>
+
+          <section className="card">
+            <h2>Créneaux ouverts</h2>
+            <p className="muted small">Cliquez sur un créneau pour le fermer ou le rouvrir (s'applique aux deux semaines).</p>
+            <div className="slot-matrix" style={{ gridTemplateColumns: `4.5em repeat(${enabledDays.length}, 1fr)` }}>
+              <div></div>
+              {enabledDays.map((d) => (
+                <div key={d.day} className="slot-head">
+                  {DAY_NAMES[d.day].slice(0, 3)}
+                </div>
+              ))}
+              {slots.map((t) => (
+                <div key={t} style={{ display: "contents" }}>
+                  <div className="slot-time">{fmtTime(t)}</div>
+                  {enabledDays.map((d) => {
+                    const idx = draft.days.indexOf(d);
+                    const inHours = t >= d.start && t + step <= d.end;
+                    const closed = d.closed_slots.includes(t);
+                    return (
+                      <button
+                        key={d.day}
+                        className={`slot ${!inHours ? "out" : closed ? "closed" : "open"}`}
+                        disabled={!inHours}
+                        title={`${DAY_NAMES[d.day]} ${fmtRange(t, t + step)} : ${!inHours ? "hors horaires" : closed ? "fermé" : "ouvert"}`}
+                        onClick={() => toggleSlot(idx, t)}
+                      />
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+
+        <div>
+          <section className="card">
+            <h2>Pause du midi</h2>
+            <div className="form-grid">
+              <label>
+                Durée minimale
+                <select value={draft.lunch.min_duration} onChange={(e) => update((s) => (s.lunch.min_duration = Number(e.target.value)))}>
+                  {timeOptions(step, 180, step).map((m) => (
+                    <option key={m} value={m}>
+                      {fmtDuration(m)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Début de la fenêtre
+                <TimeSelect label="Début de la fenêtre déjeuner" step={step} from={10 * 60} to={15 * 60} value={draft.lunch.window_start} onChange={(v) => update((s) => (s.lunch.window_start = v))} />
+              </label>
+              <label>
+                Fin de la fenêtre
+                <TimeSelect label="Fin de la fenêtre déjeuner" step={step} from={10 * 60} to={15 * 60} value={draft.lunch.window_end} onChange={(v) => update((s) => (s.lunch.window_end = v))} />
+              </label>
+            </div>
+            {lunchInfo && <p className={lunchInfo.ok ? "muted small" : "error-text"}>{lunchInfo.text}</p>}
+            <p className="muted small">
+              La pause est exigée pour chaque classe et chaque journée (par semaine) comportant des cours le matin et l'après-midi : une plage libre
+              continue d'au moins la durée minimale, entièrement comprise dans la fenêtre. Matin = cours commençant avant{" "}
+              {fmtTime(Math.floor((draft.lunch.window_start + draft.lunch.window_end) / 2))} ; après-midi = cours finissant après cette heure.
+            </p>
+          </section>
+
+          <section className="card">
+            <h2>Génération et préférences</h2>
+            <div className="form-grid">
+              <label>
+                Limite de temps de génération (secondes)
+                <input
+                  type="number"
+                  min={1}
+                  max={3600}
+                  value={draft.generation.time_limit_seconds}
+                  onChange={(e) => update((s) => (s.generation.time_limit_seconds = Math.max(1, Math.min(3600, Number(e.target.value) || 1))))}
+                />
+              </label>
+              <label>
+                Écart toléré entre semaine paire et impaire
+                <select
+                  value={draft.preferences.week_balance_tolerance}
+                  onChange={(e) => update((s) => (s.preferences.week_balance_tolerance = Number(e.target.value)))}
+                >
+                  {timeOptions(0, 300, step).map((m) => (
+                    <option key={m} value={m}>
+                      {fmtDuration(m)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </section>
+
+          <section className="card">
+            <h2>Contrôles avant génération</h2>
+            {changed && <p className="muted small">Appliquez les paramètres pour mettre à jour les contrôles.</p>}
+            {checks && <IssueList issues={checks} empty="Aucun problème détecté : les paramètres permettent de lancer une génération." />}
+          </section>
+
+          {info && (
+            <section className="card subtle">
+              <h2>Contraintes actives</h2>
+              <h3>Obligatoires</h3>
+              <ul className="plain-list">
+                {info.constraints
+                  .filter((c) => c.kind === "hard")
+                  .map((c) => (
+                    <li key={c.id}>{c.label}</li>
+                  ))}
+                <li>Conservation des cours verrouillés lors de la génération</li>
+              </ul>
+              <h3>Préférences (ne rendent jamais un planning invalide)</h3>
+              <ul className="plain-list">
+                {info.constraints
+                  .filter((c) => c.kind === "soft")
+                  .map((c) => (
+                    <li key={c.id}>{c.label}</li>
+                  ))}
+              </ul>
+            </section>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

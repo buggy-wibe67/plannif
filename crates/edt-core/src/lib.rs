@@ -1,0 +1,21 @@
+//! # edt-core
+//!
+//! Moteur métier des emplois du temps de collège : modèle, règles, validation,
+//! contrôles préalables et génération. Cette bibliothèque ne dépend ni de Tauri,
+//! ni de l'interface, ni de SQLite : elle est réutilisable pour une future version
+//! web (compilation WebAssembly) ou mobile.
+
+pub mod constraints;
+pub mod defaults;
+pub mod format;
+pub mod generator;
+pub mod issues;
+pub mod model;
+pub mod ops;
+pub mod precheck;
+pub mod time;
+pub mod validate;
+
+pub use issues::{Issue, Severity};
+pub use model::*;
+pub use validate::{validate, PlanningStatus, Report};

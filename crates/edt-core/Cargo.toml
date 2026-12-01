@@ -1,0 +1,11 @@
+[package]
+name = "edt-core"
+description = "Moteur métier : modèle, contraintes, validation et génération d'emplois du temps (sans dépendance Tauri)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

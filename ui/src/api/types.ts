@@ -1,0 +1,219 @@
+// Types miroirs du modèle Rust (crates/edt-core). Toutes les heures et durées sont en minutes.
+
+export type Level = "6e" | "5e" | "4e" | "3e";
+export const LEVELS: Level[] = ["6e", "5e", "4e", "3e"];
+
+export type Week = "even" | "odd";
+export type WeekPattern = "both" | "even" | "odd";
+
+export interface DayConfig {
+  day: number;
+  enabled: boolean;
+  start: number;
+  end: number;
+  closed_slots: number[];
+}
+
+export interface LunchSettings {
+  min_duration: number;
+  window_start: number;
+  window_end: number;
+}
+
+export interface Settings {
+  grid_step: number;
+  days: DayConfig[];
+  lunch: LunchSettings;
+  generation: { time_limit_seconds: number };
+  preferences: { week_balance_tolerance: number };
+}
+
+export interface DurationRule {
+  minutes: number;
+  enabled: boolean;
+  allowed_ends: number[];
+}
+
+export interface Subject {
+  id: number;
+  name: string;
+  short_name: string;
+  color: string;
+  volumes: Partial<Record<Level, number>>;
+  durations: DurationRule[];
+}
+
+export interface Class {
+  id: number;
+  name: string;
+  level: Level;
+  overrides: Record<string, number>;
+}
+
+export interface Lesson {
+  id: number;
+  class_id: number;
+  subject_id: number;
+  day: number;
+  start: number;
+  duration: number;
+  weeks: WeekPattern;
+  locked: boolean;
+}
+
+export interface LessonDraft {
+  class_id: number;
+  subject_id: number;
+  day: number;
+  start: number;
+  duration: number;
+  weeks: WeekPattern;
+  locked: boolean;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  school_year: string;
+  settings: Settings;
+  subjects: Subject[];
+  classes: Class[];
+  lessons: Lesson[];
+  next_id: number;
+}
+
+export type Severity = "error" | "incomplete" | "warning";
+
+export interface SlotRef {
+  day: number;
+  start: number;
+  end: number;
+  week: Week | null;
+}
+
+export interface Issue {
+  code: string;
+  severity: Severity;
+  message: string;
+  class_ids: number[];
+  lesson_ids: number[];
+  subject_ids: number[];
+  slots: SlotRef[];
+  penalty: number;
+}
+
+export type PlanningStatus = "complete" | "incomplete" | "invalid";
+
+export interface SubjectVolume {
+  subject_id: number;
+  weekly_expected: number;
+  cycle_expected: number;
+  even: number;
+  odd: number;
+  cycle_placed: number;
+  average: number;
+  remaining: number;
+  excess: number;
+}
+
+export interface ClassReport {
+  class_id: number;
+  status: PlanningStatus;
+  subjects: SubjectVolume[];
+  total_weekly_expected: number;
+  total_even: number;
+  total_odd: number;
+  total_remaining: number;
+}
+
+export interface LunchBlock {
+  class_id: number;
+  week: Week;
+  day: number;
+  start: number;
+  end: number;
+}
+
+export interface Report {
+  status: PlanningStatus;
+  issues: Issue[];
+  classes: ClassReport[];
+  lunches: LunchBlock[];
+  preference_penalty: number;
+  error_count: number;
+  incomplete_count: number;
+  warning_count: number;
+}
+
+export interface StateView {
+  project: Project;
+  report: Report;
+  dirty: boolean;
+  revision: number;
+}
+
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  school_year: string;
+  status: PlanningStatus;
+  class_count: number;
+  lesson_count: number;
+  updated_at: number;
+}
+
+export interface NewProjectInput {
+  name: string;
+  school_year: string;
+  class_counts: [number, number, number, number];
+  wednesday_afternoon_off: boolean;
+}
+
+export type Outcome = "complete" | "partial" | "infeasible" | "time_limit" | "cancelled" | "internal_error";
+export type ClassStatus = "complete" | "infeasible" | "time_limit" | "cancelled" | "not_searched";
+
+export interface ClassResult {
+  class_id: number;
+  class_name: string;
+  status: ClassStatus;
+  unplaced: { subject_id: number; minutes: number }[];
+  unplaced_total: number;
+  nodes: number;
+  elapsed_ms: number;
+  explanation: string;
+}
+
+export interface GenerationResult {
+  outcome: Outcome;
+  title: string;
+  message: string;
+  classes: ClassResult[];
+  precheck: Issue[];
+  proposal: { lessons: Lesson[]; next_id: number } | null;
+  report: Report | null;
+  elapsed_ms: number;
+  nodes: number;
+}
+
+export interface JobStatus {
+  job_id: number;
+  running: boolean;
+  elapsed_ms: number;
+  nodes: number;
+  classes_done: number;
+  classes_total: number;
+  result: GenerationResult | null;
+}
+
+export interface ApiError {
+  code: string;
+  message: string;
+  issues: Issue[];
+}
+
+export interface AppInfo {
+  version: string;
+  format_version: number;
+  schema_version: number;
+  constraints: { id: string; label: string; kind: "hard" | "soft" }[];
+}

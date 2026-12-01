@@ -1,0 +1,780 @@
+//! # edt-app
+//!
+//! Service applicatif commun à toutes les coquilles (Tauri aujourd'hui, serveur web
+//! demain). Il détient le projet ouvert, l'accès à la base SQLite et les tâches de
+//! génération. Toutes les commandes passent par [`AppService::dispatch`] : un nom de
+//! méthode et des paramètres JSON, une réponse JSON ou une [`ApiError`].
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Instant;
+
+use edt_core::defaults::{demo_input, new_project, NewProjectInput};
+use edt_core::format::{export_json, import_json};
+use edt_core::generator::{generate, GenerationControl, GenerationRequest, GenerationResult, Outcome};
+use edt_core::issues::{codes, Issue};
+use edt_core::model::*;
+use edt_core::ops::{self, LessonDraft, Refusal};
+use edt_core::precheck::precheck;
+use edt_core::validate::{validate, PlanningStatus, Report};
+use edt_store::{ProjectSummary, Store};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+/// Erreur renvoyée à l'interface : code stable, message en français, détails éventuels.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApiError {
+    pub code: String,
+    pub message: String,
+    #[serde(default)]
+    pub issues: Vec<Issue>,
+}
+
+impl ApiError {
+    pub fn new(code: &str, message: impl Into<String>) -> ApiError {
+        ApiError { code: code.into(), message: message.into(), issues: vec![] }
+    }
+}
+
+impl From<Refusal> for ApiError {
+    fn from(r: Refusal) -> Self {
+        ApiError { code: r.code, message: r.message, issues: r.issues }
+    }
+}
+
+impl From<edt_store::StoreError> for ApiError {
+    fn from(e: edt_store::StoreError) -> Self {
+        ApiError::new("STOCKAGE", e.0)
+    }
+}
+
+impl std::fmt::Display for ApiError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} : {}", self.code, self.message)
+    }
+}
+
+pub type ApiResult<T> = Result<T, ApiError>;
+
+/// État du projet ouvert renvoyé après chaque commande.
+#[derive(Debug, Clone, Serialize)]
+pub struct StateView {
+    pub project: Project,
+    pub report: Report,
+    /// Modifications non enregistrées.
+    pub dirty: bool,
+    /// Compteur de modifications (détecte un projet modifié pendant une génération).
+    pub revision: u64,
+}
+
+struct OpenProject {
+    project: Project,
+    dirty: bool,
+    revision: u64,
+}
+
+struct Job {
+    ctrl: GenerationControl,
+    result: Arc<Mutex<Option<GenerationResult>>>,
+    started: Instant,
+    base_revision: u64,
+    project_id: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct JobStatus {
+    pub job_id: u64,
+    pub running: bool,
+    pub elapsed_ms: u64,
+    pub nodes: u64,
+    pub classes_done: u32,
+    pub classes_total: u32,
+    pub result: Option<GenerationResult>,
+}
+
+pub struct AppService {
+    store: Mutex<Store>,
+    open: Mutex<Option<OpenProject>>,
+    jobs: Mutex<HashMap<u64, Job>>,
+    next_job: AtomicU64,
+    id_counter: AtomicU64,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn param<T: DeserializeOwned>(v: Value) -> ApiResult<T> {
+    serde_json::from_value(v).map_err(|e| ApiError::new(codes::SAISIE_INVALIDE, format!("Paramètres invalides : {e}")))
+}
+
+fn status_str(s: PlanningStatus) -> &'static str {
+    match s {
+        PlanningStatus::Complete => "complete",
+        PlanningStatus::Incomplete => "incomplete",
+        PlanningStatus::Invalid => "invalid",
+    }
+}
+
+fn no_project() -> ApiError {
+    ApiError::new("AUCUN_PROJET", "Aucun projet n'est ouvert.")
+}
+
+#[derive(Deserialize)]
+struct IdParam {
+    id: String,
+}
+
+#[derive(Deserialize)]
+struct NumIdParam {
+    id: u32,
+}
+
+impl AppService {
+    /// Ouvre le service sur une base SQLite (créée si nécessaire).
+    pub fn open(db_path: &Path) -> ApiResult<AppService> {
+        Ok(AppService::with_store(Store::open(db_path)?))
+    }
+
+    pub fn in_memory() -> ApiResult<AppService> {
+        Ok(AppService::with_store(Store::open_in_memory()?))
+    }
+
+    fn with_store(store: Store) -> AppService {
+        AppService {
+            store: Mutex::new(store),
+            open: Mutex::new(None),
+            jobs: Mutex::new(HashMap::new()),
+            next_job: AtomicU64::new(1),
+            id_counter: AtomicU64::new(0),
+        }
+    }
+
+    fn new_project_id(&self) -> String {
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        format!("p{:x}{:04x}", nanos, self.id_counter.fetch_add(1, Ordering::Relaxed) & 0xffff)
+    }
+
+    fn view(o: &OpenProject) -> StateView {
+        StateView { report: validate(&o.project), project: o.project.clone(), dirty: o.dirty, revision: o.revision }
+    }
+
+    pub fn state(&self) -> Option<StateView> {
+        lock(&self.open).as_ref().map(AppService::view)
+    }
+
+    /// Applique une modification au projet ouvert ; le projet n'est modifié que si `f` réussit.
+    fn mutate<T>(&self, f: impl FnOnce(&mut Project) -> Result<T, Refusal>) -> ApiResult<(T, StateView)> {
+        let mut guard = lock(&self.open);
+        let o = guard.as_mut().ok_or_else(no_project)?;
+        let mut candidate = o.project.clone();
+        let value = f(&mut candidate)?;
+        if candidate != o.project {
+            o.project = candidate;
+            o.dirty = true;
+            o.revision += 1;
+        }
+        Ok((value, AppService::view(o)))
+    }
+
+    fn state_json(&self, f: impl FnOnce(&mut Project) -> Result<(), Refusal>) -> ApiResult<Value> {
+        let ((), view) = self.mutate(f)?;
+        Ok(json!(view))
+    }
+
+    fn set_open(&self, project: Project, dirty: bool) -> StateView {
+        let mut guard = lock(&self.open);
+        let revision = guard.as_ref().map(|o| o.revision + 1).unwrap_or(1);
+        let o = OpenProject { project, dirty, revision };
+        let view = AppService::view(&o);
+        *guard = Some(o);
+        view
+    }
+
+    fn save_project(&self, p: &Project) -> ApiResult<()> {
+        let status = status_str(validate(p).status);
+        lock(&self.store).save(p, status)?;
+        Ok(())
+    }
+
+    // ------------------------------------------------------------ projets
+
+    pub fn list_projects(&self) -> ApiResult<Vec<ProjectSummary>> {
+        Ok(lock(&self.store).list()?)
+    }
+
+    pub fn create_project(&self, input: &NewProjectInput) -> ApiResult<StateView> {
+        if input.name.trim().is_empty() {
+            return Err(ApiError::new(codes::SAISIE_INVALIDE, "Indiquez le nom de l'établissement."));
+        }
+        if input.school_year.trim().is_empty() {
+            return Err(ApiError::new(codes::SAISIE_INVALIDE, "Indiquez l'année scolaire."));
+        }
+        if input.class_counts.iter().any(|&n| n > 30) {
+            return Err(ApiError::new(codes::SAISIE_INVALIDE, "30 classes au plus par niveau."));
+        }
+        let p = new_project(self.new_project_id(), input);
+        self.save_project(&p)?;
+        Ok(self.set_open(p, false))
+    }
+
+    /// Crée le projet de démonstration (une classe par niveau) avec un emploi du temps généré.
+    pub fn create_demo_project(&self) -> ApiResult<StateView> {
+        let mut p = new_project(self.new_project_id(), &demo_input());
+        let r = generate(&p, &GenerationRequest { class_ids: None, time_limit_ms: 10_000 }, &GenerationControl::default());
+        if let (Outcome::Complete, Some(prop)) = (r.outcome, r.proposal) {
+            p.lessons = prop.lessons;
+            p.next_id = prop.next_id;
+        }
+        self.save_project(&p)?;
+        Ok(self.set_open(p, false))
+    }
+
+    pub fn open_project(&self, id: &str) -> ApiResult<StateView> {
+        let p = lock(&self.store).load(id)?;
+        Ok(self.set_open(p, false))
+    }
+
+    pub fn save(&self) -> ApiResult<StateView> {
+        let mut guard = lock(&self.open);
+        let o = guard.as_mut().ok_or_else(no_project)?;
+        let status = status_str(validate(&o.project).status);
+        lock(&self.store).save(&o.project, status)?;
+        o.dirty = false;
+        Ok(AppService::view(o))
+    }
+
+    pub fn duplicate_project(&self, id: &str, name: Option<String>) -> ApiResult<ProjectSummary> {
+        let source = {
+            let guard = lock(&self.open);
+            match guard.as_ref() {
+                Some(o) if o.project.id == id => o.project.clone(),
+                _ => lock(&self.store).load(id)?,
+            }
+        };
+        let mut copy = source;
+        copy.id = self.new_project_id();
+        copy.name = name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| format!("{} (copie)", copy.name));
+        self.save_project(&copy)?;
+        self.summary(&copy.id)
+    }
+
+    fn summary(&self, id: &str) -> ApiResult<ProjectSummary> {
+        lock(&self.store).list()?.into_iter().find(|s| s.id == id).ok_or_else(|| ApiError::new(codes::INTROUVABLE, "Projet introuvable."))
+    }
+
+    pub fn delete_project(&self, id: &str) -> ApiResult<()> {
+        lock(&self.store).delete(id)?;
+        let mut guard = lock(&self.open);
+        if guard.as_ref().is_some_and(|o| o.project.id == id) {
+            *guard = None;
+        }
+        Ok(())
+    }
+
+    pub fn export_json(&self) -> ApiResult<(String, String)> {
+        let guard = lock(&self.open);
+        let o = guard.as_ref().ok_or_else(no_project)?;
+        let safe: String = o.project.name.chars().map(|c| if c.is_alphanumeric() || c == '-' { c } else { '_' }).collect();
+        Ok((format!("{safe}.edt.json"), export_json(&o.project)))
+    }
+
+    /// Importe un projet JSON comme **nouveau** projet enregistré. Le projet ouvert n'est
+    /// jamais modifié, même en cas d'erreur.
+    pub fn import_json(&self, content: &str) -> ApiResult<ProjectSummary> {
+        let mut p = import_json(content).map_err(|m| ApiError::new("IMPORT_INVALIDE", m))?;
+        let store = lock(&self.store);
+        if p.id.trim().is_empty() || store.exists(&p.id)? {
+            p.id = self.new_project_id();
+        }
+        let status = status_str(validate(&p).status);
+        let mut store = store;
+        store.save(&p, status)?;
+        drop(store);
+        self.summary(&p.id)
+    }
+
+    // ------------------------------------------------------------ génération
+
+    pub fn start_generation(&self, class_ids: Option<Vec<u32>>, time_limit_seconds: Option<u32>) -> ApiResult<u64> {
+        let (project, revision) = {
+            let guard = lock(&self.open);
+            let o = guard.as_ref().ok_or_else(no_project)?;
+            (o.project.clone(), o.revision)
+        };
+        // Une seule génération à la fois : on annule les précédentes.
+        for job in lock(&self.jobs).values() {
+            job.ctrl.cancel();
+        }
+        let seconds = time_limit_seconds.unwrap_or(project.settings.generation.time_limit_seconds).clamp(1, 3600);
+        let req = GenerationRequest { class_ids, time_limit_ms: seconds as u64 * 1000 };
+        let ctrl = GenerationControl::default();
+        let result = Arc::new(Mutex::new(None));
+        let id = self.next_job.fetch_add(1, Ordering::Relaxed);
+        {
+            let ctrl = ctrl.clone();
+            let result = result.clone();
+            let project = project.clone();
+            std::thread::Builder::new()
+                .name(format!("generation-{id}"))
+                .spawn(move || {
+                    let r = generate(&project, &req, &ctrl);
+                    *lock(&result) = Some(r);
+                })
+                .map_err(|e| ApiError::new(codes::ERREUR_INTERNE, format!("Impossible de lancer la génération : {e}")))?;
+        }
+        lock(&self.jobs).insert(id, Job { ctrl, result, started: Instant::now(), base_revision: revision, project_id: project.id });
+        Ok(id)
+    }
+
+    pub fn generation_status(&self, job_id: u64) -> ApiResult<JobStatus> {
+        let jobs = lock(&self.jobs);
+        let job = jobs.get(&job_id).ok_or_else(|| ApiError::new(codes::INTROUVABLE, "Génération introuvable."))?;
+        let result = lock(&job.result).clone();
+        let p = &job.ctrl.progress;
+        Ok(JobStatus {
+            job_id,
+            running: result.is_none(),
+            elapsed_ms: result.as_ref().map(|r| r.elapsed_ms).unwrap_or_else(|| job.started.elapsed().as_millis() as u64),
+            nodes: result.as_ref().map(|r| r.nodes).unwrap_or_else(|| p.nodes.load(Ordering::Relaxed)),
+            classes_done: p.classes_done.load(Ordering::Relaxed),
+            classes_total: p.classes_total.load(Ordering::Relaxed),
+            result,
+        })
+    }
+
+    pub fn cancel_generation(&self, job_id: u64) -> ApiResult<()> {
+        let jobs = lock(&self.jobs);
+        let job = jobs.get(&job_id).ok_or_else(|| ApiError::new(codes::INTROUVABLE, "Génération introuvable."))?;
+        job.ctrl.cancel();
+        Ok(())
+    }
+
+    /// Remplace le planning par la proposition (après revalidation).
+    pub fn accept_proposal(&self, job_id: u64) -> ApiResult<StateView> {
+        let (proposal, base_revision, project_id) = {
+            let jobs = lock(&self.jobs);
+            let job = jobs.get(&job_id).ok_or_else(|| ApiError::new(codes::INTROUVABLE, "Génération introuvable."))?;
+            let result =
+                lock(&job.result).clone().ok_or_else(|| ApiError::new("GENERATION_EN_COURS", "La génération n'est pas terminée."))?;
+            let proposal =
+                result.proposal.ok_or_else(|| ApiError::new("AUCUNE_PROPOSITION", "Cette génération n'a produit aucune proposition."))?;
+            (proposal, job.base_revision, job.project_id.clone())
+        };
+        let mut guard = lock(&self.open);
+        let o = guard.as_mut().ok_or_else(no_project)?;
+        if o.project.id != project_id || o.revision != base_revision {
+            return Err(ApiError::new(
+                "PROJET_MODIFIE",
+                "Le projet a été modifié depuis le lancement de la génération : la proposition ne peut plus être appliquée. Relancez la génération.",
+            ));
+        }
+        let mut candidate = o.project.clone();
+        candidate.lessons = proposal.lessons;
+        candidate.next_id = proposal.next_id.max(candidate.next_id);
+        let locked = edt_core::validate::check_locked_preserved(&o.project, &candidate);
+        if !locked.is_empty() {
+            return Err(ApiError {
+                code: codes::VERROU_NON_RESPECTE.into(),
+                message: "La proposition ne conserve pas les cours verrouillés.".into(),
+                issues: locked,
+            });
+        }
+        o.project = candidate;
+        o.dirty = true;
+        o.revision += 1;
+        let view = AppService::view(o);
+        drop(guard);
+        lock(&self.jobs).remove(&job_id);
+        Ok(view)
+    }
+
+    pub fn discard_proposal(&self, job_id: u64) -> ApiResult<()> {
+        if let Some(job) = lock(&self.jobs).remove(&job_id) {
+            job.ctrl.cancel();
+        }
+        Ok(())
+    }
+
+    // ------------------------------------------------------------ répartiteur
+
+    /// Point d'entrée unique des commandes de l'interface.
+    pub fn dispatch(&self, method: &str, params: Value) -> ApiResult<Value> {
+        let params = if params.is_null() { json!({}) } else { params };
+        match method {
+            "app_info" => Ok(json!({
+                "version": env!("CARGO_PKG_VERSION"),
+                "format_version": edt_core::format::FORMAT_VERSION,
+                "schema_version": lock(&self.store).schema_version()?,
+                "constraints": edt_core::constraints::describe(),
+            })),
+            "list_projects" => Ok(json!(self.list_projects()?)),
+            "create_project" => {
+                #[derive(Deserialize)]
+                struct P {
+                    input: NewProjectInput,
+                }
+                let p: P = param(params)?;
+                Ok(json!(self.create_project(&p.input)?))
+            }
+            "create_demo_project" => Ok(json!(self.create_demo_project()?)),
+            "open_project" => {
+                let p: IdParam = param(params)?;
+                Ok(json!(self.open_project(&p.id)?))
+            }
+            "close_project" => {
+                *lock(&self.open) = None;
+                Ok(Value::Null)
+            }
+            "get_state" => Ok(json!(self.state())),
+            "save_project" => Ok(json!(self.save()?)),
+            "duplicate_project" => {
+                #[derive(Deserialize)]
+                struct P {
+                    id: String,
+                    name: Option<String>,
+                }
+                let p: P = param(params)?;
+                Ok(json!(self.duplicate_project(&p.id, p.name)?))
+            }
+            "delete_project" => {
+                let p: IdParam = param(params)?;
+                self.delete_project(&p.id)?;
+                Ok(Value::Null)
+            }
+            "export_project_json" => {
+                let (filename, content) = self.export_json()?;
+                Ok(json!({ "filename": filename, "content": content }))
+            }
+            "export_project_file" => {
+                #[derive(Deserialize)]
+                struct P {
+                    path: PathBuf,
+                }
+                let p: P = param(params)?;
+                let (_, content) = self.export_json()?;
+                std::fs::write(&p.path, content)
+                    .map_err(|e| ApiError::new("EXPORT", format!("Impossible d'écrire {} : {e}", p.path.display())))?;
+                Ok(Value::Null)
+            }
+            "import_project_json" => {
+                #[derive(Deserialize)]
+                struct P {
+                    content: String,
+                }
+                let p: P = param(params)?;
+                Ok(json!(self.import_json(&p.content)?))
+            }
+            "update_project_meta" => {
+                #[derive(Deserialize)]
+                struct P {
+                    name: String,
+                    school_year: String,
+                }
+                let p: P = param(params)?;
+                if p.name.trim().is_empty() {
+                    return Err(ApiError::new(codes::SAISIE_INVALIDE, "Le nom de l'établissement ne peut pas être vide."));
+                }
+                self.state_json(|pr| {
+                    pr.name = p.name.trim().into();
+                    pr.school_year = p.school_year.trim().into();
+                    Ok(())
+                })
+            }
+            // Classes
+            "add_class" => {
+                #[derive(Deserialize)]
+                struct P {
+                    level: Level,
+                    name: Option<String>,
+                }
+                let p: P = param(params)?;
+                self.state_json(|pr| ops::add_class(pr, p.level, p.name.as_deref()).map(|_| ()))
+            }
+            "rename_class" => {
+                #[derive(Deserialize)]
+                struct P {
+                    id: u32,
+                    name: String,
+                }
+                let p: P = param(params)?;
+                self.state_json(|pr| ops::rename_class(pr, p.id, &p.name))
+            }
+            "delete_class" => {
+                #[derive(Deserialize)]
+                struct P {
+                    id: u32,
+                    #[serde(default)]
+                    confirm: bool,
+                }
+                let p: P = param(params)?;
+                self.state_json(|pr| ops::delete_class(pr, p.id, p.confirm).map(|_| ()))
+            }
+            "set_class_override" => {
+                #[derive(Deserialize)]
+                struct P {
+                    class_id: u32,
+                    subject_id: u32,
+                    minutes: Option<u32>,
+                }
+                let p: P = param(params)?;
+                self.state_json(|pr| ops::set_class_override(pr, p.class_id, p.subject_id, p.minutes))
+            }
+            // Matières
+            "upsert_subject" => {
+                #[derive(Deserialize)]
+                struct P {
+                    subject: Subject,
+                }
+                let p: P = param(params)?;
+                self.state_json(|pr| ops::upsert_subject(pr, p.subject).map(|_| ()))
+            }
+            "update_subjects" => {
+                #[derive(Deserialize)]
+                struct P {
+                    subjects: Vec<Subject>,
+                }
+                let p: P = param(params)?;
+                self.state_json(|pr| ops::update_subjects(pr, p.subjects))
+            }
+            "delete_subject" => {
+                #[derive(Deserialize)]
+                struct P {
+                    id: u32,
+                    #[serde(default)]
+                    confirm: bool,
+                }
+                let p: P = param(params)?;
+                self.state_json(|pr| ops::delete_subject(pr, p.id, p.confirm).map(|_| ()))
+            }
+            // Paramètres
+            "set_settings" => {
+                #[derive(Deserialize)]
+                struct P {
+                    settings: Settings,
+                }
+                let p: P = param(params)?;
+                self.state_json(|pr| ops::set_settings(pr, p.settings))
+            }
+            // Cours
+            "add_lesson" => {
+                #[derive(Deserialize)]
+                struct P {
+                    draft: LessonDraft,
+                }
+                let p: P = param(params)?;
+                self.state_json(|pr| ops::add_lesson(pr, &p.draft).map(|_| ()))
+            }
+            "update_lesson" => {
+                #[derive(Deserialize)]
+                struct P {
+                    id: u32,
+                    draft: LessonDraft,
+                }
+                let p: P = param(params)?;
+                self.state_json(|pr| ops::update_lesson(pr, p.id, &p.draft))
+            }
+            "move_lesson" => {
+                #[derive(Deserialize)]
+                struct P {
+                    id: u32,
+                    day: u8,
+                    start: u32,
+                    weeks: Option<WeekPattern>,
+                }
+                let p: P = param(params)?;
+                self.state_json(|pr| ops::move_lesson(pr, p.id, p.day, p.start, p.weeks))
+            }
+            "delete_lesson" => {
+                let p: NumIdParam = param(params)?;
+                self.state_json(|pr| ops::delete_lesson(pr, p.id))
+            }
+            "set_locked" => {
+                #[derive(Deserialize)]
+                struct P {
+                    id: u32,
+                    locked: bool,
+                }
+                let p: P = param(params)?;
+                self.state_json(|pr| ops::set_locked(pr, p.id, p.locked))
+            }
+            "set_locked_all" => {
+                #[derive(Deserialize)]
+                struct P {
+                    class_id: Option<u32>,
+                    locked: bool,
+                }
+                let p: P = param(params)?;
+                self.state_json(|pr| {
+                    ops::set_locked_all(pr, p.class_id, p.locked);
+                    Ok(())
+                })
+            }
+            "clear_unlocked" => {
+                #[derive(Deserialize)]
+                struct P {
+                    class_id: Option<u32>,
+                }
+                let p: P = param(params)?;
+                self.state_json(|pr| {
+                    ops::clear_unlocked(pr, p.class_id);
+                    Ok(())
+                })
+            }
+            // Validation et génération
+            "precheck" => {
+                #[derive(Deserialize)]
+                struct P {
+                    class_ids: Option<Vec<u32>>,
+                }
+                let p: P = param(params)?;
+                let guard = lock(&self.open);
+                let o = guard.as_ref().ok_or_else(no_project)?;
+                let ids = p.class_ids.unwrap_or_else(|| o.project.classes.iter().map(|c| c.id).collect());
+                Ok(json!(precheck(&o.project, &ids).all_issues()))
+            }
+            "start_generation" => {
+                #[derive(Deserialize)]
+                struct P {
+                    class_ids: Option<Vec<u32>>,
+                    time_limit_seconds: Option<u32>,
+                }
+                let p: P = param(params)?;
+                Ok(json!({ "job_id": self.start_generation(p.class_ids, p.time_limit_seconds)? }))
+            }
+            "generation_status" => {
+                #[derive(Deserialize)]
+                struct P {
+                    job_id: u64,
+                }
+                let p: P = param(params)?;
+                Ok(json!(self.generation_status(p.job_id)?))
+            }
+            "cancel_generation" => {
+                #[derive(Deserialize)]
+                struct P {
+                    job_id: u64,
+                }
+                let p: P = param(params)?;
+                self.cancel_generation(p.job_id)?;
+                Ok(Value::Null)
+            }
+            "accept_proposal" => {
+                #[derive(Deserialize)]
+                struct P {
+                    job_id: u64,
+                }
+                let p: P = param(params)?;
+                Ok(json!(self.accept_proposal(p.job_id)?))
+            }
+            "discard_proposal" => {
+                #[derive(Deserialize)]
+                struct P {
+                    job_id: u64,
+                }
+                let p: P = param(params)?;
+                self.discard_proposal(p.job_id)?;
+                Ok(Value::Null)
+            }
+            other => Err(ApiError::new("METHODE_INCONNUE", format!("Commande inconnue : {other}"))),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wait(svc: &AppService, job: u64) -> JobStatus {
+        for _ in 0..600 {
+            let st = svc.generation_status(job).unwrap();
+            if !st.running {
+                return st;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        panic!("génération trop longue");
+    }
+
+    #[test]
+    fn cycle_complet_par_le_repartiteur() {
+        let svc = AppService::in_memory().unwrap();
+        let input = json!({"input": {"name": "Collège Test", "school_year": "2026-2027", "class_counts": [1, 1, 0, 0]}});
+        let state = svc.dispatch("create_project", input).unwrap();
+        let pid = state["project"]["id"].as_str().unwrap().to_string();
+        assert_eq!(state["report"]["status"], "incomplete");
+        // Génération en arrière-plan : le planning existant n'est pas modifié avant acceptation.
+        let job = svc.dispatch("start_generation", json!({"time_limit_seconds": 10})).unwrap()["job_id"].as_u64().unwrap();
+        let st = wait(&svc, job);
+        assert_eq!(st.result.as_ref().unwrap().outcome, Outcome::Complete);
+        assert!(svc.state().unwrap().project.lessons.is_empty());
+        let state = svc.accept_proposal(job).unwrap();
+        assert_eq!(state.report.status, PlanningStatus::Complete);
+        assert!(state.dirty);
+        svc.save().unwrap();
+        // Réouverture.
+        svc.dispatch("close_project", Value::Null).unwrap();
+        let reopened = svc.open_project(&pid).unwrap();
+        assert_eq!(reopened.project, state.project);
+        assert!(!reopened.dirty);
+        // Duplication.
+        let dup = svc.duplicate_project(&pid, None).unwrap();
+        assert_ne!(dup.id, pid);
+        assert_eq!(svc.list_projects().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn import_en_erreur_n_ecrase_pas_le_projet_ouvert() {
+        let svc = AppService::in_memory().unwrap();
+        let state = svc.create_demo_project().unwrap();
+        let before = svc.state().unwrap().project;
+        assert_eq!(before, state.project);
+        let err = svc.dispatch("import_project_json", json!({"content": "{ pas du json"})).unwrap_err();
+        assert_eq!(err.code, "IMPORT_INVALIDE");
+        let err = svc.dispatch("import_project_json", json!({"content": "{\"format\": \"autre\"}"})).unwrap_err();
+        assert_eq!(err.code, "IMPORT_INVALIDE");
+        assert_eq!(svc.state().unwrap().project, before);
+        assert_eq!(svc.list_projects().unwrap().len(), 1);
+        // Export puis import valide : nouveau projet, le projet ouvert reste le même.
+        let exported = svc.dispatch("export_project_json", Value::Null).unwrap();
+        let summary = svc.dispatch("import_project_json", json!({"content": exported["content"]})).unwrap();
+        assert_ne!(summary["id"], before.id.as_str());
+        assert_eq!(svc.state().unwrap().project, before);
+        assert_eq!(svc.list_projects().unwrap().len(), 2);
+        let imported = svc.open_project(summary["id"].as_str().unwrap()).unwrap();
+        assert_eq!(imported.project.lessons, before.lessons);
+        assert_eq!(imported.report.status, PlanningStatus::Complete);
+    }
+
+    #[test]
+    fn deplacement_refuse_par_le_service() {
+        let svc = AppService::in_memory().unwrap();
+        let state = svc.create_demo_project().unwrap();
+        let l = state.project.lessons[0].clone();
+        let other = state
+            .project
+            .lessons
+            .iter()
+            .find(|x| x.class_id == l.class_id && x.id != l.id && x.weeks == WeekPattern::Both && x.day != l.day)
+            .unwrap()
+            .clone();
+        let err = svc.dispatch("move_lesson", json!({"id": l.id, "day": other.day, "start": other.start})).unwrap_err();
+        assert!(err.message.starts_with("Modification refusée"), "{}", err.message);
+        let after = svc.state().unwrap();
+        assert_eq!(after.project.lesson(l.id), Some(&l));
+        assert!(!after.dirty);
+    }
+
+    #[test]
+    fn proposition_refusee_si_projet_modifie() {
+        let svc = AppService::in_memory().unwrap();
+        svc.dispatch("create_project", json!({"input": {"name": "C", "school_year": "2026", "class_counts": [1, 0, 0, 0]}})).unwrap();
+        let job = svc.start_generation(None, Some(10)).unwrap();
+        wait(&svc, job);
+        svc.dispatch("rename_class", json!({"id": svc.state().unwrap().project.classes[0].id, "name": "6 Bleue"})).unwrap();
+        assert_eq!(svc.accept_proposal(job).unwrap_err().code, "PROJET_MODIFIE");
+    }
+}

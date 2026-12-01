@@ -1,0 +1,29 @@
+{
+  "name": "edt-college",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Création et gestion des emplois du temps d'un collège (V1)",
+  "scripts": {
+    "dev": "vite",
+    "dev:web": "vite",
+    "devserver": "cargo run -p edt-devserver",
+    "build": "tsc --noEmit -p . && vite build",
+    "typecheck": "tsc --noEmit -p .",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "2.12.5",
+    "@tauri-apps/plugin-dialog": "2.8.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.12.6",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "5.2.0",
+    "typescript": "5.9.3",
+    "vite": "7.3.8"
+  }
+}

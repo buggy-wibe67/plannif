@@ -1,0 +1,61 @@
+// Commandes typées du service applicatif.
+
+import { call } from "./backend";
+import type {
+  AppInfo,
+  Issue,
+  JobStatus,
+  LessonDraft,
+  Level,
+  NewProjectInput,
+  ProjectSummary,
+  Settings,
+  StateView,
+  Subject,
+  WeekPattern,
+} from "./types";
+
+export const api = {
+  appInfo: () => call<AppInfo>("app_info"),
+  listProjects: () => call<ProjectSummary[]>("list_projects"),
+  createProject: (input: NewProjectInput) => call<StateView>("create_project", { input }),
+  createDemoProject: () => call<StateView>("create_demo_project"),
+  openProject: (id: string) => call<StateView>("open_project", { id }),
+  closeProject: () => call<null>("close_project"),
+  getState: () => call<StateView | null>("get_state"),
+  saveProject: () => call<StateView>("save_project"),
+  duplicateProject: (id: string, name?: string) => call<ProjectSummary>("duplicate_project", { id, name }),
+  deleteProject: (id: string) => call<null>("delete_project", { id }),
+  exportProjectJson: () => call<{ filename: string; content: string }>("export_project_json"),
+  exportProjectFile: (path: string) => call<null>("export_project_file", { path }),
+  importProjectJson: (content: string) => call<ProjectSummary>("import_project_json", { content }),
+  updateProjectMeta: (name: string, school_year: string) => call<StateView>("update_project_meta", { name, school_year }),
+
+  addClass: (level: Level, name?: string) => call<StateView>("add_class", { level, name }),
+  renameClass: (id: number, name: string) => call<StateView>("rename_class", { id, name }),
+  deleteClass: (id: number, confirm: boolean) => call<StateView>("delete_class", { id, confirm }),
+  setClassOverride: (class_id: number, subject_id: number, minutes: number | null) =>
+    call<StateView>("set_class_override", { class_id, subject_id, minutes }),
+
+  upsertSubject: (subject: Subject) => call<StateView>("upsert_subject", { subject }),
+  updateSubjects: (subjects: Subject[]) => call<StateView>("update_subjects", { subjects }),
+  deleteSubject: (id: number, confirm: boolean) => call<StateView>("delete_subject", { id, confirm }),
+
+  setSettings: (settings: Settings) => call<StateView>("set_settings", { settings }),
+
+  addLesson: (draft: LessonDraft) => call<StateView>("add_lesson", { draft }),
+  updateLesson: (id: number, draft: LessonDraft) => call<StateView>("update_lesson", { id, draft }),
+  moveLesson: (id: number, day: number, start: number, weeks?: WeekPattern) => call<StateView>("move_lesson", { id, day, start, weeks }),
+  deleteLesson: (id: number) => call<StateView>("delete_lesson", { id }),
+  setLocked: (id: number, locked: boolean) => call<StateView>("set_locked", { id, locked }),
+  setLockedAll: (class_id: number | null, locked: boolean) => call<StateView>("set_locked_all", { class_id, locked }),
+  clearUnlocked: (class_id: number | null) => call<StateView>("clear_unlocked", { class_id }),
+
+  precheck: (class_ids?: number[]) => call<Issue[]>("precheck", { class_ids }),
+  startGeneration: (class_ids: number[] | null, time_limit_seconds: number) =>
+    call<{ job_id: number }>("start_generation", { class_ids, time_limit_seconds }),
+  generationStatus: (job_id: number) => call<JobStatus>("generation_status", { job_id }),
+  cancelGeneration: (job_id: number) => call<null>("cancel_generation", { job_id }),
+  acceptProposal: (job_id: number) => call<StateView>("accept_proposal", { job_id }),
+  discardProposal: (job_id: number) => call<null>("discard_proposal", { job_id }),
+};

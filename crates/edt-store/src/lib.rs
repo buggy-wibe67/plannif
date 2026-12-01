@@ -1,0 +1,453 @@
+//! # edt-store
+//!
+//! Sauvegarde locale des projets dans une base SQLite. Seule la couche applicative
+//! (`edt-app`) l'utilise : l'interface n'accède jamais directement à SQLite.
+//!
+//! Le schéma est versionné par `PRAGMA user_version` et migré au démarrage par
+//! la liste ordonnée [`MIGRATIONS`]. Ne jamais modifier une migration publiée :
+//! ajouter une nouvelle entrée.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use edt_core::model::*;
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+
+/// Migrations du schéma, appliquées dans l'ordre. L'indice + 1 est la version atteinte.
+pub const MIGRATIONS: &[&str] = &[
+    // Version 1 : schéma initial.
+    r#"
+    CREATE TABLE projects (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        school_year TEXT NOT NULL,
+        format_version INTEGER NOT NULL,
+        next_id INTEGER NOT NULL,
+        settings_json TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'incomplete',
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE subjects (
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        id INTEGER NOT NULL,
+        position INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        short_name TEXT NOT NULL,
+        color TEXT NOT NULL,
+        durations_json TEXT NOT NULL,
+        PRIMARY KEY (project_id, id)
+    );
+    CREATE TABLE subject_volumes (
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        subject_id INTEGER NOT NULL,
+        level TEXT NOT NULL,
+        minutes INTEGER NOT NULL,
+        PRIMARY KEY (project_id, subject_id, level)
+    );
+    CREATE TABLE classes (
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        id INTEGER NOT NULL,
+        position INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        level TEXT NOT NULL,
+        PRIMARY KEY (project_id, id)
+    );
+    CREATE TABLE class_overrides (
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        class_id INTEGER NOT NULL,
+        subject_id INTEGER NOT NULL,
+        minutes INTEGER NOT NULL,
+        PRIMARY KEY (project_id, class_id, subject_id)
+    );
+    CREATE TABLE lessons (
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        id INTEGER NOT NULL,
+        class_id INTEGER NOT NULL,
+        subject_id INTEGER NOT NULL,
+        day INTEGER NOT NULL,
+        start_min INTEGER NOT NULL,
+        duration_min INTEGER NOT NULL,
+        weeks TEXT NOT NULL CHECK (weeks IN ('both', 'even', 'odd')),
+        locked INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (project_id, id)
+    );
+    CREATE INDEX lessons_by_class ON lessons(project_id, class_id);
+    "#,
+];
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoreError(pub String);
+
+impl std::fmt::Display for StoreError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for StoreError {}
+
+impl From<rusqlite::Error> for StoreError {
+    fn from(e: rusqlite::Error) -> Self {
+        StoreError(format!("Erreur de la base de données : {e}"))
+    }
+}
+
+impl From<serde_json::Error> for StoreError {
+    fn from(e: serde_json::Error) -> Self {
+        StoreError(format!("Données enregistrées illisibles : {e}"))
+    }
+}
+
+pub type Result<T> = std::result::Result<T, StoreError>;
+
+/// Résumé d'un projet pour l'écran « Projets ».
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectSummary {
+    pub id: String,
+    pub name: String,
+    pub school_year: String,
+    /// État du planning lors du dernier enregistrement : complete / incomplete / invalid.
+    pub status: String,
+    pub class_count: u32,
+    pub lesson_count: u32,
+    pub updated_at: i64,
+}
+
+pub fn now_secs() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+fn weeks_str(w: WeekPattern) -> &'static str {
+    match w {
+        WeekPattern::Both => "both",
+        WeekPattern::Even => "even",
+        WeekPattern::Odd => "odd",
+    }
+}
+
+fn weeks_from(s: &str) -> Result<WeekPattern> {
+    match s {
+        "both" => Ok(WeekPattern::Both),
+        "even" => Ok(WeekPattern::Even),
+        "odd" => Ok(WeekPattern::Odd),
+        _ => Err(StoreError(format!("Occurrence inconnue : {s}"))),
+    }
+}
+
+fn level_from(s: &str) -> Result<Level> {
+    Level::from_label(s).ok_or_else(|| StoreError(format!("Niveau inconnu : {s}")))
+}
+
+pub struct Store {
+    conn: Connection,
+}
+
+impl Store {
+    /// Ouvre (ou crée) la base et applique les migrations manquantes.
+    pub fn open(path: &Path) -> Result<Store> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)
+                .map_err(|e| StoreError(format!("Impossible de créer le dossier de données {} : {e}", dir.display())))?;
+        }
+        let conn = Connection::open(path)?;
+        Store::init(conn)
+    }
+
+    pub fn open_in_memory() -> Result<Store> {
+        Store::init(Connection::open_in_memory()?)
+    }
+
+    fn init(conn: Connection) -> Result<Store> {
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        conn.pragma_update(None, "journal_mode", "WAL").ok();
+        let mut store = Store { conn };
+        store.migrate()?;
+        Ok(store)
+    }
+
+    pub fn schema_version(&self) -> Result<u32> {
+        Ok(self.conn.query_row("PRAGMA user_version", [], |r| r.get::<_, u32>(0))?)
+    }
+
+    fn migrate(&mut self) -> Result<()> {
+        let current = self.schema_version()? as usize;
+        if current > MIGRATIONS.len() {
+            return Err(StoreError(format!(
+                "La base de données a été créée par une version plus récente de l'application (schéma {current}, pris en charge : {}).",
+                MIGRATIONS.len()
+            )));
+        }
+        for (i, sql) in MIGRATIONS.iter().enumerate().skip(current) {
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(sql)?;
+            tx.pragma_update(None, "user_version", (i + 1) as u32)?;
+            tx.commit()?;
+        }
+        Ok(())
+    }
+
+    pub fn list(&self) -> Result<Vec<ProjectSummary>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT p.id, p.name, p.school_year, p.status, p.updated_at,
+                    (SELECT COUNT(*) FROM classes c WHERE c.project_id = p.id),
+                    (SELECT COUNT(*) FROM lessons l WHERE l.project_id = p.id)
+             FROM projects p ORDER BY p.updated_at DESC, p.name",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(ProjectSummary {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                school_year: r.get(2)?,
+                status: r.get(3)?,
+                updated_at: r.get(4)?,
+                class_count: r.get(5)?,
+                lesson_count: r.get(6)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    pub fn exists(&self, id: &str) -> Result<bool> {
+        Ok(self.conn.query_row("SELECT 1 FROM projects WHERE id = ?1", [id], |_| Ok(())).optional()?.is_some())
+    }
+
+    /// Enregistre le projet complet (remplace la version précédente) dans une transaction.
+    pub fn save(&mut self, p: &Project, status: &str) -> Result<()> {
+        let now = now_secs();
+        let tx = self.conn.transaction()?;
+        let created: Option<i64> = tx.query_row("SELECT created_at FROM projects WHERE id = ?1", [&p.id], |r| r.get(0)).optional()?;
+        tx.execute("DELETE FROM projects WHERE id = ?1", [&p.id])?;
+        tx.execute(
+            "INSERT INTO projects (id, name, school_year, format_version, next_id, settings_json, status, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                p.id,
+                p.name,
+                p.school_year,
+                edt_core::format::FORMAT_VERSION,
+                p.next_id,
+                serde_json::to_string(&p.settings)?,
+                status,
+                created.unwrap_or(now),
+                now
+            ],
+        )?;
+        {
+            let mut ins_subject = tx.prepare(
+                "INSERT INTO subjects (project_id, id, position, name, short_name, color, durations_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            )?;
+            let mut ins_volume =
+                tx.prepare("INSERT INTO subject_volumes (project_id, subject_id, level, minutes) VALUES (?1, ?2, ?3, ?4)")?;
+            for (pos, s) in p.subjects.iter().enumerate() {
+                ins_subject.execute(params![
+                    p.id,
+                    s.id,
+                    pos as u32,
+                    s.name,
+                    s.short_name,
+                    s.color,
+                    serde_json::to_string(&s.durations)?
+                ])?;
+                for (lvl, m) in &s.volumes {
+                    ins_volume.execute(params![p.id, s.id, lvl.label(), m])?;
+                }
+            }
+            let mut ins_class = tx.prepare("INSERT INTO classes (project_id, id, position, name, level) VALUES (?1, ?2, ?3, ?4, ?5)")?;
+            let mut ins_override =
+                tx.prepare("INSERT INTO class_overrides (project_id, class_id, subject_id, minutes) VALUES (?1, ?2, ?3, ?4)")?;
+            for (pos, c) in p.classes.iter().enumerate() {
+                ins_class.execute(params![p.id, c.id, pos as u32, c.name, c.level.label()])?;
+                for (sid, m) in &c.overrides {
+                    ins_override.execute(params![p.id, c.id, sid, m])?;
+                }
+            }
+            let mut ins_lesson = tx.prepare(
+                "INSERT INTO lessons (project_id, id, class_id, subject_id, day, start_min, duration_min, weeks, locked)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            )?;
+            for l in &p.lessons {
+                ins_lesson.execute(params![
+                    p.id,
+                    l.id,
+                    l.class_id,
+                    l.subject_id,
+                    l.day,
+                    l.start,
+                    l.duration,
+                    weeks_str(l.weeks),
+                    l.locked
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn load(&self, id: &str) -> Result<Project> {
+        let head = self
+            .conn
+            .query_row("SELECT name, school_year, next_id, settings_json FROM projects WHERE id = ?1", [id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, u32>(2)?, r.get::<_, String>(3)?))
+            })
+            .optional()?
+            .ok_or_else(|| StoreError("Projet introuvable dans la base locale.".into()))?;
+        let settings: Settings = serde_json::from_str(&head.3)?;
+
+        let mut volumes: BTreeMap<u32, BTreeMap<Level, u32>> = BTreeMap::new();
+        {
+            let mut stmt = self.conn.prepare("SELECT subject_id, level, minutes FROM subject_volumes WHERE project_id = ?1")?;
+            let rows = stmt.query_map([id], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, String>(1)?, r.get::<_, u32>(2)?)))?;
+            for row in rows {
+                let (sid, lvl, m) = row?;
+                volumes.entry(sid).or_default().insert(level_from(&lvl)?, m);
+            }
+        }
+        let mut subjects = vec![];
+        {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT id, name, short_name, color, durations_json FROM subjects WHERE project_id = ?1 ORDER BY position")?;
+            let rows = stmt.query_map([id], |r| {
+                Ok((r.get::<_, u32>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?))
+            })?;
+            for row in rows {
+                let (sid, name, short_name, color, durations) = row?;
+                subjects.push(Subject {
+                    id: sid,
+                    name,
+                    short_name,
+                    color,
+                    volumes: volumes.remove(&sid).unwrap_or_default(),
+                    durations: serde_json::from_str(&durations)?,
+                });
+            }
+        }
+        let mut overrides: BTreeMap<u32, BTreeMap<u32, u32>> = BTreeMap::new();
+        {
+            let mut stmt = self.conn.prepare("SELECT class_id, subject_id, minutes FROM class_overrides WHERE project_id = ?1")?;
+            let rows = stmt.query_map([id], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, u32>(1)?, r.get::<_, u32>(2)?)))?;
+            for row in rows {
+                let (cid, sid, m) = row?;
+                overrides.entry(cid).or_default().insert(sid, m);
+            }
+        }
+        let mut classes = vec![];
+        {
+            let mut stmt = self.conn.prepare("SELECT id, name, level FROM classes WHERE project_id = ?1 ORDER BY position")?;
+            let rows = stmt.query_map([id], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
+            for row in rows {
+                let (cid, name, level) = row?;
+                classes.push(Class { id: cid, name, level: level_from(&level)?, overrides: overrides.remove(&cid).unwrap_or_default() });
+            }
+        }
+        let mut lessons = vec![];
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, class_id, subject_id, day, start_min, duration_min, weeks, locked FROM lessons WHERE project_id = ?1 ORDER BY class_id, day, start_min, id",
+            )?;
+            let rows = stmt.query_map([id], |r| {
+                Ok((
+                    r.get::<_, u32>(0)?,
+                    r.get::<_, u32>(1)?,
+                    r.get::<_, u32>(2)?,
+                    r.get::<_, u8>(3)?,
+                    r.get::<_, u32>(4)?,
+                    r.get::<_, u32>(5)?,
+                    r.get::<_, String>(6)?,
+                    r.get::<_, bool>(7)?,
+                ))
+            })?;
+            for row in rows {
+                let (lid, class_id, subject_id, day, start, duration, weeks, locked) = row?;
+                lessons.push(Lesson { id: lid, class_id, subject_id, day, start, duration, weeks: weeks_from(&weeks)?, locked });
+            }
+        }
+        let mut p =
+            Project { id: id.to_string(), name: head.0, school_year: head.1, settings, subjects, classes, lessons, next_id: head.2 };
+        p.normalize_next_id();
+        Ok(p)
+    }
+
+    pub fn delete(&mut self, id: &str) -> Result<()> {
+        let n = self.conn.execute("DELETE FROM projects WHERE id = ?1", [id])?;
+        if n == 0 {
+            return Err(StoreError("Projet introuvable dans la base locale.".into()));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use edt_core::defaults::{demo_input, new_project};
+    use edt_core::ops::{self, LessonDraft};
+
+    fn sample() -> Project {
+        let mut p = new_project("p1".into(), &demo_input());
+        let c = p.classes[0].id;
+        let fr = p.subjects[0].id;
+        ops::add_lesson(
+            &mut p,
+            &LessonDraft { class_id: c, subject_id: fr, day: 0, start: 600, duration: 90, weeks: WeekPattern::Both, locked: true },
+        )
+        .unwrap();
+        ops::add_lesson(
+            &mut p,
+            &LessonDraft { class_id: c, subject_id: fr, day: 1, start: 480, duration: 60, weeks: WeekPattern::Odd, locked: false },
+        )
+        .unwrap();
+        ops::set_class_override(&mut p, c, fr, Some(300)).unwrap();
+        p
+    }
+
+    #[test]
+    fn sauvegarde_et_reouverture() {
+        let mut store = Store::open_in_memory().unwrap();
+        assert_eq!(store.schema_version().unwrap(), MIGRATIONS.len() as u32);
+        let p = sample();
+        store.save(&p, "incomplete").unwrap();
+        let q = store.load("p1").unwrap();
+        assert_eq!(p, q);
+        // Réenregistrement après modification.
+        let mut p2 = q.clone();
+        p2.name = "Autre nom".into();
+        p2.lessons.pop();
+        store.save(&p2, "incomplete").unwrap();
+        assert_eq!(store.load("p1").unwrap(), p2);
+        let list = store.list().unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].lesson_count, 1);
+        assert_eq!(list[0].class_count, 4);
+        store.delete("p1").unwrap();
+        assert!(store.list().unwrap().is_empty());
+    }
+
+    #[test]
+    fn reouverture_du_fichier_et_migrations_idempotentes() {
+        let dir = std::env::temp_dir().join(format!("edt-store-test-{}", now_secs() ^ std::process::id() as i64));
+        let path = dir.join("projets.sqlite");
+        let p = sample();
+        {
+            let mut store = Store::open(&path).unwrap();
+            store.save(&p, "incomplete").unwrap();
+        }
+        {
+            let store = Store::open(&path).unwrap();
+            assert_eq!(store.schema_version().unwrap(), MIGRATIONS.len() as u32);
+            assert_eq!(store.load("p1").unwrap(), p);
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn base_plus_recente_refusee() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "user_version", 99).unwrap();
+        let err = Store::init(conn).err().unwrap();
+        assert!(err.0.contains("plus récente"));
+    }
+}

@@ -1,0 +1,12 @@
+[package]
+name = "edt-devserver"
+description = "Serveur HTTP local de développement exposant le même service que l'application Tauri (tests de l'interface dans un navigateur)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+edt-app = { path = "../edt-app" }
+serde_json.workspace = true
+tiny_http = "0.12"

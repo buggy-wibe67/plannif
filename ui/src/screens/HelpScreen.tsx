@@ -1,0 +1,124 @@
+import { useEffect, useState } from "react";
+import { api } from "../api/client";
+import type { AppInfo } from "../api/types";
+
+export function HelpScreen() {
+  const [info, setInfo] = useState<AppInfo | null>(null);
+  useEffect(() => {
+    api.appInfo().then(setInfo).catch(() => {});
+  }, []);
+  return (
+    <div className="screen help">
+      <header className="screen-header">
+        <h1>Aide</h1>
+        {info && (
+          <span className="muted small">
+            Version {info.version} · format de projet v{info.format_version} · schéma SQLite v{info.schema_version}
+          </span>
+        )}
+      </header>
+
+      <section className="card warning-card">
+        <h2>Limites de cette version (V1)</h2>
+        <ul>
+          <li>
+            La génération et les contrôles concernent <strong>uniquement les classes</strong>. Les professeurs (services, disponibilités), les salles,
+            les groupes et les cours partagés ne sont pas encore pris en charge : ils seront ajoutés dans une version ultérieure.
+          </li>
+          <li>
+            Le calendrier est un <strong>cycle abstrait de deux semaines</strong> (paire / impaire). Les vacances et les dates réelles ne sont pas
+            gérées.
+          </li>
+          <li>Pas de récréations obligatoires dans cette version.</li>
+          <li>Le pas de la grille est de 30 minutes.</li>
+          <li>Application hors ligne, sans compte utilisateur : les projets sont enregistrés sur cet ordinateur.</li>
+        </ul>
+      </section>
+
+      <section className="card">
+        <h2>Démarrer</h2>
+        <ol>
+          <li>
+            <strong>Projets</strong> : créez un projet (nom, année, nombre de classes par niveau) ou ouvrez le projet de démonstration.
+          </li>
+          <li>
+            <strong>Classes</strong> : renommez, ajoutez ou supprimez des classes ; définissez si besoin des volumes propres à une classe.
+          </li>
+          <li>
+            <strong>Matières et volumes</strong> : ajustez le profil horaire (volumes hebdomadaires moyens), les couleurs, les libellés courts et les
+            durées de séance autorisées.
+          </li>
+          <li>
+            <strong>Paramètres et contraintes</strong> : jours travaillés, horaires, créneaux fermés (ex. mercredi après-midi), pause du midi, limite
+            de temps de génération.
+          </li>
+          <li>
+            <strong>Emplois du temps</strong> : placez les cours à la main (clic, formulaire, glisser-déposer) ou lancez une génération, puis acceptez
+            ou rejetez la proposition.
+          </li>
+          <li>
+            <strong>Validation</strong> : vérifiez les erreurs, les heures restantes et les préférences. Enregistrez (Ctrl+S).
+          </li>
+        </ol>
+      </section>
+
+      <section className="card">
+        <h2>Règles appliquées</h2>
+        <ul>
+          <li>
+            Les volumes sont des <strong>moyennes hebdomadaires</strong> : sur le cycle de deux semaines, 4h30 = 9h, 1h30 = 3h, 2h30 = 5h. Une moyenne
+            de 1h30 peut s'obtenir avec 1h chaque semaine + 1h une semaine sur deux.
+          </li>
+          <li>Un cours « toutes les semaines » occupe le même jour et le même horaire en semaine paire et impaire.</li>
+          <li>Les chevauchements sont vérifiés sur les semaines réellement concernées.</li>
+          <li>
+            Pause déjeuner : pour chaque classe et chaque journée comportant des cours le matin et l'après-midi, une plage libre continue d'au moins
+            1h30 entièrement comprise entre 11h00 et 13h00 (valeurs modifiables). Elle peut différer selon la classe et la semaine.
+          </li>
+          <li>
+            Durées initiales : séances de 1h ; 1h30 seulement si la séance se termine à 11h30 ; 2h pour l'EPS ; 30 min désactivées (activables par
+            matière).
+          </li>
+          <li>
+            Un déplacement ou une modification qui viole une contrainte obligatoire est refusé avec une explication, et le cours garde sa position.
+          </li>
+          <li>Un planning incomplet peut être enregistré ; il est signalé « Incomplet ».</li>
+        </ul>
+      </section>
+
+      <section className="card">
+        <h2>Génération automatique</h2>
+        <p>
+          Le moteur effectue une recherche complète avec retour arrière, classe par classe, et vérifie chaque proposition avec le validateur
+          indépendant avant de la présenter. Résultats possibles :
+        </p>
+        <ul>
+          <li>
+            <strong>Solution complète valide</strong> : tous les volumes sont placés.
+          </li>
+          <li>
+            <strong>Proposition partielle</strong> : une solution complète est impossible (démontré) ; la proposition indique les heures non placées.
+          </li>
+          <li>
+            <strong>Impossibilité démontrée</strong> : les contrôles ou la recherche exhaustive prouvent qu'aucune solution complète n'existe.
+          </li>
+          <li>
+            <strong>Limite de temps atteinte</strong> : aucune solution complète trouvée dans le temps imparti. Ce n'est pas une preuve d'impossibilité.
+          </li>
+          <li>
+            <strong>Annulation</strong> : la recherche a été interrompue ; rien n'est modifié.
+          </li>
+        </ul>
+        <p>Les cours verrouillés (🔒) sont conservés. Le planning actuel n'est remplacé que si vous acceptez la proposition.</p>
+      </section>
+
+      <section className="card">
+        <h2>Sauvegarde et échanges</h2>
+        <ul>
+          <li>Enregistrer : bouton « Enregistrer » ou Ctrl+S. Les projets sont conservés dans une base SQLite locale.</li>
+          <li>Dupliquer, exporter et importer (JSON versionné) depuis l'écran « Projets ». Un import en erreur ne modifie pas le projet ouvert.</li>
+        </ul>
+      </section>
+    </div>
+  );
+}
