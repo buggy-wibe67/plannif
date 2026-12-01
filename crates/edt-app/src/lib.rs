@@ -809,6 +809,22 @@ mod tests {
     }
 
     #[test]
+    fn import_et_ouverture_d_un_projet_v1() {
+        let svc = AppService::in_memory().unwrap();
+        let open = svc.create_demo_project().unwrap().project;
+        let v1 = include_str!("../../edt-core/tests/fixtures/projet-v1.edt.json");
+        let summary = svc.import_json(v1).unwrap();
+        assert_eq!(svc.state().unwrap().project, open, "l'import ne touche pas le projet ouvert");
+        let st = svc.open_project(&summary.id).unwrap();
+        assert!(st.project.teachers.is_empty());
+        assert_eq!(st.project.lessons.len(), 107);
+        assert!(!st.report.teachers_ready);
+        let job = svc.start_generation(None, Some(10), GenerationMode::ClassesOnly).unwrap();
+        let res = wait(&svc, job).result.unwrap();
+        assert!(res.proposal.is_some() || res.outcome != Outcome::Complete);
+    }
+
+    #[test]
     fn deplacement_refuse_par_le_service() {
         let svc = AppService::in_memory().unwrap();
         let state = svc.create_demo_project().unwrap();

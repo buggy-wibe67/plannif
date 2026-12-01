@@ -1,0 +1,1604 @@
+{
+  "format": "edt-college",
+  "format_version": 1,
+  "project": {
+    "id": "demo-college",
+    "name": "Collège de démonstration",
+    "school_year": "2026-2027",
+    "settings": {
+      "grid_step": 30,
+      "days": [
+        {
+          "day": 0,
+          "enabled": true,
+          "start": 480,
+          "end": 1020,
+          "closed_slots": []
+        },
+        {
+          "day": 1,
+          "enabled": true,
+          "start": 480,
+          "end": 1020,
+          "closed_slots": []
+        },
+        {
+          "day": 2,
+          "enabled": true,
+          "start": 480,
+          "end": 1020,
+          "closed_slots": [
+            720,
+            750,
+            780,
+            810,
+            840,
+            870,
+            900,
+            930,
+            960,
+            990
+          ]
+        },
+        {
+          "day": 3,
+          "enabled": true,
+          "start": 480,
+          "end": 1020,
+          "closed_slots": []
+        },
+        {
+          "day": 4,
+          "enabled": true,
+          "start": 480,
+          "end": 1020,
+          "closed_slots": []
+        },
+        {
+          "day": 5,
+          "enabled": false,
+          "start": 480,
+          "end": 1020,
+          "closed_slots": []
+        }
+      ],
+      "lunch": {
+        "min_duration": 90,
+        "window_start": 660,
+        "window_end": 780
+      },
+      "generation": {
+        "time_limit_seconds": 20
+      },
+      "preferences": {
+        "week_balance_tolerance": 60
+      }
+    },
+    "subjects": [
+      {
+        "id": 1,
+        "name": "Français",
+        "short_name": "FRA",
+        "color": "#e57373",
+        "volumes": {
+          "6e": 270,
+          "5e": 270,
+          "4e": 270,
+          "3e": 240
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 2,
+        "name": "Mathématiques",
+        "short_name": "MATH",
+        "color": "#64b5f6",
+        "volumes": {
+          "6e": 270,
+          "5e": 210,
+          "4e": 210,
+          "3e": 210
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 3,
+        "name": "Histoire-géographie et EMC",
+        "short_name": "HG",
+        "color": "#ffb74d",
+        "volumes": {
+          "6e": 180,
+          "5e": 180,
+          "4e": 180,
+          "3e": 210
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 4,
+        "name": "LV1",
+        "short_name": "LV1",
+        "color": "#ba68c8",
+        "volumes": {
+          "6e": 240,
+          "5e": 180,
+          "4e": 180,
+          "3e": 180
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 5,
+        "name": "LV2",
+        "short_name": "LV2",
+        "color": "#f06292",
+        "volumes": {
+          "5e": 150,
+          "4e": 150,
+          "3e": 150
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 6,
+        "name": "SVT et physique-chimie",
+        "short_name": "SCI",
+        "color": "#4db6ac",
+        "volumes": {
+          "6e": 180
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 7,
+        "name": "SVT",
+        "short_name": "SVT",
+        "color": "#81c784",
+        "volumes": {
+          "5e": 90,
+          "4e": 90,
+          "3e": 90
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 8,
+        "name": "Physique-chimie",
+        "short_name": "PC",
+        "color": "#4dd0e1",
+        "volumes": {
+          "5e": 90,
+          "4e": 90,
+          "3e": 90
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 9,
+        "name": "Technologie",
+        "short_name": "TECH",
+        "color": "#a1887f",
+        "volumes": {
+          "5e": 90,
+          "4e": 90,
+          "3e": 90
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 10,
+        "name": "Arts plastiques",
+        "short_name": "AP",
+        "color": "#fff176",
+        "volumes": {
+          "6e": 60,
+          "5e": 60,
+          "4e": 60,
+          "3e": 60
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 11,
+        "name": "Éducation musicale",
+        "short_name": "MUS",
+        "color": "#aed581",
+        "volumes": {
+          "6e": 60,
+          "5e": 60,
+          "4e": 60,
+          "3e": 60
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 12,
+        "name": "EPS",
+        "short_name": "EPS",
+        "color": "#90a4ae",
+        "volumes": {
+          "6e": 240,
+          "5e": 180,
+          "4e": 180,
+          "3e": 180
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": true,
+            "allowed_ends": []
+          }
+        ]
+      }
+    ],
+    "classes": [
+      {
+        "id": 13,
+        "name": "6A",
+        "level": "6e",
+        "overrides": {}
+      },
+      {
+        "id": 14,
+        "name": "5A",
+        "level": "5e",
+        "overrides": {}
+      },
+      {
+        "id": 15,
+        "name": "4A",
+        "level": "4e",
+        "overrides": {}
+      },
+      {
+        "id": 16,
+        "name": "3A",
+        "level": "3e",
+        "overrides": {}
+      }
+    ],
+    "lessons": [
+      {
+        "id": 17,
+        "class_id": 13,
+        "subject_id": 10,
+        "day": 0,
+        "start": 480,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 18,
+        "class_id": 13,
+        "subject_id": 11,
+        "day": 0,
+        "start": 540,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 19,
+        "class_id": 13,
+        "subject_id": 1,
+        "day": 0,
+        "start": 600,
+        "duration": 90,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 24,
+        "class_id": 13,
+        "subject_id": 2,
+        "day": 0,
+        "start": 780,
+        "duration": 60,
+        "weeks": "even",
+        "locked": false
+      },
+      {
+        "id": 33,
+        "class_id": 13,
+        "subject_id": 3,
+        "day": 0,
+        "start": 840,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 35,
+        "class_id": 13,
+        "subject_id": 6,
+        "day": 0,
+        "start": 900,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 37,
+        "class_id": 13,
+        "subject_id": 12,
+        "day": 0,
+        "start": 960,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 20,
+        "class_id": 13,
+        "subject_id": 2,
+        "day": 1,
+        "start": 480,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 25,
+        "class_id": 13,
+        "subject_id": 4,
+        "day": 1,
+        "start": 540,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 29,
+        "class_id": 13,
+        "subject_id": 1,
+        "day": 1,
+        "start": 600,
+        "duration": 90,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 34,
+        "class_id": 13,
+        "subject_id": 3,
+        "day": 1,
+        "start": 780,
+        "duration": 60,
+        "weeks": "odd",
+        "locked": false
+      },
+      {
+        "id": 40,
+        "class_id": 13,
+        "subject_id": 12,
+        "day": 1,
+        "start": 780,
+        "duration": 120,
+        "weeks": "even",
+        "locked": false
+      },
+      {
+        "id": 36,
+        "class_id": 13,
+        "subject_id": 6,
+        "day": 1,
+        "start": 840,
+        "duration": 60,
+        "weeks": "odd",
+        "locked": false
+      },
+      {
+        "id": 21,
+        "class_id": 13,
+        "subject_id": 2,
+        "day": 2,
+        "start": 480,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 26,
+        "class_id": 13,
+        "subject_id": 4,
+        "day": 2,
+        "start": 540,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 30,
+        "class_id": 13,
+        "subject_id": 3,
+        "day": 2,
+        "start": 600,
+        "duration": 90,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 22,
+        "class_id": 13,
+        "subject_id": 2,
+        "day": 3,
+        "start": 480,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 27,
+        "class_id": 13,
+        "subject_id": 4,
+        "day": 3,
+        "start": 540,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 31,
+        "class_id": 13,
+        "subject_id": 6,
+        "day": 3,
+        "start": 600,
+        "duration": 90,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 38,
+        "class_id": 13,
+        "subject_id": 12,
+        "day": 3,
+        "start": 780,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 23,
+        "class_id": 13,
+        "subject_id": 2,
+        "day": 4,
+        "start": 480,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 28,
+        "class_id": 13,
+        "subject_id": 4,
+        "day": 4,
+        "start": 540,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 32,
+        "class_id": 13,
+        "subject_id": 1,
+        "day": 4,
+        "start": 600,
+        "duration": 90,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 39,
+        "class_id": 13,
+        "subject_id": 12,
+        "day": 4,
+        "start": 780,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 41,
+        "class_id": 14,
+        "subject_id": 10,
+        "day": 0,
+        "start": 480,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 42,
+        "class_id": 14,
+        "subject_id": 11,
+        "day": 0,
+        "start": 540,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 43,
+        "class_id": 14,
+        "subject_id": 1,
+        "day": 0,
+        "start": 600,
+        "duration": 90,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 63,
+        "class_id": 14,
+        "subject_id": 8,
+        "day": 0,
+        "start": 780,
+        "duration": 60,
+        "weeks": "odd",
+        "locked": false
+      },
+      {
+        "id": 65,
+        "class_id": 14,
+        "subject_id": 9,
+        "day": 0,
+        "start": 780,
+        "duration": 60,
+        "weeks": "even",
+        "locked": false
+      },
+      {
+        "id": 66,
+        "class_id": 14,
+        "subject_id": 12,
+        "day": 0,
+        "start": 840,
+        "duration": 120,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 51,
+        "class_id": 14,
+        "subject_id": 3,
+        "day": 1,
+        "start": 480,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 54,
+        "class_id": 14,
+        "subject_id": 4,
+        "day": 1,
+        "start": 540,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 57,
+        "class_id": 14,
+        "subject_id": 5,
+        "day": 1,
+        "start": 600,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 60,
+        "class_id": 14,
+        "subject_id": 7,
+        "day": 1,
+        "start": 660,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 47,
+        "class_id": 14,
+        "subject_id": 2,
+        "day": 2,
+        "start": 480,
+        "duration": 60,
+        "weeks": "even",
+        "locked": false
+      },
+      {
+        "id": 61,
+        "class_id": 14,
+        "subject_id": 7,
+        "day": 2,
+        "start": 480,
+        "duration": 60,
+        "weeks": "odd",
+        "locked": false
+      },
+      {
+        "id": 49,
+        "class_id": 14,
+        "subject_id": 1,
+        "day": 2,
+        "start": 540,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 52,
+        "class_id": 14,
+        "subject_id": 3,
+        "day": 2,
+        "start": 600,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 58,
+        "class_id": 14,
+        "subject_id": 5,
+        "day": 2,
+        "start": 660,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 44,
+        "class_id": 14,
+        "subject_id": 2,
+        "day": 3,
+        "start": 480,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 50,
+        "class_id": 14,
+        "subject_id": 1,
+        "day": 3,
+        "start": 540,
+        "duration": 60,
+        "weeks": "odd",
+        "locked": false
+      },
+      {
+        "id": 59,
+        "class_id": 14,
+        "subject_id": 5,
+        "day": 3,
+        "start": 540,
+        "duration": 60,
+        "weeks": "even",
+        "locked": false
+      },
+      {
+        "id": 53,
+        "class_id": 14,
+        "subject_id": 3,
+        "day": 3,
+        "start": 600,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 55,
+        "class_id": 14,
+        "subject_id": 4,
+        "day": 3,
+        "start": 660,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 45,
+        "class_id": 14,
+        "subject_id": 2,
+        "day": 4,
+        "start": 480,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 46,
+        "class_id": 14,
+        "subject_id": 2,
+        "day": 4,
+        "start": 540,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 48,
+        "class_id": 14,
+        "subject_id": 1,
+        "day": 4,
+        "start": 600,
+        "duration": 90,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 56,
+        "class_id": 14,
+        "subject_id": 4,
+        "day": 4,
+        "start": 780,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 62,
+        "class_id": 14,
+        "subject_id": 8,
+        "day": 4,
+        "start": 840,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 64,
+        "class_id": 14,
+        "subject_id": 9,
+        "day": 4,
+        "start": 900,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 67,
+        "class_id": 14,
+        "subject_id": 12,
+        "day": 4,
+        "start": 960,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 68,
+        "class_id": 15,
+        "subject_id": 10,
+        "day": 0,
+        "start": 480,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 69,
+        "class_id": 15,
+        "subject_id": 11,
+        "day": 0,
+        "start": 540,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 70,
+        "class_id": 15,
+        "subject_id": 1,
+        "day": 0,
+        "start": 600,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 83,
+        "class_id": 15,
+        "subject_id": 4,
+        "day": 0,
+        "start": 660,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 78,
+        "class_id": 15,
+        "subject_id": 2,
+        "day": 1,
+        "start": 480,
+        "duration": 60,
+        "weeks": "odd",
+        "locked": false
+      },
+      {
+        "id": 84,
+        "class_id": 15,
+        "subject_id": 4,
+        "day": 1,
+        "start": 480,
+        "duration": 60,
+        "weeks": "even",
+        "locked": false
+      },
+      {
+        "id": 74,
+        "class_id": 15,
+        "subject_id": 1,
+        "day": 1,
+        "start": 540,
+        "duration": 60,
+        "weeks": "even",
+        "locked": false
+      },
+      {
+        "id": 87,
+        "class_id": 15,
+        "subject_id": 5,
+        "day": 1,
+        "start": 540,
+        "duration": 60,
+        "weeks": "odd",
+        "locked": false
+      },
+      {
+        "id": 88,
+        "class_id": 15,
+        "subject_id": 7,
+        "day": 1,
+        "start": 600,
+        "duration": 90,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 90,
+        "class_id": 15,
+        "subject_id": 8,
+        "day": 1,
+        "start": 780,
+        "duration": 60,
+        "weeks": "even",
+        "locked": false
+      },
+      {
+        "id": 95,
+        "class_id": 15,
+        "subject_id": 12,
+        "day": 1,
+        "start": 780,
+        "duration": 120,
+        "weeks": "odd",
+        "locked": false
+      },
+      {
+        "id": 92,
+        "class_id": 15,
+        "subject_id": 9,
+        "day": 1,
+        "start": 840,
+        "duration": 60,
+        "weeks": "even",
+        "locked": false
+      },
+      {
+        "id": 93,
+        "class_id": 15,
+        "subject_id": 12,
+        "day": 1,
+        "start": 900,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 94,
+        "class_id": 15,
+        "subject_id": 12,
+        "day": 1,
+        "start": 960,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 71,
+        "class_id": 15,
+        "subject_id": 1,
+        "day": 2,
+        "start": 480,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 79,
+        "class_id": 15,
+        "subject_id": 3,
+        "day": 2,
+        "start": 540,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 82,
+        "class_id": 15,
+        "subject_id": 4,
+        "day": 2,
+        "start": 600,
+        "duration": 90,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 72,
+        "class_id": 15,
+        "subject_id": 1,
+        "day": 3,
+        "start": 480,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 75,
+        "class_id": 15,
+        "subject_id": 2,
+        "day": 3,
+        "start": 540,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 80,
+        "class_id": 15,
+        "subject_id": 3,
+        "day": 3,
+        "start": 600,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 85,
+        "class_id": 15,
+        "subject_id": 5,
+        "day": 3,
+        "start": 660,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 73,
+        "class_id": 15,
+        "subject_id": 1,
+        "day": 4,
+        "start": 510,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 76,
+        "class_id": 15,
+        "subject_id": 2,
+        "day": 4,
+        "start": 570,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 77,
+        "class_id": 15,
+        "subject_id": 2,
+        "day": 4,
+        "start": 630,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 81,
+        "class_id": 15,
+        "subject_id": 3,
+        "day": 4,
+        "start": 780,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 86,
+        "class_id": 15,
+        "subject_id": 5,
+        "day": 4,
+        "start": 840,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 89,
+        "class_id": 15,
+        "subject_id": 8,
+        "day": 4,
+        "start": 900,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 91,
+        "class_id": 15,
+        "subject_id": 9,
+        "day": 4,
+        "start": 960,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 98,
+        "class_id": 16,
+        "subject_id": 1,
+        "day": 0,
+        "start": 480,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 102,
+        "class_id": 16,
+        "subject_id": 2,
+        "day": 0,
+        "start": 540,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 106,
+        "class_id": 16,
+        "subject_id": 3,
+        "day": 0,
+        "start": 600,
+        "duration": 90,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 112,
+        "class_id": 16,
+        "subject_id": 5,
+        "day": 0,
+        "start": 780,
+        "duration": 60,
+        "weeks": "even",
+        "locked": false
+      },
+      {
+        "id": 116,
+        "class_id": 16,
+        "subject_id": 7,
+        "day": 0,
+        "start": 780,
+        "duration": 60,
+        "weeks": "odd",
+        "locked": false
+      },
+      {
+        "id": 117,
+        "class_id": 16,
+        "subject_id": 8,
+        "day": 0,
+        "start": 840,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 119,
+        "class_id": 16,
+        "subject_id": 9,
+        "day": 0,
+        "start": 900,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 121,
+        "class_id": 16,
+        "subject_id": 12,
+        "day": 0,
+        "start": 960,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 96,
+        "class_id": 16,
+        "subject_id": 10,
+        "day": 1,
+        "start": 510,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 97,
+        "class_id": 16,
+        "subject_id": 11,
+        "day": 1,
+        "start": 570,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 99,
+        "class_id": 16,
+        "subject_id": 1,
+        "day": 1,
+        "start": 630,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 123,
+        "class_id": 16,
+        "subject_id": 12,
+        "day": 1,
+        "start": 780,
+        "duration": 120,
+        "weeks": "even",
+        "locked": false
+      },
+      {
+        "id": 105,
+        "class_id": 16,
+        "subject_id": 2,
+        "day": 2,
+        "start": 480,
+        "duration": 60,
+        "weeks": "odd",
+        "locked": false
+      },
+      {
+        "id": 109,
+        "class_id": 16,
+        "subject_id": 4,
+        "day": 2,
+        "start": 510,
+        "duration": 60,
+        "weeks": "even",
+        "locked": false
+      },
+      {
+        "id": 110,
+        "class_id": 16,
+        "subject_id": 5,
+        "day": 2,
+        "start": 570,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 113,
+        "class_id": 16,
+        "subject_id": 3,
+        "day": 2,
+        "start": 630,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 100,
+        "class_id": 16,
+        "subject_id": 1,
+        "day": 3,
+        "start": 480,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 103,
+        "class_id": 16,
+        "subject_id": 2,
+        "day": 3,
+        "start": 540,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 107,
+        "class_id": 16,
+        "subject_id": 4,
+        "day": 3,
+        "start": 600,
+        "duration": 90,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 111,
+        "class_id": 16,
+        "subject_id": 5,
+        "day": 3,
+        "start": 780,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 114,
+        "class_id": 16,
+        "subject_id": 3,
+        "day": 3,
+        "start": 840,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 115,
+        "class_id": 16,
+        "subject_id": 7,
+        "day": 3,
+        "start": 900,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 118,
+        "class_id": 16,
+        "subject_id": 8,
+        "day": 3,
+        "start": 960,
+        "duration": 60,
+        "weeks": "even",
+        "locked": false
+      },
+      {
+        "id": 120,
+        "class_id": 16,
+        "subject_id": 9,
+        "day": 3,
+        "start": 960,
+        "duration": 60,
+        "weeks": "odd",
+        "locked": false
+      },
+      {
+        "id": 101,
+        "class_id": 16,
+        "subject_id": 1,
+        "day": 4,
+        "start": 510,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 104,
+        "class_id": 16,
+        "subject_id": 2,
+        "day": 4,
+        "start": 570,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 108,
+        "class_id": 16,
+        "subject_id": 4,
+        "day": 4,
+        "start": 630,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      },
+      {
+        "id": 122,
+        "class_id": 16,
+        "subject_id": 12,
+        "day": 4,
+        "start": 780,
+        "duration": 60,
+        "weeks": "both",
+        "locked": false
+      }
+    ],
+    "next_id": 124
+  }
+}

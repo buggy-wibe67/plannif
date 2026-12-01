@@ -12,6 +12,16 @@ fn fichier_de_demonstration_valide() {
     assert_eq!(levels, ["6e", "5e", "4e", "3e"]);
     let r = validate(&p);
     assert_eq!(r.status, PlanningStatus::Complete, "{:?}", r.errors().collect::<Vec<_>>());
+    // V2 : professeurs partagés entre plusieurs classes, affectations complètes, aucun conflit.
+    assert!(r.teachers_ready);
+    assert!(r.teachers.iter().any(|t| t.assignments.iter().map(|a| a.class_id).collect::<std::collections::HashSet<_>>().len() >= 2));
+    assert!(
+        p.teachers.iter().any(|t| !t.unavailable_even.is_empty() && t.unavailable_even != t.unavailable_odd),
+        "exception paire/impaire"
+    );
+    for t in &r.teachers {
+        assert_eq!(t.placed_cycle, t.assigned_cycle);
+    }
     // Aller-retour export / import sans perte.
     assert_eq!(import_json(&export_json(&p)).unwrap(), p);
 }

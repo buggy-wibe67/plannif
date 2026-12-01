@@ -2,16 +2,16 @@
 //!
 //! `cargo run --release -p edt-core --example export_demo -- demo/college-demo.edt.json`
 
-use edt_core::defaults::{demo_input, new_project};
+use edt_core::defaults::demo_project;
 use edt_core::format::export_json;
-use edt_core::generator::{generate, GenerationControl, GenerationRequest, Outcome};
+use edt_core::generator::{generate, GenerationControl, GenerationMode, GenerationRequest, Outcome};
 
 fn main() {
     let path = std::env::args().nth(1).unwrap_or_else(|| "demo/college-demo.edt.json".into());
-    let mut p = new_project("demo-college".into(), &demo_input());
+    let mut p = demo_project("demo-college".into());
     let r = generate(
         &p,
-        &GenerationRequest { class_ids: None, time_limit_ms: 20_000, mode: Default::default() },
+        &GenerationRequest { class_ids: None, time_limit_ms: 20_000, mode: GenerationMode::WithTeachers },
         &GenerationControl::default(),
     );
     assert_eq!(r.outcome, Outcome::Complete, "{}", r.message);

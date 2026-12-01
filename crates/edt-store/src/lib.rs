@@ -575,3 +575,48 @@ mod tests {
         assert!(err.0.contains("plus récente"));
     }
 }
+
+#[cfg(test)]
+mod compat_tests {
+    use super::*;
+
+    /// Une base créée par la V1 (schéma 1, paramètres sans pause des professeurs) est migrée
+    /// à l'ouverture ; le projet reste ouvrable, sans professeur, avec ses cours.
+    #[test]
+    fn ouverture_d_une_base_v1() {
+        let dir = std::env::temp_dir().join(format!("edt-v1-{}-{}", std::process::id(), now_secs()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("v1.sqlite");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(MIGRATIONS[0]).unwrap();
+            conn.pragma_update(None, "user_version", 1).unwrap();
+            let settings_v1 = r#"{"grid_step":30,"days":[{"day":0,"enabled":true,"start":480,"end":1020,"closed_slots":[]}],
+                "lunch":{"min_duration":90,"window_start":660,"window_end":780},
+                "generation":{"time_limit_seconds":20},"preferences":{"week_balance_tolerance":60}}"#;
+            conn.execute("INSERT INTO projects VALUES ('v1', 'Collège V1', '2025-2026', 1, 4, ?1, 'incomplete', 0, 0)", [settings_v1])
+                .unwrap();
+            conn.execute(
+                "INSERT INTO subjects VALUES ('v1', 1, 0, 'Français', 'FRA', '#e57373', '[{\"minutes\":60,\"enabled\":true,\"allowed_ends\":[]}]')",
+                [],
+            )
+            .unwrap();
+            conn.execute("INSERT INTO subject_volumes VALUES ('v1', 1, '6e', 270)", []).unwrap();
+            conn.execute("INSERT INTO classes VALUES ('v1', 2, 0, '6A', '6e')", []).unwrap();
+            conn.execute("INSERT INTO lessons VALUES ('v1', 3, 2, 1, 0, 480, 60, 'both', 1)", []).unwrap();
+        }
+        let mut store = Store::open(&path).unwrap();
+        assert_eq!(store.schema_version().unwrap(), MIGRATIONS.len() as u32);
+        let p = store.load("v1").unwrap();
+        assert!(p.teachers.is_empty());
+        assert_eq!(p.lessons.len(), 1);
+        assert!(p.lessons[0].locked);
+        assert_eq!(p.settings.lunch.window_end, 780);
+        assert!(!p.settings.teacher_lunch.enabled);
+        // Réenregistrement au schéma courant.
+        store.save(&p, "incomplete").unwrap();
+        assert_eq!(store.load("v1").unwrap(), p);
+        drop(store);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}
