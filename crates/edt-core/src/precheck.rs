@@ -318,16 +318,188 @@ pub fn class_checks(project: &Project, class: &Class) -> Vec<Issue> {
     out
 }
 
-/// Contrôles préalables complets pour les classes visées.
+/// Contrôles préalables complets pour les classes visées (mode « classes seules »).
 pub fn precheck(project: &Project, class_ids: &[u32]) -> Precheck {
-    let global = global_checks(project);
+    precheck_mode(project, class_ids, GenerationMode::ClassesOnly)
+}
+
+/// Le code concerne-t-il les professeurs ?
+pub fn is_teacher_code(code: &str) -> bool {
+    code.starts_with("PROF_")
+        || code == codes::AFFECTATION_INCOMPATIBLE
+        || code == codes::AFFECTATION_MANQUANTE
+        || code == codes::CAPACITE_PROFESSEUR
+}
+
+/// Contrôles préalables pour un mode de génération donné.
+pub fn precheck_mode(project: &Project, class_ids: &[u32], mode: GenerationMode) -> Precheck {
+    let mut global = global_checks(project);
     let mut per_class = BTreeMap::new();
     if global.iter().all(|i| i.severity != Severity::Error) {
         for c in project.classes.iter().filter(|c| class_ids.contains(&c.id)) {
             per_class.insert(c.id, class_checks(project, c));
         }
+        global.extend(locked_cross_checks(project, class_ids, mode));
+        if mode == GenerationMode::WithTeachers {
+            global.extend(teacher_checks(project, class_ids));
+        }
     }
     Precheck { global, per_class }
+}
+
+/// Cours conservés par une génération des classes `scope` : cours des autres classes et
+/// cours verrouillés.
+pub fn fixed_lessons<'a>(project: &'a Project, scope: &[u32]) -> Vec<&'a Lesson> {
+    project.lessons.iter().filter(|l| !scope.contains(&l.class_id) || l.locked).collect()
+}
+
+/// Conflits entre cours verrouillés de classes différentes (ou avec les cours conservés
+/// des autres classes), notamment via un professeur commun.
+fn locked_cross_checks(project: &Project, scope: &[u32], mode: GenerationMode) -> Vec<Issue> {
+    let locked: Vec<u32> = project.lessons.iter().filter(|l| l.locked && scope.contains(&l.class_id)).map(|l| l.id).collect();
+    if locked.is_empty() {
+        return vec![];
+    }
+    let mut fixed = project.clone();
+    fixed.lessons = fixed_lessons(project, scope).into_iter().cloned().collect();
+    hard_issues(&fixed)
+        .into_iter()
+        .filter(|i| i.severity == Severity::Error && i.lesson_ids.iter().any(|id| locked.contains(id)))
+        // Les problèmes propres à une classe sont déjà signalés par `class_checks`.
+        .filter(|i| i.class_ids.len() > 1 || is_teacher_code(&i.code))
+        .filter(|i| mode == GenerationMode::WithTeachers || !is_teacher_code(&i.code))
+        .map(|mut i| {
+            i.message = format!("Cours verrouillés incompatibles : {}", i.message);
+            i.code = codes::VERROU_INVALIDE.into();
+            i
+        })
+        .collect()
+}
+
+/// Contrôles propres aux professeurs (mode « avec professeurs »).
+fn teacher_checks(project: &Project, scope: &[u32]) -> Vec<Issue> {
+    let s = &project.settings;
+    let step = s.grid_step.max(1);
+    let mut out = vec![];
+    let fixed = fixed_lessons(project, scope);
+    // Besoin restant par professeur (cycle) et enseignements concernés.
+    let mut need: BTreeMap<u32, Minutes> = BTreeMap::new();
+    for class in project.classes.iter().filter(|c| scope.contains(&c.id)) {
+        let mut missing = vec![];
+        for subject in &project.subjects {
+            let expected = project.cycle_expected(class, subject);
+            if expected == 0 {
+                continue;
+            }
+            let locked: Minutes = fixed
+                .iter()
+                .filter(|l| l.class_id == class.id && l.subject_id == subject.id)
+                .map(|l| l.duration * l.weeks.multiplicity())
+                .sum();
+            let remaining = expected.saturating_sub(locked);
+            let Some(&tid) = class.assignments.get(&subject.id) else {
+                missing.push(subject.short_name.clone());
+                continue;
+            };
+            let Some(t) = project.teacher(tid) else { continue };
+            if !t.teaches(subject.id) {
+                out.push(
+                    Issue::error(
+                        codes::AFFECTATION_INCOMPATIBLE,
+                        format!(
+                            "{} : {} est affecté(e) en {} sans enseigner cette matière. Corrigez l'affectation avant de générer.",
+                            class.name, t.name, subject.name
+                        ),
+                    )
+                    .class(class.id)
+                    .subject(subject.id)
+                    .teacher(tid),
+                );
+            }
+            *need.entry(tid).or_default() += remaining;
+            if remaining == 0 {
+                continue;
+            }
+            // Au moins un placement possible compte tenu des disponibilités.
+            let possible = subject.enabled_rules().any(|r| {
+                s.enabled_days().any(|d| {
+                    let mut st = d.start;
+                    while st + r.minutes <= d.end {
+                        let ok = r.allows_end(st + r.minutes)
+                            && Week::ALL.iter().any(|&w| {
+                                (st..st + r.minutes).step_by(step as usize).all(|x| d.slot_open(x, step) && t.is_available(w, d.day, x))
+                            });
+                        if ok {
+                            return true;
+                        }
+                        st += step;
+                    }
+                    false
+                })
+            });
+            if !possible {
+                out.push(
+                    Issue::error(
+                        codes::PROF_AUCUN_CRENEAU,
+                        format!(
+                            "{} : aucune séance de {} ne peut être placée avec les disponibilités de {} et les durées autorisées.",
+                            class.name, subject.name, t.name
+                        ),
+                    )
+                    .class(class.id)
+                    .subject(subject.id)
+                    .teacher(tid),
+                );
+            }
+        }
+        if !missing.is_empty() {
+            out.push(
+                Issue::new(
+                    codes::AFFECTATION_MANQUANTE,
+                    Severity::Warning,
+                    format!("{} : {} enseignement(s) sans professeur ({}).", class.name, missing.len(), missing.join(", ")),
+                )
+                .class(class.id),
+            );
+        }
+    }
+    // Charge affectée par rapport aux disponibilités.
+    for (tid, needed) in need {
+        let Some(t) = project.teacher(tid) else { continue };
+        if needed == 0 {
+            continue;
+        }
+        let mut available = 0;
+        for d in s.enabled_days() {
+            for w in Week::ALL {
+                let mut x = d.start;
+                while x + step <= d.end {
+                    let busy = fixed.iter().any(|l| {
+                        l.day == d.day && l.weeks.includes(w) && l.start <= x && x < l.end() && project.lesson_teacher(l) == Some(tid)
+                    });
+                    if d.slot_open(x, step) && t.is_available(w, d.day, x) && !busy {
+                        available += step;
+                    }
+                    x += step;
+                }
+            }
+        }
+        if needed > available {
+            out.push(
+                Issue::error(
+                    codes::CAPACITE_PROFESSEUR,
+                    format!(
+                        "{} doit assurer {} sur le cycle mais ne dispose que de {} de créneaux disponibles (ouverts et libres).",
+                        t.name,
+                        fmt_duration(needed),
+                        fmt_duration(available)
+                    ),
+                )
+                .teacher(tid),
+            );
+        }
+    }
+    out
 }
 
 #[cfg(test)]

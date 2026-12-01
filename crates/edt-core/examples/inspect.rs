@@ -8,7 +8,11 @@ use edt_core::validate::validate;
 
 fn main() {
     let mut p = new_project("demo".into(), &demo_input());
-    let r = generate(&p, &GenerationRequest { class_ids: None, time_limit_ms: 10_000 }, &GenerationControl::default());
+    let r = generate(
+        &p,
+        &GenerationRequest { class_ids: None, time_limit_ms: 10_000, mode: Default::default() },
+        &GenerationControl::default(),
+    );
     println!("{:?} — {}", r.outcome, r.message);
     if let Some(prop) = r.proposal {
         p.lessons = prop.lessons;

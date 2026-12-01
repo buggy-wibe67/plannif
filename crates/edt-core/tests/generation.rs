@@ -20,7 +20,7 @@ fn apply(p: &Project, r: &edt_core::generator::GenerationResult) -> Project {
 }
 
 fn run(p: &Project, ms: u64) -> edt_core::generator::GenerationResult {
-    generate(p, &GenerationRequest { class_ids: None, time_limit_ms: ms }, &GenerationControl::default())
+    generate(p, &GenerationRequest { class_ids: None, time_limit_ms: ms, mode: Default::default() }, &GenerationControl::default())
 }
 
 #[test]
@@ -145,7 +145,7 @@ fn annulation() {
     let p = new_project("demo".into(), &demo_input());
     let ctrl = GenerationControl::default();
     ctrl.cancel();
-    let r = generate(&p, &GenerationRequest { class_ids: None, time_limit_ms: 5_000 }, &ctrl);
+    let r = generate(&p, &GenerationRequest { class_ids: None, time_limit_ms: 5_000, mode: Default::default() }, &ctrl);
     assert_eq!(r.outcome, Outcome::Cancelled);
     assert!(r.proposal.is_none());
 }
@@ -200,7 +200,11 @@ fn verrous_incompatibles_detectes_avant_la_recherche() {
         });
     }
     p.normalize_next_id();
-    let r = generate(&p, &GenerationRequest { class_ids: Some(vec![c]), time_limit_ms: 5_000 }, &GenerationControl::default());
+    let r = generate(
+        &p,
+        &GenerationRequest { class_ids: Some(vec![c]), time_limit_ms: 5_000, mode: Default::default() },
+        &GenerationControl::default(),
+    );
     assert!(r.precheck.iter().any(|i| i.code == codes::VERROU_DEPASSE), "{:?}", r.precheck);
     assert_ne!(r.outcome, Outcome::Complete);
 }
@@ -216,7 +220,11 @@ fn generation_d_une_seule_classe_ne_touche_pas_les_autres() {
         &LessonDraft { class_id: other, subject_id: fr, day: 0, start: h(8, 0), duration: 60, weeks: WeekPattern::Both, locked: false },
     )
     .unwrap();
-    let r = generate(&p, &GenerationRequest { class_ids: Some(vec![first]), time_limit_ms: 20_000 }, &GenerationControl::default());
+    let r = generate(
+        &p,
+        &GenerationRequest { class_ids: Some(vec![first]), time_limit_ms: 20_000, mode: Default::default() },
+        &GenerationControl::default(),
+    );
     assert_eq!(r.outcome, Outcome::Complete, "{}", r.message);
     let q = apply(&p, &r);
     let others_before: Vec<_> = p.lessons.iter().filter(|l| l.class_id == other).collect();

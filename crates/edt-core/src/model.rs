@@ -420,3 +420,14 @@ impl Project {
         2 * self.weekly_expected(class, subject)
     }
 }
+
+/// Mode de génération.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GenerationMode {
+    /// Répartition des classes seules, comme en V1 : les professeurs sont ignorés.
+    #[default]
+    ClassesOnly,
+    /// Génération coordonnée avec les contraintes des professeurs entre toutes les classes.
+    WithTeachers,
+}

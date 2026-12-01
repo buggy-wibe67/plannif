@@ -199,3 +199,131 @@ mod tests {
         assert_eq!(names, ["6A", "6B", "6C", "5A", "5B", "3A"]);
     }
 }
+
+/// Équipe et affectations **de démonstration** : pour chaque matière, des professeurs
+/// sont créés et reçoivent les classes dans l'ordre jusqu'à atteindre `max_weekly`
+/// minutes de service hebdomadaire. Sert uniquement au projet de démonstration et aux
+/// mesures de performance : l'application ne crée jamais d'affectations d'elle-même.
+pub fn demo_staffing(project: &mut Project, max_weekly: Minutes) {
+    const NAMES: [&str; 40] = [
+        "Martin",
+        "Bernard",
+        "Dubois",
+        "Thomas",
+        "Robert",
+        "Richard",
+        "Petit",
+        "Durand",
+        "Leroy",
+        "Moreau",
+        "Simon",
+        "Laurent",
+        "Lefebvre",
+        "Michel",
+        "Garcia",
+        "David",
+        "Bertrand",
+        "Roux",
+        "Vincent",
+        "Fournier",
+        "Morel",
+        "Girard",
+        "André",
+        "Lefèvre",
+        "Mercier",
+        "Dupont",
+        "Lambert",
+        "Bonnet",
+        "François",
+        "Martinez",
+        "Legrand",
+        "Garnier",
+        "Faure",
+        "Rousseau",
+        "Blanc",
+        "Guerin",
+        "Muller",
+        "Henry",
+        "Roussel",
+        "Nicolas",
+    ];
+    let mut n = 0usize;
+    let subjects = project.subjects.clone();
+    let classes = project.classes.clone();
+    // Le bloc de sciences de 6e et la SVT sont assurés par les mêmes professeurs (SVT).
+    let group_of = |s: &Subject| -> String {
+        if s.short_name == "SCI" {
+            "SVT".into()
+        } else {
+            s.short_name.clone()
+        }
+    };
+    let mut groups: Vec<(String, Vec<&Subject>)> = vec![];
+    for s in &subjects {
+        let g = group_of(s);
+        match groups.iter_mut().find(|(k, _)| *k == g) {
+            Some((_, v)) => v.push(s),
+            None => groups.push((g, vec![s])),
+        }
+    }
+    for (_, group) in groups {
+        let mut current: Option<(u32, Minutes)> = None;
+        for class in &classes {
+            for s in &group {
+                let weekly = project.weekly_expected(class, s);
+                if weekly == 0 {
+                    continue;
+                }
+                let need_new = match current {
+                    None => true,
+                    Some((_, load)) => load + weekly > max_weekly,
+                };
+                if need_new {
+                    let name = NAMES[n % NAMES.len()];
+                    let short: String = name.chars().filter(|c| c.is_ascii_alphabetic()).take(3).collect::<String>().to_uppercase();
+                    let short = if n >= NAMES.len() { format!("{short}{}", n / NAMES.len()) } else { short };
+                    let civ = if n % 2 == 0 { "Mme" } else { "M." };
+                    n += 1;
+                    let id = project.alloc_id();
+                    project.teachers.push(Teacher {
+                        id,
+                        name: format!("{civ} {name}"),
+                        short_name: short,
+                        subject_ids: group.iter().map(|x| x.id).collect(),
+                        service_target: Some(18 * 60),
+                        unavailable_even: vec![],
+                        unavailable_odd: vec![],
+                    });
+                    current = Some((id, 0));
+                }
+                let (tid, load) = current.expect("professeur courant");
+                current = Some((tid, load + weekly));
+                project.classes.iter_mut().find(|c| c.id == class.id).expect("classe").assignments.insert(s.id, tid);
+            }
+        }
+    }
+}
+
+/// Projet de démonstration V2 : une classe par niveau, professeurs partagés entre les
+/// classes, quelques indisponibilités (dont des exceptions paire / impaire).
+pub fn demo_project(id: String) -> Project {
+    let mut p = new_project(id, &demo_input());
+    demo_staffing(&mut p, 18 * 60);
+    let half_day =
+        |day: u8, from: Minutes, to: Minutes| -> Vec<SlotPos> { (from..to).step_by(30).map(|start| SlotPos { day, start }).collect() };
+    for t in p.teachers.iter_mut() {
+        match t.short_name.as_str() {
+            // Français : pas de cours le lundi matin.
+            "MAR" => {
+                t.unavailable_even = half_day(0, 8 * 60, 12 * 60);
+                t.unavailable_odd = half_day(0, 8 * 60, 12 * 60);
+            }
+            // Mathématiques : indisponible le vendredi après-midi en semaine impaire.
+            "BER" => t.unavailable_odd = half_day(4, 13 * 60 + 30, 17 * 60),
+            // Histoire-géographie : indisponible le jeudi matin en semaine paire.
+            "DUB" => t.unavailable_even = half_day(3, 8 * 60, 12 * 60),
+            _ => {}
+        }
+    }
+    p
+}

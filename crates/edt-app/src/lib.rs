@@ -13,11 +13,11 @@ use std::time::Instant;
 
 use edt_core::defaults::{demo_input, new_project, NewProjectInput};
 use edt_core::format::{export_json, import_json};
-use edt_core::generator::{generate, GenerationControl, GenerationRequest, GenerationResult, Outcome};
+use edt_core::generator::{generate, GenerationControl, GenerationMode, GenerationRequest, GenerationResult, Outcome};
 use edt_core::issues::{codes, Issue};
 use edt_core::model::*;
 use edt_core::ops::{self, LessonDraft, Refusal};
-use edt_core::precheck::precheck;
+use edt_core::precheck::precheck_mode;
 use edt_core::validate::{validate, PlanningStatus, Report};
 use edt_store::{ProjectSummary, Store};
 use serde::de::DeserializeOwned;
@@ -224,7 +224,11 @@ impl AppService {
     /// Crée le projet de démonstration (une classe par niveau) avec un emploi du temps généré.
     pub fn create_demo_project(&self) -> ApiResult<StateView> {
         let mut p = new_project(self.new_project_id(), &demo_input());
-        let r = generate(&p, &GenerationRequest { class_ids: None, time_limit_ms: 10_000 }, &GenerationControl::default());
+        let r = generate(
+            &p,
+            &GenerationRequest { class_ids: None, time_limit_ms: 10_000, mode: Default::default() },
+            &GenerationControl::default(),
+        );
         if let (Outcome::Complete, Some(prop)) = (r.outcome, r.proposal) {
             p.lessons = prop.lessons;
             p.next_id = prop.next_id;
@@ -299,7 +303,7 @@ impl AppService {
 
     // ------------------------------------------------------------ génération
 
-    pub fn start_generation(&self, class_ids: Option<Vec<u32>>, time_limit_seconds: Option<u32>) -> ApiResult<u64> {
+    pub fn start_generation(&self, class_ids: Option<Vec<u32>>, time_limit_seconds: Option<u32>, mode: GenerationMode) -> ApiResult<u64> {
         let (project, revision) = {
             let guard = lock(&self.open);
             let o = guard.as_ref().ok_or_else(no_project)?;
@@ -310,7 +314,7 @@ impl AppService {
             job.ctrl.cancel();
         }
         let seconds = time_limit_seconds.unwrap_or(project.settings.generation.time_limit_seconds).clamp(1, 3600);
-        let req = GenerationRequest { class_ids, time_limit_ms: seconds as u64 * 1000 };
+        let req = GenerationRequest { class_ids, time_limit_ms: seconds as u64 * 1000, mode };
         let ctrl = GenerationControl::default();
         let result = Arc::new(Mutex::new(None));
         let id = self.next_job.fetch_add(1, Ordering::Relaxed);
@@ -669,21 +673,25 @@ impl AppService {
                 #[derive(Deserialize)]
                 struct P {
                     class_ids: Option<Vec<u32>>,
+                    #[serde(default)]
+                    mode: GenerationMode,
                 }
                 let p: P = param(params)?;
                 let guard = lock(&self.open);
                 let o = guard.as_ref().ok_or_else(no_project)?;
                 let ids = p.class_ids.unwrap_or_else(|| o.project.classes.iter().map(|c| c.id).collect());
-                Ok(json!(precheck(&o.project, &ids).all_issues()))
+                Ok(json!(precheck_mode(&o.project, &ids, p.mode).all_issues()))
             }
             "start_generation" => {
                 #[derive(Deserialize)]
                 struct P {
                     class_ids: Option<Vec<u32>>,
                     time_limit_seconds: Option<u32>,
+                    #[serde(default)]
+                    mode: GenerationMode,
                 }
                 let p: P = param(params)?;
-                Ok(json!({ "job_id": self.start_generation(p.class_ids, p.time_limit_seconds)? }))
+                Ok(json!({ "job_id": self.start_generation(p.class_ids, p.time_limit_seconds, p.mode)? }))
             }
             "generation_status" => {
                 #[derive(Deserialize)]
@@ -812,7 +820,7 @@ mod tests {
     fn proposition_refusee_si_projet_modifie() {
         let svc = AppService::in_memory().unwrap();
         svc.dispatch("create_project", json!({"input": {"name": "C", "school_year": "2026", "class_counts": [1, 0, 0, 0]}})).unwrap();
-        let job = svc.start_generation(None, Some(10)).unwrap();
+        let job = svc.start_generation(None, Some(10), GenerationMode::ClassesOnly).unwrap();
         wait(&svc, job);
         svc.dispatch("rename_class", json!({"id": svc.state().unwrap().project.classes[0].id, "name": "6 Bleue"})).unwrap();
         assert_eq!(svc.accept_proposal(job).unwrap_err().code, "PROJET_MODIFIE");
