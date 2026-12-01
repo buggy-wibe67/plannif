@@ -41,6 +41,8 @@ pub struct Issue {
     #[serde(default)]
     pub subject_ids: Vec<u32>,
     #[serde(default)]
+    pub teacher_ids: Vec<u32>,
+    #[serde(default)]
     pub slots: Vec<SlotRef>,
     /// Pénalité de préférence (0 pour les contraintes obligatoires).
     #[serde(default)]
@@ -56,6 +58,7 @@ impl Issue {
             class_ids: vec![],
             lesson_ids: vec![],
             subject_ids: vec![],
+            teacher_ids: vec![],
             slots: vec![],
             penalty: 0,
         }
@@ -89,6 +92,13 @@ impl Issue {
         self
     }
 
+    pub fn teacher(mut self, id: u32) -> Self {
+        if !self.teacher_ids.contains(&id) {
+            self.teacher_ids.push(id);
+        }
+        self
+    }
+
     pub fn slot(mut self, day: u8, start: Minutes, end: Minutes, week: Option<Week>) -> Self {
         self.slots.push(SlotRef { day, start, end, week });
         self
@@ -103,7 +113,7 @@ impl Issue {
     pub fn key(&self) -> String {
         let mut classes = self.class_ids.clone();
         classes.sort_unstable();
-        format!("{}|{:?}|{:?}|{:?}|{:?}", self.code, classes, self.lesson_ids, self.subject_ids, self.slots)
+        format!("{}|{:?}|{:?}|{:?}|{:?}|{:?}", self.code, classes, self.teacher_ids, self.lesson_ids, self.subject_ids, self.slots)
     }
 }
 
@@ -121,6 +131,15 @@ pub mod codes {
     pub const PAUSE_DEJEUNER: &str = "PAUSE_DEJEUNER";
     pub const VOLUME_DEPASSE: &str = "VOLUME_DEPASSE";
     pub const VERROU_NON_RESPECTE: &str = "VERROU_NON_RESPECTE";
+    // Professeurs (V2)
+    pub const AFFECTATION_INCOMPATIBLE: &str = "AFFECTATION_INCOMPATIBLE";
+    pub const PROF_CHEVAUCHEMENT: &str = "PROF_CHEVAUCHEMENT";
+    pub const PROF_INDISPONIBLE: &str = "PROF_INDISPONIBLE";
+    pub const PROF_PAUSE_DEJEUNER: &str = "PROF_PAUSE_DEJEUNER";
+    pub const AFFECTATION_MANQUANTE: &str = "AFFECTATION_MANQUANTE";
+    pub const CAPACITE_PROFESSEUR: &str = "CAPACITE_PROFESSEUR";
+    pub const PROF_AUCUN_CRENEAU: &str = "PROF_AUCUN_CRENEAU";
+    pub const SERVICE_ECART: &str = "SERVICE_ECART";
     // Incomplétude
     pub const VOLUME_INCOMPLET: &str = "VOLUME_INCOMPLET";
     // Préférences

@@ -117,6 +117,7 @@ export interface Issue {
   class_ids: number[];
   lesson_ids: number[];
   subject_ids: number[];
+  teacher_ids: number[];
   slots: SlotRef[];
   penalty: number;
 }
@@ -162,6 +163,21 @@ export interface Report {
   error_count: number;
   incomplete_count: number;
   warning_count: number;
+  teachers: TeacherReport[];
+  unassigned: { class_id: number; subject_id: number; weekly: number }[];
+  teachers_ready: boolean;
+}
+
+export interface TeacherReport {
+  teacher_id: number;
+  assignments: { class_id: number; subject_id: number; weekly: number }[];
+  assigned_weekly: number;
+  assigned_cycle: number;
+  placed_even: number;
+  placed_odd: number;
+  placed_cycle: number;
+  target: number | null;
+  target_gap: number | null;
 }
 
 export interface StateView {

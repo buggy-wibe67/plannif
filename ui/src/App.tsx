@@ -7,6 +7,7 @@ import { ClassesScreen } from "./screens/ClassesScreen";
 import { SubjectsScreen } from "./screens/SubjectsScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { TeachersScreen } from "./screens/TeachersScreen";
+import { AssignmentsScreen } from "./screens/AssignmentsScreen";
 import { TimetableScreen } from "./screens/TimetableScreen";
 import { ValidationScreen } from "./screens/ValidationScreen";
 import { HelpScreen } from "./screens/HelpScreen";
@@ -16,6 +17,7 @@ const NAV: { id: Screen; label: string; needsProject: boolean }[] = [
   { id: "classes", label: "Classes", needsProject: true },
   { id: "subjects", label: "Matières et volumes", needsProject: true },
   { id: "teachers", label: "Professeurs", needsProject: true },
+  { id: "assignments", label: "Affectations", needsProject: true },
   { id: "settings", label: "Paramètres et contraintes", needsProject: true },
   { id: "timetable", label: "Emplois du temps", needsProject: true },
   { id: "validation", label: "Validation", needsProject: true },
@@ -93,6 +95,7 @@ export function App() {
         {current === "classes" && <ClassesScreen />}
         {current === "subjects" && <SubjectsScreen />}
         {current === "teachers" && <TeachersScreen />}
+        {current === "assignments" && <AssignmentsScreen />}
         {current === "settings" && <SettingsScreen />}
         {current === "timetable" && <TimetableScreen />}
         {current === "validation" && <ValidationScreen />}

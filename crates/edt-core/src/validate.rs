@@ -86,6 +86,47 @@ pub struct Report {
     pub error_count: usize,
     pub incomplete_count: usize,
     pub warning_count: usize,
+    /// Service de chaque professeur (affecté d'après les volumes, puis placé).
+    pub teachers: Vec<TeacherReport>,
+    /// Enseignements (classe, matière avec volume) sans professeur.
+    pub unassigned: Vec<UnassignedTeaching>,
+    /// Vrai si le projet a des professeurs, que tous les enseignements sont affectés et que
+    /// les affectations sont compatibles : condition pour parler d'emploi du temps « avec
+    /// professeurs ».
+    pub teachers_ready: bool,
+}
+
+/// Un enseignement affecté à un professeur.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TeacherAssignment {
+    pub class_id: u32,
+    pub subject_id: u32,
+    /// Volume hebdomadaire moyen attendu.
+    pub weekly: Minutes,
+}
+
+/// Service d'un professeur.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TeacherReport {
+    pub teacher_id: u32,
+    pub assignments: Vec<TeacherAssignment>,
+    /// Service calculé à partir des volumes affectés : moyenne hebdomadaire et cycle.
+    pub assigned_weekly: Minutes,
+    pub assigned_cycle: Minutes,
+    /// Heures effectivement placées.
+    pub placed_even: Minutes,
+    pub placed_odd: Minutes,
+    pub placed_cycle: Minutes,
+    /// Objectif de service hebdomadaire (informatif) et écart service affecté − objectif.
+    pub target: Option<Minutes>,
+    pub target_gap: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnassignedTeaching {
+    pub class_id: u32,
+    pub subject_id: u32,
+    pub weekly: Minutes,
 }
 
 impl Report {
@@ -201,7 +242,62 @@ pub fn validate(project: &Project) -> Report {
     } else {
         PlanningStatus::Complete
     };
+    let teachers: Vec<TeacherReport> = project
+        .teachers
+        .iter()
+        .map(|t| {
+            let mut assignments = vec![];
+            for c in &project.classes {
+                for (&sid, &tid) in &c.assignments {
+                    if tid == t.id {
+                        let weekly = project.subject(sid).map(|s| project.weekly_expected(c, s)).unwrap_or(0);
+                        assignments.push(TeacherAssignment { class_id: c.id, subject_id: sid, weekly });
+                    }
+                }
+            }
+            let mut placed = [0; 2];
+            for l in &project.lessons {
+                if project.lesson_teacher(l) == Some(t.id) {
+                    for w in Week::ALL {
+                        if l.weeks.includes(w) {
+                            placed[w.index()] += l.duration;
+                        }
+                    }
+                }
+            }
+            let assigned_weekly: Minutes = assignments.iter().map(|a| a.weekly).sum();
+            TeacherReport {
+                teacher_id: t.id,
+                assignments,
+                assigned_weekly,
+                assigned_cycle: 2 * assigned_weekly,
+                placed_even: placed[0],
+                placed_odd: placed[1],
+                placed_cycle: placed[0] + placed[1],
+                target: t.service_target,
+                target_gap: t.service_target.map(|g| assigned_weekly as i64 - g as i64),
+            }
+        })
+        .collect();
+    let mut unassigned = vec![];
+    for c in &project.classes {
+        for s in &project.subjects {
+            let weekly = project.weekly_expected(c, s);
+            if weekly > 0 && !c.assignments.contains_key(&s.id) {
+                unassigned.push(UnassignedTeaching { class_id: c.id, subject_id: s.id, weekly });
+            }
+        }
+    }
+    let teachers_ready = !project.teachers.is_empty()
+        && unassigned.is_empty()
+        && !issues.iter().any(|i| {
+            i.code == codes::AFFECTATION_INCOMPATIBLE
+                || (i.code == codes::REFERENCE_INVALIDE && !i.subject_ids.is_empty() && i.lesson_ids.is_empty())
+        });
     Report {
+        teachers,
+        unassigned,
+        teachers_ready,
         status,
         preference_penalty: issues.iter().map(|i| i.penalty).sum(),
         issues,

@@ -354,6 +354,10 @@ pub fn delete_subject(project: &mut Project, id: u32, confirm: bool) -> OpResult
     project.subjects.retain(|x| x.id != id);
     for c in &mut project.classes {
         c.overrides.remove(&id);
+        c.assignments.remove(&id);
+    }
+    for t in &mut project.teachers {
+        t.subject_ids.retain(|&s| s != id);
     }
     Ok(n)
 }
@@ -486,4 +490,51 @@ pub fn delete_teacher(project: &mut Project, id: u32, confirm: bool) -> OpResult
     }
     project.teachers.retain(|x| x.id != id);
     Ok(assigned.len())
+}
+
+// ---------------------------------------------------------------- affectations
+
+/// Affecte (ou retire avec `None`) le professeur d'un enseignement (classe, matière).
+///
+/// Une affectation à un professeur qui n'enseigne pas la matière est acceptée mais signalée
+/// par la validation (`AFFECTATION_INCOMPATIBLE`) afin de pouvoir être corrigée. Elle est
+/// refusée si des cours verrouillés de cet enseignement existent : ils conservent leur
+/// affectation.
+pub fn set_assignment(project: &mut Project, class_id: u32, subject_id: u32, teacher_id: Option<u32>) -> OpResult<()> {
+    let class = project.class(class_id).cloned().ok_or_else(|| Refusal::new(codes::INTROUVABLE, "Classe introuvable."))?;
+    let subject = project.subject(subject_id).cloned().ok_or_else(|| Refusal::new(codes::INTROUVABLE, "Matière introuvable."))?;
+    if let Some(t) = teacher_id {
+        if project.teacher(t).is_none() {
+            return Err(Refusal::new(codes::INTROUVABLE, "Professeur introuvable."));
+        }
+    }
+    let current = class.assignments.get(&subject_id).copied();
+    if current == teacher_id {
+        return Ok(());
+    }
+    if project.lessons.iter().any(|l| l.locked && l.class_id == class_id && l.subject_id == subject_id) {
+        return Err(Refusal::new(
+            codes::COURS_VERROUILLE,
+            format!(
+                "{} : des cours verrouillés de {} conservent leur affectation actuelle. Déverrouillez-les avant de changer de professeur.",
+                class.name, subject.name
+            ),
+        ));
+    }
+    let c = project.classes.iter_mut().find(|c| c.id == class_id).expect("vérifié");
+    match teacher_id {
+        Some(t) => c.assignments.insert(subject_id, t),
+        None => c.assignments.remove(&subject_id),
+    };
+    Ok(())
+}
+
+/// Affecte un professeur à une matière dans plusieurs classes (ex. français en 6A et 6B).
+pub fn assign_many(project: &mut Project, teacher_id: u32, subject_id: u32, class_ids: &[u32]) -> OpResult<()> {
+    let mut candidate = project.clone();
+    for &c in class_ids {
+        set_assignment(&mut candidate, c, subject_id, Some(teacher_id))?;
+    }
+    *project = candidate;
+    Ok(())
 }

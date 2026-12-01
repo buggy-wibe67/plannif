@@ -7,6 +7,7 @@
 
 mod hard;
 mod soft;
+mod teachers;
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -33,6 +34,7 @@ pub struct Context<'a> {
     pub project: &'a Project,
     pub subjects: HashMap<u32, &'a Subject>,
     pub classes: HashMap<u32, &'a Class>,
+    pub teachers: HashMap<u32, &'a Teacher>,
     /// Cours par classe, triés par (jour, début).
     pub by_class: BTreeMap<u32, Vec<&'a Lesson>>,
 }
@@ -41,6 +43,7 @@ impl<'a> Context<'a> {
     pub fn new(project: &'a Project) -> Context<'a> {
         let subjects = project.subjects.iter().map(|s| (s.id, s)).collect();
         let classes = project.classes.iter().map(|c| (c.id, c)).collect();
+        let teachers = project.teachers.iter().map(|t| (t.id, t)).collect();
         let mut by_class: BTreeMap<u32, Vec<&Lesson>> = BTreeMap::new();
         for c in &project.classes {
             by_class.insert(c.id, vec![]);
@@ -51,11 +54,15 @@ impl<'a> Context<'a> {
         for v in by_class.values_mut() {
             v.sort_by_key(|l| (l.day, l.start, l.id));
         }
-        Context { project, subjects, classes, by_class }
+        Context { project, subjects, classes, teachers, by_class }
     }
 
     pub fn class_name(&self, id: u32) -> String {
         self.classes.get(&id).map(|c| c.name.clone()).unwrap_or_else(|| format!("#{id}"))
+    }
+
+    pub fn teacher_name(&self, id: u32) -> String {
+        self.teachers.get(&id).map(|t| t.name.clone()).unwrap_or_else(|| format!("#{id}"))
     }
 
     pub fn subject_name(&self, id: u32) -> String {
@@ -102,6 +109,7 @@ pub fn registry() -> Vec<Box<dyn Constraint>> {
         Box::new(hard::NoOverlap),
         Box::new(hard::Lunch),
         Box::new(hard::Volumes),
+        Box::new(teachers::Assignments),
         Box::new(soft::Gaps),
         Box::new(soft::WeekBalance),
         Box::new(soft::SubjectSpread),

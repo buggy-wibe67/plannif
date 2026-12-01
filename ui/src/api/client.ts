@@ -45,6 +45,10 @@ export const api = {
   upsertTeacher: (teacher: Teacher) => call<StateView>("upsert_teacher", { teacher }),
   deleteTeacher: (id: number, confirm: boolean) => call<StateView>("delete_teacher", { id, confirm }),
 
+  setAssignment: (class_id: number, subject_id: number, teacher_id: number | null) =>
+    call<StateView>("set_assignment", { class_id, subject_id, teacher_id }),
+  assignMany: (teacher_id: number, subject_id: number, class_ids: number[]) => call<StateView>("assign_many", { teacher_id, subject_id, class_ids }),
+
   setSettings: (settings: Settings) => call<StateView>("set_settings", { settings }),
 
   addLesson: (draft: LessonDraft) => call<StateView>("add_lesson", { draft }),

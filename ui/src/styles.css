@@ -947,3 +947,32 @@ details {
   margin-top: 6px;
   color: var(--muted);
 }
+
+/* Affectations */
+.matrix-scroll {
+  overflow-x: auto;
+}
+.assign-matrix select {
+  padding: 2px 4px;
+  font-size: 0.85em;
+  min-width: 5.5em;
+}
+.cell-missing {
+  background: var(--warn-soft);
+}
+.cell-bad {
+  background: var(--danger-soft);
+}
+.warn-text {
+  color: var(--warn);
+  font-weight: 600;
+}
+.unassigned-list {
+  max-height: 300px;
+  overflow: auto;
+  columns: 2;
+}
+.issue .row-actions {
+  margin-left: auto;
+  flex-wrap: wrap;
+}

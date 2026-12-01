@@ -90,6 +90,16 @@ pub const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (project_id, id)
     );
     "#,
+    // Version 3 : affectations des enseignements (classe, matière) -> professeur.
+    r#"
+    CREATE TABLE class_assignments (
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        class_id INTEGER NOT NULL,
+        subject_id INTEGER NOT NULL,
+        teacher_id INTEGER NOT NULL,
+        PRIMARY KEY (project_id, class_id, subject_id)
+    );
+    "#,
 ];
 
 #[derive(Serialize, Deserialize, Default)]
@@ -305,6 +315,13 @@ impl Store {
                 "INSERT INTO teachers (project_id, id, position, name, short_name, subjects_json, service_target, unavailable_json)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             )?;
+            let mut ins_assignment =
+                tx.prepare("INSERT INTO class_assignments (project_id, class_id, subject_id, teacher_id) VALUES (?1, ?2, ?3, ?4)")?;
+            for c in &p.classes {
+                for (sid, tid) in &c.assignments {
+                    ins_assignment.execute(params![p.id, c.id, sid, tid])?;
+                }
+            }
             for (pos, t) in p.teachers.iter().enumerate() {
                 let unavailable = UnavailableJson { even: t.unavailable_even.clone(), odd: t.unavailable_odd.clone() };
                 ins_teacher.execute(params![
@@ -371,6 +388,15 @@ impl Store {
                 overrides.entry(cid).or_default().insert(sid, m);
             }
         }
+        let mut assignments: BTreeMap<u32, BTreeMap<u32, u32>> = BTreeMap::new();
+        {
+            let mut stmt = self.conn.prepare("SELECT class_id, subject_id, teacher_id FROM class_assignments WHERE project_id = ?1")?;
+            let rows = stmt.query_map([id], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, u32>(1)?, r.get::<_, u32>(2)?)))?;
+            for row in rows {
+                let (cid, sid, tid) = row?;
+                assignments.entry(cid).or_default().insert(sid, tid);
+            }
+        }
         let mut classes = vec![];
         {
             let mut stmt = self.conn.prepare("SELECT id, name, level FROM classes WHERE project_id = ?1 ORDER BY position")?;
@@ -382,7 +408,7 @@ impl Store {
                     name,
                     level: level_from(&level)?,
                     overrides: overrides.remove(&cid).unwrap_or_default(),
-                    assignments: Default::default(),
+                    assignments: assignments.remove(&cid).unwrap_or_default(),
                 });
             }
         }
@@ -495,6 +521,10 @@ mod tests {
             },
         )
         .unwrap();
+        let tid = p.teachers[0].id;
+        ops::set_assignment(&mut p, c, fr, Some(tid)).unwrap_err(); // cours verrouillé de FRA en 6A
+        let c2 = p.classes[1].id;
+        ops::set_assignment(&mut p, c2, fr, Some(tid)).unwrap();
         p
     }
 

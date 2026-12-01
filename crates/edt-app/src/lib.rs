@@ -569,6 +569,27 @@ impl AppService {
                 let p: P = param(params)?;
                 self.state_json(|pr| ops::delete_teacher(pr, p.id, p.confirm).map(|_| ()))
             }
+            // Affectations
+            "set_assignment" => {
+                #[derive(Deserialize)]
+                struct P {
+                    class_id: u32,
+                    subject_id: u32,
+                    teacher_id: Option<u32>,
+                }
+                let p: P = param(params)?;
+                self.state_json(|pr| ops::set_assignment(pr, p.class_id, p.subject_id, p.teacher_id))
+            }
+            "assign_many" => {
+                #[derive(Deserialize)]
+                struct P {
+                    teacher_id: u32,
+                    subject_id: u32,
+                    class_ids: Vec<u32>,
+                }
+                let p: P = param(params)?;
+                self.state_json(|pr| ops::assign_many(pr, p.teacher_id, p.subject_id, &p.class_ids))
+            }
             // Paramètres
             "set_settings" => {
                 #[derive(Deserialize)]
