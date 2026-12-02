@@ -11,7 +11,7 @@ fn main() {
     let mut p = demo_project("demo-college".into());
     let r = generate(
         &p,
-        &GenerationRequest { class_ids: None, time_limit_ms: 20_000, mode: GenerationMode::WithTeachers },
+        &GenerationRequest { class_ids: None, time_limit_ms: 20_000, mode: GenerationMode::WithTeachers, ..Default::default() },
         &GenerationControl::default(),
     );
     assert_eq!(r.outcome, Outcome::Complete, "{}", r.message);

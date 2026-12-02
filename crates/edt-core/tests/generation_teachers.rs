@@ -11,7 +11,7 @@ fn h(hh: u32, mm: u32) -> u32 {
 }
 
 fn run(p: &Project, mode: GenerationMode, ms: u64, class_ids: Option<Vec<u32>>) -> GenerationResult {
-    generate(p, &GenerationRequest { class_ids, time_limit_ms: ms, mode }, &GenerationControl::default())
+    generate(p, &GenerationRequest { class_ids, time_limit_ms: ms, mode, ..Default::default() }, &GenerationControl::default())
 }
 
 fn apply(p: &Project, r: &GenerationResult) -> Project {

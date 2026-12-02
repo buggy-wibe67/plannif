@@ -153,17 +153,16 @@ pub fn balance_slots(loads: &[u32], caps: &[u32]) -> u32 {
     (dev / cap) as u32
 }
 
-/// Séances au-delà du minimum pour un volume de cycle donné (durées sans fin imposée).
-pub fn extra_sessions(subject: &Subject, cycle_minutes: Minutes, sessions: u32, step: Minutes) -> u32 {
-    let coins: Vec<usize> = subject
-        .enabled_rules()
-        .filter(|r| r.allowed_ends.is_empty() && r.minutes > 0)
-        .map(|r| (r.minutes / step.max(1)) as usize)
-        .collect();
-    if coins.is_empty() || cycle_minutes == 0 || cycle_minutes % step.max(1) != 0 {
-        return 0;
+/// Nombre minimal de séances pour un volume de cycle, avec les durées autorisées sans
+/// heure de fin imposée (`None` si ce volume ne s'obtient pas avec ces seules durées).
+pub fn min_sessions(subject: &Subject, cycle_minutes: Minutes, step: Minutes) -> Option<u32> {
+    let step = step.max(1);
+    let coins: Vec<usize> =
+        subject.enabled_rules().filter(|r| r.allowed_ends.is_empty() && r.minutes > 0).map(|r| (r.minutes / step) as usize).collect();
+    if coins.is_empty() || cycle_minutes == 0 || cycle_minutes % step != 0 {
+        return None;
     }
-    let n = (cycle_minutes / step.max(1)) as usize;
+    let n = (cycle_minutes / step) as usize;
     let mut best = vec![u32::MAX; n + 1];
     best[0] = 0;
     for i in 1..=n {
@@ -173,11 +172,12 @@ pub fn extra_sessions(subject: &Subject, cycle_minutes: Minutes, sessions: u32, 
             }
         }
     }
-    if best[n] == u32::MAX {
-        0
-    } else {
-        sessions.saturating_sub(best[n])
-    }
+    (best[n] != u32::MAX).then_some(best[n])
+}
+
+/// Séances au-delà du minimum pour un volume de cycle donné (durées sans fin imposée).
+pub fn extra_sessions(subject: &Subject, cycle_minutes: Minutes, sessions: u32, step: Minutes) -> u32 {
+    min_sessions(subject, cycle_minutes, step).map(|m| sessions.saturating_sub(m)).unwrap_or(0)
 }
 
 /// Géométrie des jours ouverts (dans l'ordre des paramètres).
@@ -273,8 +273,17 @@ pub fn quality(project: &Project) -> QualityMetrics {
     quality_with(project, &project.settings.preferences.weights)
 }
 
+/// Score limité aux classes (mode « classes seules » : professeurs ignorés).
+pub fn quality_classes(project: &Project) -> QualityMetrics {
+    quality_impl(project, &project.settings.preferences.weights, false)
+}
+
 /// Calcule les indicateurs avec des poids donnés.
 pub fn quality_with(project: &Project, w: &PreferenceWeights) -> QualityMetrics {
+    quality_impl(project, w, true)
+}
+
+fn quality_impl(project: &Project, w: &PreferenceWeights, include_teachers: bool) -> QualityMetrics {
     let s = &project.settings;
     let step = s.grid_step.max(1);
     let geoms = day_geoms(s);
@@ -302,7 +311,7 @@ pub fn quality_with(project: &Project, w: &PreferenceWeights) -> QualityMetrics 
                 if l.weeks.includes(wk) {
                     cmask[wk.index()][di] |= mask;
                     *subj[wk.index()][di].entry(l.subject_id).or_default() += 1;
-                    if let Some(t) = project.lesson_teacher(l) {
+                    if let Some(t) = project.lesson_teacher(l).filter(|_| include_teachers) {
                         if project.teacher(t).is_some() {
                             tmask.entry(t).or_insert_with(|| [vec![0u128; nd], vec![0u128; nd]])[wk.index()][di] |= mask;
                         }

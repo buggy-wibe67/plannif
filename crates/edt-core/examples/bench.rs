@@ -47,7 +47,11 @@ fn main() {
                 }
             }
             let t = Instant::now();
-            let r = generate(&p, &GenerationRequest { class_ids: None, time_limit_ms: limit_ms, mode }, &GenerationControl::default());
+            let r = generate(
+                &p,
+                &GenerationRequest { class_ids: None, time_limit_ms: limit_ms, mode, ..Default::default() },
+                &GenerationControl::default(),
+            );
             let ms = t.elapsed().as_millis();
             let (penalty, warnings) = match &r.proposal {
                 Some(prop) => {

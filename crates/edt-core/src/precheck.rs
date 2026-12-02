@@ -19,6 +19,41 @@ pub struct Precheck {
     pub global: Vec<Issue>,
     /// Problèmes propres à chaque classe (erreur = impossibilité démontrée pour la classe).
     pub per_class: BTreeMap<u32, Vec<Issue>>,
+    /// Problèmes propres à chaque professeur (mode avec professeurs). Une erreur bloque
+    /// uniquement la composante des classes de ce professeur, pas toute la génération.
+    #[serde(default)]
+    pub per_teacher: BTreeMap<u32, Vec<Issue>>,
+    /// Professeurs dont la charge dépasse les disponibilités (détail pour l'interface).
+    #[serde(default)]
+    pub capacity: Vec<TeacherCapacity>,
+}
+
+/// Charge d'un professeur supérieure à ses disponibilités : **preuve** d'impossibilité
+/// (chaque créneau disponible ne peut accueillir qu'un cours du professeur).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TeacherCapacity {
+    pub teacher_id: u32,
+    pub teacher_name: String,
+    /// Heures restant à placer sur le cycle (cours verrouillés et autres classes déduits).
+    pub needed_minutes: Minutes,
+    /// Créneaux ouverts, disponibles et libres du professeur sur le cycle.
+    pub available_minutes: Minutes,
+    /// Créneaux ouverts de l'établissement sur le cycle.
+    pub open_minutes: Minutes,
+    /// Indisponibilités déclarées sur des créneaux ouverts, sur le cycle.
+    pub unavailable_minutes: Minutes,
+    /// Enseignements concernés (classes du périmètre).
+    pub teachings: Vec<CapacityTeaching>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CapacityTeaching {
+    pub class_id: u32,
+    pub class_name: String,
+    pub subject_id: u32,
+    pub subject_name: String,
+    /// Volume restant sur le cycle.
+    pub minutes: Minutes,
 }
 
 impl Precheck {
@@ -30,9 +65,16 @@ impl Precheck {
         self.per_class.get(&class_id).is_some_and(|v| v.iter().any(|i| i.severity == Severity::Error))
     }
 
+    pub fn teacher_blocking(&self, teacher_id: u32) -> bool {
+        self.per_teacher.get(&teacher_id).is_some_and(|v| v.iter().any(|i| i.severity == Severity::Error))
+    }
+
     pub fn all_issues(&self) -> Vec<Issue> {
         let mut v = self.global.clone();
         for issues in self.per_class.values() {
+            v.extend(issues.iter().cloned());
+        }
+        for issues in self.per_teacher.values() {
             v.extend(issues.iter().cloned());
         }
         v
@@ -341,10 +383,21 @@ pub fn precheck_mode(project: &Project, class_ids: &[u32], mode: GenerationMode)
         }
         global.extend(locked_cross_checks(project, class_ids, mode));
         if mode == GenerationMode::WithTeachers {
-            global.extend(teacher_checks(project, class_ids));
+            let (issues, capacity) = teacher_checks(project, class_ids);
+            let mut per_teacher: BTreeMap<u32, Vec<Issue>> = BTreeMap::new();
+            for i in issues {
+                match i.teacher_ids.first() {
+                    Some(&t) => per_teacher.entry(t).or_default().push(i),
+                    None => match i.class_ids.first() {
+                        Some(&c) => per_class.entry(c).or_insert_with(Vec::new).push(i),
+                        None => global.push(i),
+                    },
+                }
+            }
+            return Precheck { global, per_class, per_teacher, capacity };
         }
     }
-    Precheck { global, per_class }
+    Precheck { global, per_class, per_teacher: BTreeMap::new(), capacity: vec![] }
 }
 
 /// Cours conservés par une génération des classes `scope` : cours des autres classes et
@@ -377,13 +430,15 @@ fn locked_cross_checks(project: &Project, scope: &[u32], mode: GenerationMode) -
 }
 
 /// Contrôles propres aux professeurs (mode « avec professeurs »).
-fn teacher_checks(project: &Project, scope: &[u32]) -> Vec<Issue> {
+fn teacher_checks(project: &Project, scope: &[u32]) -> (Vec<Issue>, Vec<TeacherCapacity>) {
     let s = &project.settings;
     let step = s.grid_step.max(1);
     let mut out = vec![];
     let fixed = fixed_lessons(project, scope);
     // Besoin restant par professeur (cycle) et enseignements concernés.
     let mut need: BTreeMap<u32, Minutes> = BTreeMap::new();
+    let mut teachings: BTreeMap<u32, Vec<CapacityTeaching>> = BTreeMap::new();
+    let mut capacity = vec![];
     for class in project.classes.iter().filter(|c| scope.contains(&c.id)) {
         let mut missing = vec![];
         for subject in &project.subjects {
@@ -417,6 +472,15 @@ fn teacher_checks(project: &Project, scope: &[u32]) -> Vec<Issue> {
                 );
             }
             *need.entry(tid).or_default() += remaining;
+            if remaining > 0 {
+                teachings.entry(tid).or_default().push(CapacityTeaching {
+                    class_id: class.id,
+                    class_name: class.name.clone(),
+                    subject_id: subject.id,
+                    subject_name: subject.name.clone(),
+                    minutes: remaining,
+                });
+            }
             if remaining == 0 {
                 continue;
             }
@@ -470,6 +534,8 @@ fn teacher_checks(project: &Project, scope: &[u32]) -> Vec<Issue> {
             continue;
         }
         let mut available = 0;
+        let mut open = 0;
+        let mut unavailable = 0;
         for d in s.enabled_days() {
             for w in Week::ALL {
                 let mut x = d.start;
@@ -477,29 +543,51 @@ fn teacher_checks(project: &Project, scope: &[u32]) -> Vec<Issue> {
                     let busy = fixed.iter().any(|l| {
                         l.day == d.day && l.weeks.includes(w) && l.start <= x && x < l.end() && project.lesson_teacher(l) == Some(tid)
                     });
-                    if d.slot_open(x, step) && t.is_available(w, d.day, x) && !busy {
-                        available += step;
+                    if d.slot_open(x, step) {
+                        open += step;
+                        if !t.is_available(w, d.day, x) {
+                            unavailable += step;
+                        } else if !busy {
+                            available += step;
+                        }
                     }
                     x += step;
                 }
             }
         }
         if needed > available {
-            out.push(
-                Issue::error(
-                    codes::CAPACITE_PROFESSEUR,
-                    format!(
-                        "{} doit assurer {} sur le cycle mais ne dispose que de {} de créneaux disponibles (ouverts et libres).",
-                        t.name,
-                        fmt_duration(needed),
-                        fmt_duration(available)
-                    ),
-                )
-                .teacher(tid),
-            );
+            let list = teachings.remove(&tid).unwrap_or_default();
+            let mut classes: Vec<String> = list.iter().map(|x| x.class_name.clone()).collect();
+            classes.dedup();
+            let mut issue = Issue::error(
+                codes::CAPACITE_PROFESSEUR,
+                format!(
+                    "{} doit assurer {} sur le cycle ({}) mais ne dispose que de {} de créneaux disponibles et libres (sur {} ouverts, {} indisponibles). Impossibilité démontrée pour ces classes.",
+                    t.name,
+                    fmt_duration(needed),
+                    classes.join(", "),
+                    fmt_duration(available),
+                    fmt_duration(open),
+                    fmt_duration(unavailable)
+                ),
+            )
+            .teacher(tid);
+            for x in &list {
+                issue = issue.class(x.class_id);
+            }
+            out.push(issue);
+            capacity.push(TeacherCapacity {
+                teacher_id: tid,
+                teacher_name: t.name.clone(),
+                needed_minutes: needed,
+                available_minutes: available,
+                open_minutes: open,
+                unavailable_minutes: unavailable,
+                teachings: list,
+            });
         }
     }
-    out
+    (out, capacity)
 }
 
 #[cfg(test)]

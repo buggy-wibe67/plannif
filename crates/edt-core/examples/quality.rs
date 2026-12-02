@@ -32,8 +32,13 @@ fn main() {
         return;
     }
     let limit_ms: u64 = args.first().and_then(|a| a.parse().ok()).unwrap_or(30_000);
+    // Effort d'amélioration (itérations par séance) ; défaut du générateur si absent.
+    let effort: Option<u64> = std::env::var("EDT_EFFORT").ok().and_then(|v| v.parse().ok());
     let only: Vec<&str> = args.iter().skip(1).map(String::as_str).collect();
-    println!("Limite de temps : {limit_ms} ms (recherche + optimisation)\n");
+    println!(
+        "Limite de temps : {limit_ms} ms (recherche + optimisation) ; effort : {}\n",
+        effort.map(|e| e.to_string()).unwrap_or_else(|| "défaut".into())
+    );
     println!(
         "| Jeu | Classes | Profs | Résultat | 1re solution (ms) | Total (ms) | Non placé | Trous classes (nb / min) | Trous profs (nb / min) | Amplitude classes moy. / max | Amplitude profs moy. | Écart jours (min) | Écart semaines (min) | Même matière même jour | Fractionnements | Journées étalées | Score | Pénalité validateur |"
     );
@@ -48,7 +53,13 @@ fn main() {
         let t = Instant::now();
         let r = generate(
             &p,
-            &GenerationRequest { class_ids: None, time_limit_ms: limit_ms, mode: GenerationMode::WithTeachers, ..Default::default() },
+            &GenerationRequest {
+                class_ids: None,
+                time_limit_ms: limit_ms,
+                mode: GenerationMode::WithTeachers,
+                optimization_effort: effort,
+                ..Default::default()
+            },
             &GenerationControl::default(),
         );
         let ms = t.elapsed().as_millis() as u64;
@@ -86,7 +97,7 @@ fn main() {
         );
         rows.push(json!({
             "set": name, "limit_ms": limit_ms, "outcome": r.outcome, "first_complete_ms": r.first_complete_ms,
-            "total_ms": ms, "errors": rep.error_count, "metrics": m, "validator_penalty": rep.preference_penalty,
+            "total_ms": ms, "errors": rep.error_count, "optimization": r.optimization, "effort": effort, "metrics": m, "validator_penalty": rep.preference_penalty,
         }));
     }
     if let Ok(path) = std::env::var("EDT_QUALITY_JSON") {

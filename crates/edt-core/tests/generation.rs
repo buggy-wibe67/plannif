@@ -20,7 +20,11 @@ fn apply(p: &Project, r: &edt_core::generator::GenerationResult) -> Project {
 }
 
 fn run(p: &Project, ms: u64) -> edt_core::generator::GenerationResult {
-    generate(p, &GenerationRequest { class_ids: None, time_limit_ms: ms, mode: Default::default() }, &GenerationControl::default())
+    generate(
+        p,
+        &GenerationRequest { class_ids: None, time_limit_ms: ms, mode: Default::default(), ..Default::default() },
+        &GenerationControl::default(),
+    )
 }
 
 #[test]
@@ -69,15 +73,16 @@ fn configuration_manifestement_impossible() {
         d.enabled = d.day == 0;
     }
     let r = run(&p, 5_000);
-    assert_eq!(r.outcome, Outcome::Partial, "{}", r.message); // impossibilité démontrée + proposition partielle
+    // Impossibilité démontrée par les contrôles préalables : la classe est signalée,
+    // aucune proposition, et aucune autre composante n'est générable.
+    assert_eq!(r.outcome, Outcome::Infeasible, "{}", r.message);
     assert_eq!(r.classes[0].status, ClassStatus::Infeasible);
     assert!(r.classes[0].explanation.contains("Impossibilité démontrée"));
     assert!(r.precheck.iter().any(|i| i.code == codes::CAPACITE_INSUFFISANTE));
-    assert!(r.classes[0].unplaced_total > 0);
-    // La proposition partielle reste valide (seulement incomplète).
-    let report = r.report.unwrap();
-    assert_eq!(report.error_count, 0);
-    assert_eq!(report.status, PlanningStatus::Incomplete);
+    assert_eq!(r.excluded.len(), 1);
+    assert!(!r.partial_available);
+    assert!(r.proposal.is_none());
+    assert!(!r.proposal_complete);
 }
 
 #[test]
@@ -145,7 +150,8 @@ fn annulation() {
     let p = new_project("demo".into(), &demo_input());
     let ctrl = GenerationControl::default();
     ctrl.cancel();
-    let r = generate(&p, &GenerationRequest { class_ids: None, time_limit_ms: 5_000, mode: Default::default() }, &ctrl);
+    let r =
+        generate(&p, &GenerationRequest { class_ids: None, time_limit_ms: 5_000, mode: Default::default(), ..Default::default() }, &ctrl);
     assert_eq!(r.outcome, Outcome::Cancelled);
     assert!(r.proposal.is_none());
 }
@@ -202,7 +208,7 @@ fn verrous_incompatibles_detectes_avant_la_recherche() {
     p.normalize_next_id();
     let r = generate(
         &p,
-        &GenerationRequest { class_ids: Some(vec![c]), time_limit_ms: 5_000, mode: Default::default() },
+        &GenerationRequest { class_ids: Some(vec![c]), time_limit_ms: 5_000, mode: Default::default(), ..Default::default() },
         &GenerationControl::default(),
     );
     assert!(r.precheck.iter().any(|i| i.code == codes::VERROU_DEPASSE), "{:?}", r.precheck);
@@ -222,7 +228,7 @@ fn generation_d_une_seule_classe_ne_touche_pas_les_autres() {
     .unwrap();
     let r = generate(
         &p,
-        &GenerationRequest { class_ids: Some(vec![first]), time_limit_ms: 20_000, mode: Default::default() },
+        &GenerationRequest { class_ids: Some(vec![first]), time_limit_ms: 20_000, mode: Default::default(), ..Default::default() },
         &GenerationControl::default(),
     );
     assert_eq!(r.outcome, Outcome::Complete, "{}", r.message);

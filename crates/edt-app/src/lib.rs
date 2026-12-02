@@ -68,12 +68,45 @@ pub struct StateView {
     pub dirty: bool,
     /// Compteur de modifications (détecte un projet modifié pendant une génération).
     pub revision: u64,
+    /// Historique annuler / rétablir.
+    pub history: HistoryView,
 }
 
+/// État de l'historique visible par l'interface.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct HistoryView {
+    pub can_undo: bool,
+    pub can_redo: bool,
+    /// Libellé de l'action qui serait annulée / rétablie.
+    pub undo_label: Option<String>,
+    pub redo_label: Option<String>,
+    pub undo_depth: usize,
+}
+
+/// Nombre maximal d'actions annulables.
+pub const HISTORY_LIMIT: usize = 100;
+
+/// Une entrée d'historique : l'état complet du projet **avant** l'action.
+struct HistoryEntry {
+    label: String,
+    project: Project,
+}
+
+/// Projet ouvert.
+///
+/// **Historique** : chaque commande qui modifie le projet ouvert (cours, verrous,
+/// affectations, classes, matières, professeurs, paramètres, acceptation d'une
+/// génération) est une action annulable ; l'acceptation d'une génération est **une seule**
+/// action. L'historique est propre au projet ouvert : il est vidé à l'ouverture, à la
+/// création ou à la fermeture d'un projet, et conservé par l'enregistrement. Annuler ou
+/// rétablir restaure l'état complet du projet ; le rapport de validation est recalculé.
 struct OpenProject {
     project: Project,
-    dirty: bool,
+    /// État enregistré (ou ouvert) : le projet est « non enregistré » s'il en diffère.
+    saved: Project,
     revision: u64,
+    undo: Vec<HistoryEntry>,
+    redo: Vec<HistoryEntry>,
 }
 
 struct Job {
@@ -92,6 +125,8 @@ pub struct JobStatus {
     pub nodes: u64,
     pub classes_done: u32,
     pub classes_total: u32,
+    /// « search » : recherche d'une solution complète ; « optimize » : amélioration.
+    pub phase: &'static str,
     pub result: Option<GenerationResult>,
 }
 
@@ -133,6 +168,10 @@ fn no_project() -> ApiError {
     ApiError::new("AUCUN_PROJET", "Aucun projet n'est ouvert.")
 }
 
+fn job_not_found() -> ApiError {
+    ApiError::new(codes::INTROUVABLE, "Génération introuvable (terminée, remplacée ou abandonnée).")
+}
+
 #[derive(Deserialize)]
 struct IdParam {
     id: String,
@@ -169,39 +208,106 @@ impl AppService {
     }
 
     fn view(o: &OpenProject) -> StateView {
-        StateView { report: validate(&o.project), project: o.project.clone(), dirty: o.dirty, revision: o.revision }
+        StateView {
+            report: validate(&o.project),
+            project: o.project.clone(),
+            dirty: o.project != o.saved,
+            revision: o.revision,
+            history: HistoryView {
+                can_undo: !o.undo.is_empty(),
+                can_redo: !o.redo.is_empty(),
+                undo_label: o.undo.last().map(|e| e.label.clone()),
+                redo_label: o.redo.last().map(|e| e.label.clone()),
+                undo_depth: o.undo.len(),
+            },
+        }
+    }
+
+    fn record(o: &mut OpenProject, label: &str, before: Project) {
+        o.undo.push(HistoryEntry { label: label.to_string(), project: before });
+        if o.undo.len() > HISTORY_LIMIT {
+            o.undo.remove(0);
+        }
+        o.redo.clear();
+    }
+
+    /// Annule la dernière action du projet ouvert.
+    pub fn undo(&self) -> ApiResult<StateView> {
+        let mut guard = lock(&self.open);
+        let o = guard.as_mut().ok_or_else(no_project)?;
+        let entry = o.undo.pop().ok_or_else(|| ApiError::new("HISTORIQUE_VIDE", "Aucune action à annuler."))?;
+        let current = std::mem::replace(&mut o.project, entry.project);
+        o.redo.push(HistoryEntry { label: entry.label, project: current });
+        o.revision += 1;
+        Ok(AppService::view(o))
+    }
+
+    /// Rétablit la dernière action annulée.
+    pub fn redo(&self) -> ApiResult<StateView> {
+        let mut guard = lock(&self.open);
+        let o = guard.as_mut().ok_or_else(no_project)?;
+        let entry = o.redo.pop().ok_or_else(|| ApiError::new("HISTORIQUE_VIDE", "Aucune action à rétablir."))?;
+        let current = std::mem::replace(&mut o.project, entry.project);
+        o.undo.push(HistoryEntry { label: entry.label, project: current });
+        o.revision += 1;
+        Ok(AppService::view(o))
     }
 
     pub fn state(&self) -> Option<StateView> {
         lock(&self.open).as_ref().map(AppService::view)
     }
 
-    /// Applique une modification au projet ouvert ; le projet n'est modifié que si `f` réussit.
-    fn mutate<T>(&self, f: impl FnOnce(&mut Project) -> Result<T, Refusal>) -> ApiResult<(T, StateView)> {
+    /// Applique une modification au projet ouvert ; le projet n'est modifié que si `f`
+    /// réussit. Une modification effective est enregistrée dans l'historique.
+    fn mutate<T>(&self, label: &str, f: impl FnOnce(&mut Project) -> Result<T, Refusal>) -> ApiResult<(T, StateView)> {
         let mut guard = lock(&self.open);
         let o = guard.as_mut().ok_or_else(no_project)?;
         let mut candidate = o.project.clone();
         let value = f(&mut candidate)?;
         if candidate != o.project {
-            o.project = candidate;
-            o.dirty = true;
+            let before = std::mem::replace(&mut o.project, candidate);
+            AppService::record(o, label, before);
             o.revision += 1;
         }
         Ok((value, AppService::view(o)))
     }
 
-    fn state_json(&self, f: impl FnOnce(&mut Project) -> Result<(), Refusal>) -> ApiResult<Value> {
-        let ((), view) = self.mutate(f)?;
+    fn state_json(&self, label: &str, f: impl FnOnce(&mut Project) -> Result<(), Refusal>) -> ApiResult<Value> {
+        let ((), view) = self.mutate(label, f)?;
         Ok(json!(view))
     }
 
-    fn set_open(&self, project: Project, dirty: bool) -> StateView {
+    /// Ouvre un projet (historique vide). Les générations en cours ou terminées de l'ancien
+    /// projet sont annulées et libérées.
+    fn set_open(&self, project: Project) -> StateView {
+        self.clear_jobs();
         let mut guard = lock(&self.open);
         let revision = guard.as_ref().map(|o| o.revision + 1).unwrap_or(1);
-        let o = OpenProject { project, dirty, revision };
+        let o = OpenProject { saved: project.clone(), project, revision, undo: vec![], redo: vec![] };
         let view = AppService::view(&o);
         *guard = Some(o);
         view
+    }
+
+    /// Ferme le projet ouvert : générations annulées et libérées, historique vidé.
+    pub fn close_project(&self) {
+        self.clear_jobs();
+        *lock(&self.open) = None;
+    }
+
+    /// Annule et libère toutes les générations (en cours ou terminées non acceptées).
+    /// Le projet ouvert et les projets enregistrés ne sont pas modifiés.
+    fn clear_jobs(&self) {
+        let mut jobs = lock(&self.jobs);
+        for job in jobs.values() {
+            job.ctrl.cancel();
+        }
+        jobs.clear();
+    }
+
+    /// Nombre de générations conservées (en cours ou en attente d'acceptation).
+    pub fn job_count(&self) -> usize {
+        lock(&self.jobs).len()
     }
 
     fn save_project(&self, p: &Project) -> ApiResult<()> {
@@ -228,7 +334,7 @@ impl AppService {
         }
         let p = new_project(self.new_project_id(), input);
         self.save_project(&p)?;
-        Ok(self.set_open(p, false))
+        Ok(self.set_open(p))
     }
 
     /// Crée le projet de démonstration (une classe par niveau, professeurs partagés) avec un
@@ -237,7 +343,7 @@ impl AppService {
         let mut p = demo_project(self.new_project_id());
         let r = generate(
             &p,
-            &GenerationRequest { class_ids: None, time_limit_ms: 20_000, mode: GenerationMode::WithTeachers },
+            &GenerationRequest { class_ids: None, time_limit_ms: 20_000, mode: GenerationMode::WithTeachers, ..Default::default() },
             &GenerationControl::default(),
         );
         if let (Outcome::Complete, Some(prop)) = (r.outcome, r.proposal) {
@@ -245,12 +351,12 @@ impl AppService {
             p.next_id = prop.next_id;
         }
         self.save_project(&p)?;
-        Ok(self.set_open(p, false))
+        Ok(self.set_open(p))
     }
 
     pub fn open_project(&self, id: &str) -> ApiResult<StateView> {
         let p = lock(&self.store).load(id)?;
-        Ok(self.set_open(p, false))
+        Ok(self.set_open(p))
     }
 
     pub fn save(&self) -> ApiResult<StateView> {
@@ -258,7 +364,7 @@ impl AppService {
         let o = guard.as_mut().ok_or_else(no_project)?;
         let status = project_status(&o.project);
         lock(&self.store).save(&o.project, status)?;
-        o.dirty = false;
+        o.saved = o.project.clone();
         Ok(AppService::view(o))
     }
 
@@ -283,9 +389,9 @@ impl AppService {
 
     pub fn delete_project(&self, id: &str) -> ApiResult<()> {
         lock(&self.store).delete(id)?;
-        let mut guard = lock(&self.open);
-        if guard.as_ref().is_some_and(|o| o.project.id == id) {
-            *guard = None;
+        let is_open = lock(&self.open).as_ref().is_some_and(|o| o.project.id == id);
+        if is_open {
+            self.close_project();
         }
         Ok(())
     }
@@ -315,17 +421,28 @@ impl AppService {
     // ------------------------------------------------------------ génération
 
     pub fn start_generation(&self, class_ids: Option<Vec<u32>>, time_limit_seconds: Option<u32>, mode: GenerationMode) -> ApiResult<u64> {
+        self.start_generation_with(class_ids, time_limit_seconds, mode, false)
+    }
+
+    /// Lance une génération en arrière-plan. `allow_partial` : génération partielle
+    /// explicite (composantes indépendantes générées, classes exclues conservées).
+    pub fn start_generation_with(
+        &self,
+        class_ids: Option<Vec<u32>>,
+        time_limit_seconds: Option<u32>,
+        mode: GenerationMode,
+        allow_partial: bool,
+    ) -> ApiResult<u64> {
         let (project, revision) = {
             let guard = lock(&self.open);
             let o = guard.as_ref().ok_or_else(no_project)?;
             (o.project.clone(), o.revision)
         };
-        // Une seule génération à la fois : on annule les précédentes.
-        for job in lock(&self.jobs).values() {
-            job.ctrl.cancel();
-        }
+        // Une seule génération à la fois : les précédentes sont annulées et libérées
+        // (leur proposition éventuelle n'est plus utilisable).
+        self.clear_jobs();
         let seconds = time_limit_seconds.unwrap_or(project.settings.generation.time_limit_seconds).clamp(1, 3600);
-        let req = GenerationRequest { class_ids, time_limit_ms: seconds as u64 * 1000, mode };
+        let req = GenerationRequest { class_ids, time_limit_ms: seconds as u64 * 1000, mode, allow_partial, ..Default::default() };
         let ctrl = GenerationControl::default();
         let result = Arc::new(Mutex::new(None));
         let id = self.next_job.fetch_add(1, Ordering::Relaxed);
@@ -345,9 +462,27 @@ impl AppService {
         Ok(id)
     }
 
+    /// Vérifie que la génération appartient au projet ouvert ; sinon elle est annulée et
+    /// libérée, et son résultat n'est jamais renvoyé.
+    fn check_job_project(&self, job_id: u64) -> ApiResult<()> {
+        let open_id = lock(&self.open).as_ref().map(|o| o.project.id.clone());
+        let mut jobs = lock(&self.jobs);
+        let job = jobs.get(&job_id).ok_or_else(job_not_found)?;
+        if Some(&job.project_id) != open_id.as_ref() {
+            job.ctrl.cancel();
+            jobs.remove(&job_id);
+            return Err(ApiError::new(
+                "GENERATION_AUTRE_PROJET",
+                "Cette génération concernait un autre projet : elle a été annulée et son résultat ignoré.",
+            ));
+        }
+        Ok(())
+    }
+
     pub fn generation_status(&self, job_id: u64) -> ApiResult<JobStatus> {
+        self.check_job_project(job_id)?;
         let jobs = lock(&self.jobs);
-        let job = jobs.get(&job_id).ok_or_else(|| ApiError::new(codes::INTROUVABLE, "Génération introuvable."))?;
+        let job = jobs.get(&job_id).ok_or_else(job_not_found)?;
         let result = lock(&job.result).clone();
         let p = &job.ctrl.progress;
         Ok(JobStatus {
@@ -357,6 +492,7 @@ impl AppService {
             nodes: result.as_ref().map(|r| r.nodes).unwrap_or_else(|| p.nodes.load(Ordering::Relaxed)),
             classes_done: p.classes_done.load(Ordering::Relaxed),
             classes_total: p.classes_total.load(Ordering::Relaxed),
+            phase: if p.phase.load(Ordering::Relaxed) == 0 { "search" } else { "optimize" },
             result,
         })
     }
@@ -368,8 +504,10 @@ impl AppService {
         Ok(())
     }
 
-    /// Remplace le planning par la proposition (après revalidation).
+    /// Remplace le planning par la proposition (après revalidation). Une seule action
+    /// annulable.
     pub fn accept_proposal(&self, job_id: u64) -> ApiResult<StateView> {
+        self.check_job_project(job_id)?;
         let (proposal, base_revision, project_id) = {
             let jobs = lock(&self.jobs);
             let job = jobs.get(&job_id).ok_or_else(|| ApiError::new(codes::INTROUVABLE, "Génération introuvable."))?;
@@ -398,8 +536,8 @@ impl AppService {
                 issues: locked,
             });
         }
-        o.project = candidate;
-        o.dirty = true;
+        let before = std::mem::replace(&mut o.project, candidate);
+        AppService::record(o, "Acceptation d'une génération", before);
         o.revision += 1;
         let view = AppService::view(o);
         drop(guard);
@@ -441,9 +579,11 @@ impl AppService {
                 Ok(json!(self.open_project(&p.id)?))
             }
             "close_project" => {
-                *lock(&self.open) = None;
+                self.close_project();
                 Ok(Value::Null)
             }
+            "undo" => Ok(json!(self.undo()?)),
+            "redo" => Ok(json!(self.redo()?)),
             "get_state" => Ok(json!(self.state())),
             "save_project" => Ok(json!(self.save()?)),
             "duplicate_project" => {
@@ -493,7 +633,7 @@ impl AppService {
                 if p.name.trim().is_empty() {
                     return Err(ApiError::new(codes::SAISIE_INVALIDE, "Le nom de l'établissement ne peut pas être vide."));
                 }
-                self.state_json(|pr| {
+                self.state_json("Modification de l'établissement", |pr| {
                     pr.name = p.name.trim().into();
                     pr.school_year = p.school_year.trim().into();
                     Ok(())
@@ -507,7 +647,7 @@ impl AppService {
                     name: Option<String>,
                 }
                 let p: P = param(params)?;
-                self.state_json(|pr| ops::add_class(pr, p.level, p.name.as_deref()).map(|_| ()))
+                self.state_json("Ajout d'une classe", |pr| ops::add_class(pr, p.level, p.name.as_deref()).map(|_| ()))
             }
             "rename_class" => {
                 #[derive(Deserialize)]
@@ -516,7 +656,7 @@ impl AppService {
                     name: String,
                 }
                 let p: P = param(params)?;
-                self.state_json(|pr| ops::rename_class(pr, p.id, &p.name))
+                self.state_json("Renommage d'une classe", |pr| ops::rename_class(pr, p.id, &p.name))
             }
             "delete_class" => {
                 #[derive(Deserialize)]
@@ -526,7 +666,7 @@ impl AppService {
                     confirm: bool,
                 }
                 let p: P = param(params)?;
-                self.state_json(|pr| ops::delete_class(pr, p.id, p.confirm).map(|_| ()))
+                self.state_json("Suppression d'une classe", |pr| ops::delete_class(pr, p.id, p.confirm).map(|_| ()))
             }
             "set_class_override" => {
                 #[derive(Deserialize)]
@@ -536,7 +676,7 @@ impl AppService {
                     minutes: Option<u32>,
                 }
                 let p: P = param(params)?;
-                self.state_json(|pr| ops::set_class_override(pr, p.class_id, p.subject_id, p.minutes))
+                self.state_json("Modification d'un volume de classe", |pr| ops::set_class_override(pr, p.class_id, p.subject_id, p.minutes))
             }
             // Matières
             "upsert_subject" => {
@@ -545,7 +685,7 @@ impl AppService {
                     subject: Subject,
                 }
                 let p: P = param(params)?;
-                self.state_json(|pr| ops::upsert_subject(pr, p.subject).map(|_| ()))
+                self.state_json("Modification d'une matière", |pr| ops::upsert_subject(pr, p.subject).map(|_| ()))
             }
             "update_subjects" => {
                 #[derive(Deserialize)]
@@ -553,7 +693,7 @@ impl AppService {
                     subjects: Vec<Subject>,
                 }
                 let p: P = param(params)?;
-                self.state_json(|pr| ops::update_subjects(pr, p.subjects))
+                self.state_json("Modification des matières", |pr| ops::update_subjects(pr, p.subjects))
             }
             "delete_subject" => {
                 #[derive(Deserialize)]
@@ -563,7 +703,7 @@ impl AppService {
                     confirm: bool,
                 }
                 let p: P = param(params)?;
-                self.state_json(|pr| ops::delete_subject(pr, p.id, p.confirm).map(|_| ()))
+                self.state_json("Suppression d'une matière", |pr| ops::delete_subject(pr, p.id, p.confirm).map(|_| ()))
             }
             // Professeurs
             "upsert_teacher" => {
@@ -572,7 +712,7 @@ impl AppService {
                     teacher: Teacher,
                 }
                 let p: P = param(params)?;
-                self.state_json(|pr| ops::upsert_teacher(pr, p.teacher).map(|_| ()))
+                self.state_json("Modification d'un professeur", |pr| ops::upsert_teacher(pr, p.teacher).map(|_| ()))
             }
             "delete_teacher" => {
                 #[derive(Deserialize)]
@@ -582,7 +722,7 @@ impl AppService {
                     confirm: bool,
                 }
                 let p: P = param(params)?;
-                self.state_json(|pr| ops::delete_teacher(pr, p.id, p.confirm).map(|_| ()))
+                self.state_json("Suppression d'un professeur", |pr| ops::delete_teacher(pr, p.id, p.confirm).map(|_| ()))
             }
             // Affectations
             "set_assignment" => {
@@ -593,7 +733,7 @@ impl AppService {
                     teacher_id: Option<u32>,
                 }
                 let p: P = param(params)?;
-                self.state_json(|pr| ops::set_assignment(pr, p.class_id, p.subject_id, p.teacher_id))
+                self.state_json("Modification d'une affectation", |pr| ops::set_assignment(pr, p.class_id, p.subject_id, p.teacher_id))
             }
             "assign_many" => {
                 #[derive(Deserialize)]
@@ -603,7 +743,7 @@ impl AppService {
                     class_ids: Vec<u32>,
                 }
                 let p: P = param(params)?;
-                self.state_json(|pr| ops::assign_many(pr, p.teacher_id, p.subject_id, &p.class_ids))
+                self.state_json("Affectation groupée", |pr| ops::assign_many(pr, p.teacher_id, p.subject_id, &p.class_ids))
             }
             // Paramètres
             "set_settings" => {
@@ -612,7 +752,7 @@ impl AppService {
                     settings: Settings,
                 }
                 let p: P = param(params)?;
-                self.state_json(|pr| ops::set_settings(pr, p.settings))
+                self.state_json("Modification des paramètres", |pr| ops::set_settings(pr, p.settings))
             }
             // Cours
             "add_lesson" => {
@@ -621,7 +761,7 @@ impl AppService {
                     draft: LessonDraft,
                 }
                 let p: P = param(params)?;
-                self.state_json(|pr| ops::add_lesson(pr, &p.draft).map(|_| ()))
+                self.state_json("Création d'un cours", |pr| ops::add_lesson(pr, &p.draft).map(|_| ()))
             }
             "update_lesson" => {
                 #[derive(Deserialize)]
@@ -630,7 +770,7 @@ impl AppService {
                     draft: LessonDraft,
                 }
                 let p: P = param(params)?;
-                self.state_json(|pr| ops::update_lesson(pr, p.id, &p.draft))
+                self.state_json("Modification d'un cours", |pr| ops::update_lesson(pr, p.id, &p.draft))
             }
             "move_lesson" => {
                 #[derive(Deserialize)]
@@ -641,11 +781,11 @@ impl AppService {
                     weeks: Option<WeekPattern>,
                 }
                 let p: P = param(params)?;
-                self.state_json(|pr| ops::move_lesson(pr, p.id, p.day, p.start, p.weeks))
+                self.state_json("Déplacement d'un cours", |pr| ops::move_lesson(pr, p.id, p.day, p.start, p.weeks))
             }
             "delete_lesson" => {
                 let p: NumIdParam = param(params)?;
-                self.state_json(|pr| ops::delete_lesson(pr, p.id))
+                self.state_json("Suppression d'un cours", |pr| ops::delete_lesson(pr, p.id))
             }
             "set_locked" => {
                 #[derive(Deserialize)]
@@ -654,7 +794,9 @@ impl AppService {
                     locked: bool,
                 }
                 let p: P = param(params)?;
-                self.state_json(|pr| ops::set_locked(pr, p.id, p.locked))
+                self.state_json(if p.locked { "Verrouillage d'un cours" } else { "Déverrouillage d'un cours" }, |pr| {
+                    ops::set_locked(pr, p.id, p.locked)
+                })
             }
             "set_locked_all" => {
                 #[derive(Deserialize)]
@@ -663,7 +805,7 @@ impl AppService {
                     locked: bool,
                 }
                 let p: P = param(params)?;
-                self.state_json(|pr| {
+                self.state_json(if p.locked { "Verrouillage des cours" } else { "Déverrouillage des cours" }, |pr| {
                     ops::set_locked_all(pr, p.class_id, p.locked);
                     Ok(())
                 })
@@ -674,7 +816,7 @@ impl AppService {
                     class_id: Option<u32>,
                 }
                 let p: P = param(params)?;
-                self.state_json(|pr| {
+                self.state_json("Suppression des cours non verrouillés", |pr| {
                     ops::clear_unlocked(pr, p.class_id);
                     Ok(())
                 })
@@ -700,9 +842,11 @@ impl AppService {
                     time_limit_seconds: Option<u32>,
                     #[serde(default)]
                     mode: GenerationMode,
+                    #[serde(default)]
+                    allow_partial: bool,
                 }
                 let p: P = param(params)?;
-                Ok(json!({ "job_id": self.start_generation(p.class_ids, p.time_limit_seconds, p.mode)? }))
+                Ok(json!({ "job_id": self.start_generation_with(p.class_ids, p.time_limit_seconds, p.mode, p.allow_partial)? }))
             }
             "generation_status" => {
                 #[derive(Deserialize)]
@@ -851,5 +995,164 @@ mod tests {
         wait(&svc, job);
         svc.dispatch("rename_class", json!({"id": svc.state().unwrap().project.classes[0].id, "name": "6 Bleue"})).unwrap();
         assert_eq!(svc.accept_proposal(job).unwrap_err().code, "PROJET_MODIFIE");
+    }
+
+    #[test]
+    fn resultat_d_un_ancien_projet_jamais_applique() {
+        let svc = AppService::in_memory().unwrap();
+        let a =
+            svc.dispatch("create_project", json!({"input": {"name": "A", "school_year": "2026", "class_counts": [1, 0, 0, 0]}})).unwrap();
+        let a_id = a["project"]["id"].as_str().unwrap().to_string();
+        let job = svc.start_generation(None, Some(10), GenerationMode::ClassesOnly).unwrap();
+        // Changement de projet pendant (ou après) la génération.
+        let b =
+            svc.dispatch("create_project", json!({"input": {"name": "B", "school_year": "2026", "class_counts": [1, 0, 0, 0]}})).unwrap();
+        assert_eq!(svc.job_count(), 0, "les générations de l'ancien projet sont libérées");
+        assert!(svc.generation_status(job).is_err());
+        assert!(svc.accept_proposal(job).is_err());
+        let st = svc.state().unwrap();
+        assert_eq!(st.project.id, b["project"]["id"].as_str().unwrap());
+        assert!(st.project.lessons.is_empty());
+        // Retour au projet A : toujours rien d'appliqué.
+        let a2 = svc.open_project(&a_id).unwrap();
+        assert!(a2.project.lessons.is_empty());
+    }
+
+    #[test]
+    fn resultat_d_un_autre_projet_refuse_meme_si_le_job_subsiste() {
+        let svc = AppService::in_memory().unwrap();
+        svc.dispatch("create_project", json!({"input": {"name": "A", "school_year": "2026", "class_counts": [1, 0, 0, 0]}})).unwrap();
+        let job = svc.start_generation(None, Some(10), GenerationMode::ClassesOnly).unwrap();
+        wait(&svc, job);
+        // Remplacement direct du projet ouvert sans passer par set_open (garde-fou).
+        {
+            let mut g = lock(&svc.open);
+            g.as_mut().unwrap().project.id = "autre".into();
+        }
+        let err = svc.generation_status(job).unwrap_err();
+        assert_eq!(err.code, "GENERATION_AUTRE_PROJET");
+        assert_eq!(svc.job_count(), 0);
+    }
+
+    #[test]
+    fn fermeture_annule_la_generation_et_rejet_conserve_les_cours() {
+        let svc = AppService::in_memory().unwrap();
+        let st = svc.create_demo_project().unwrap();
+        let pid = st.project.id.clone();
+        let lessons = st.project.lessons.clone();
+        assert!(!lessons.is_empty());
+        let job = svc.start_generation(None, Some(30), GenerationMode::WithTeachers).unwrap();
+        let ctrl = lock(&svc.jobs).get(&job).unwrap().ctrl.clone();
+        svc.dispatch("close_project", Value::Null).unwrap();
+        assert!(ctrl.is_cancelled());
+        assert_eq!(svc.job_count(), 0);
+        // Réouverture : cours enregistrés intacts ; une proposition rejetée ne les touche pas.
+        let st = svc.open_project(&pid).unwrap();
+        assert_eq!(st.project.lessons, lessons);
+        let job = svc.start_generation(None, Some(10), GenerationMode::WithTeachers).unwrap();
+        wait(&svc, job);
+        svc.discard_proposal(job).unwrap();
+        assert_eq!(svc.job_count(), 0);
+        assert_eq!(svc.state().unwrap().project.lessons, lessons);
+        svc.dispatch("close_project", Value::Null).unwrap();
+        assert_eq!(svc.open_project(&pid).unwrap().project.lessons, lessons);
+    }
+
+    #[test]
+    fn annuler_retablir() {
+        let svc = AppService::in_memory().unwrap();
+        let s0 = svc.create_demo_project().unwrap();
+        assert!(!s0.history.can_undo);
+        let p0 = s0.project.clone();
+        let l = p0.lessons[0].clone();
+        let check = |st: &StateView| assert_eq!(st.report, validate(&st.project), "rapport cohérent");
+        // Suppression, création, déplacement invalide (refusé : pas d'historique), verrou.
+        svc.dispatch("delete_lesson", json!({"id": l.id})).unwrap();
+        let s1 = svc.state().unwrap();
+        assert!(s1.history.can_undo);
+        assert_eq!(s1.history.undo_label.as_deref(), Some("Suppression d'un cours"));
+        assert!(s1.dirty);
+        let draft = json!({"class_id": l.class_id, "subject_id": l.subject_id, "day": l.day, "start": l.start, "duration": l.duration, "weeks": l.weeks, "locked": false});
+        svc.dispatch("add_lesson", json!({"draft": draft})).unwrap();
+        let depth = svc.state().unwrap().history.undo_depth;
+        assert!(svc.dispatch("move_lesson", json!({"id": p0.lessons[1].id, "day": 9, "start": 0})).is_err());
+        assert_eq!(svc.state().unwrap().history.undo_depth, depth, "un refus n'est pas une action");
+        let added = svc.state().unwrap().project.lessons.iter().map(|x| x.id).max().unwrap();
+        svc.dispatch("set_locked", json!({"id": added, "locked": true})).unwrap();
+        // Affectation.
+        let c = p0.classes[0].id;
+        let (&sid, _) = p0.classes[0].assignments.iter().next().unwrap();
+        svc.dispatch("set_assignment", json!({"class_id": c, "subject_id": sid, "teacher_id": null})).unwrap();
+        let s4 = svc.state().unwrap();
+        check(&s4);
+        assert!(!s4.report.teachers_ready);
+        // Annulations successives jusqu'à l'état initial.
+        let u = svc.undo().unwrap();
+        check(&u);
+        assert!(u.report.teachers_ready, "affectation restaurée avec sa validation");
+        assert_eq!(u.history.redo_label.as_deref(), Some("Modification d'une affectation"));
+        svc.undo().unwrap();
+        svc.undo().unwrap();
+        let back = svc.undo().unwrap();
+        assert_eq!(back.project, p0);
+        assert!(!back.dirty, "retour à l'état enregistré");
+        assert!(!back.history.can_undo);
+        assert!(svc.undo().is_err());
+        // Rétablir tout.
+        for _ in 0..4 {
+            svc.redo().unwrap();
+        }
+        assert_eq!(svc.state().unwrap().project, s4.project);
+        assert!(svc.redo().is_err());
+        // Une nouvelle action vide la pile « rétablir ».
+        svc.undo().unwrap();
+        svc.dispatch("rename_class", json!({"id": c, "name": "6 Rouge"})).unwrap();
+        assert!(!svc.state().unwrap().history.can_redo);
+    }
+
+    #[test]
+    fn acceptation_annulable_en_une_seule_action() {
+        let svc = AppService::in_memory().unwrap();
+        svc.dispatch("create_project", json!({"input": {"name": "C", "school_year": "2026", "class_counts": [1, 1, 0, 0]}})).unwrap();
+        let before = svc.state().unwrap().project;
+        let job = svc.start_generation(None, Some(10), GenerationMode::ClassesOnly).unwrap();
+        wait(&svc, job);
+        let st = svc.accept_proposal(job).unwrap();
+        assert_eq!(st.report.status, PlanningStatus::Complete);
+        assert_eq!(st.history.undo_label.as_deref(), Some("Acceptation d'une génération"));
+        assert_eq!(st.history.undo_depth, 1);
+        let u = svc.undo().unwrap();
+        assert_eq!(u.project, before);
+        assert_eq!(u.report.status, PlanningStatus::Incomplete);
+        let r = svc.redo().unwrap();
+        assert_eq!(r.project, st.project);
+        assert_eq!(r.report.status, PlanningStatus::Complete);
+        // L'historique est propre au projet : vidé à la réouverture.
+        svc.save().unwrap();
+        let id = r.project.id.clone();
+        let reopened = svc.open_project(&id).unwrap();
+        assert!(!reopened.history.can_undo && !reopened.history.can_redo);
+        assert_eq!(reopened.project, r.project);
+    }
+
+    #[test]
+    fn generation_partielle_par_le_service() {
+        let svc = AppService::in_memory().unwrap();
+        let p = edt_core::benchsets::bench_set("impossible-16").unwrap().project;
+        let summary = svc.import_json(&edt_core::format::export_json(&p)).unwrap();
+        svc.open_project(&summary.id).unwrap();
+        let job = svc.start_generation(None, Some(20), GenerationMode::WithTeachers).unwrap();
+        let r = wait(&svc, job).result.unwrap();
+        assert_eq!(r.outcome, Outcome::Infeasible);
+        assert!(r.partial_available && r.proposal.is_none());
+        let job = svc.start_generation_with(None, Some(20), GenerationMode::WithTeachers, true).unwrap();
+        let r = wait(&svc, job).result.unwrap();
+        assert_eq!(r.outcome, Outcome::Partial, "{}", r.message);
+        let before = svc.state().unwrap().project;
+        let st = svc.accept_proposal(job).unwrap();
+        let excluded = &r.excluded[0].class_ids;
+        let keep = |x: &Project| -> Vec<Lesson> { x.lessons.iter().filter(|l| excluded.contains(&l.class_id)).cloned().collect() };
+        assert_eq!(keep(&st.project), keep(&before));
+        assert_eq!(st.report.error_count, 0);
     }
 }

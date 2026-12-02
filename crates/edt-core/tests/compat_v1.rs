@@ -29,14 +29,14 @@ fn projet_v1_utilisable_en_mode_classes_seules() {
     p.settings.lunch.window_end = 13 * 60 + 30;
     let r = generate(
         &p,
-        &GenerationRequest { class_ids: None, time_limit_ms: 20_000, mode: GenerationMode::ClassesOnly },
+        &GenerationRequest { class_ids: None, time_limit_ms: 20_000, mode: GenerationMode::ClassesOnly, ..Default::default() },
         &GenerationControl::default(),
     );
     assert_eq!(r.outcome, Outcome::Complete, "{}", r.message);
     // Sans professeur, le mode « avec professeurs » ne peut rien affirmer.
     let r = generate(
         &p,
-        &GenerationRequest { class_ids: None, time_limit_ms: 20_000, mode: GenerationMode::WithTeachers },
+        &GenerationRequest { class_ids: None, time_limit_ms: 20_000, mode: GenerationMode::WithTeachers, ..Default::default() },
         &GenerationControl::default(),
     );
     assert!(!r.teachers_complete);

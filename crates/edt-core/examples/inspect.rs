@@ -10,7 +10,7 @@ fn main() {
     let mut p = new_project("demo".into(), &demo_input());
     let r = generate(
         &p,
-        &GenerationRequest { class_ids: None, time_limit_ms: 10_000, mode: Default::default() },
+        &GenerationRequest { class_ids: None, time_limit_ms: 10_000, mode: Default::default(), ..Default::default() },
         &GenerationControl::default(),
     );
     println!("{:?} — {}", r.outcome, r.message);

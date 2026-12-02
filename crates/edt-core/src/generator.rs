@@ -31,8 +31,15 @@
 //!   Chaque tour est complet : un tour terminé sans solution et sans atteindre sa limite
 //!   **démontre** l'impossibilité. Une limite de temps n'est jamais présentée comme une
 //!   preuve.
-//! - **Amélioration** : solutions complètes supplémentaires (budget borné) ; la meilleure
-//!   selon la pénalité de préférences du validateur est conservée.
+//! - **Composantes bloquées** : si les contrôles préalables démontrent qu'une composante
+//!   n'a pas de solution complète (classe ou professeur), elle est signalée avec ses
+//!   classes et ses professeurs. La génération s'arrête, sauf demande explicite de
+//!   génération partielle (`allow_partial`) : les autres composantes sont alors générées et
+//!   le planning actuel des classes exclues est conservé.
+//! - **Amélioration** (phase 2, après une solution complète de toutes les composantes) :
+//!   recherche locale ([`crate::optimize`]) sur le score pondéré des préférences
+//!   ([`crate::metrics`]). La meilleure solution complète est conservée ; une proposition
+//!   améliorée n'est retenue que si elle est valide et de score inférieur ou égal.
 //!
 //! **Compromis** : la recherche reste exacte et sans dépendance externe, mais le retour
 //! arrière chronologique peut s'enliser sur de grandes composantes très contraintes (pas
@@ -50,8 +57,10 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use crate::issues::{codes, Issue, Severity};
+use crate::metrics::{quality, quality_classes, QualityMetrics};
 use crate::model::*;
-use crate::precheck::{fixed_lessons, is_teacher_code, precheck_mode};
+use crate::optimize::{optimize, OptRequest, OptStop, PlacedLesson};
+use crate::precheck::{fixed_lessons, is_teacher_code, precheck_mode, TeacherCapacity};
 use crate::time::{fmt_duration, Minutes};
 use crate::validate::{check_locked_preserved, validate, PlanningStatus, Report};
 
@@ -63,11 +72,25 @@ pub struct GenerationRequest {
     /// Classes à générer (`None` = toutes). Les autres classes sont conservées telles quelles.
     #[serde(default)]
     pub class_ids: Option<Vec<u32>>,
-    /// Limite de temps en millisecondes.
+    /// Limite de temps en millisecondes : couvre la recherche **et** l'amélioration.
     pub time_limit_ms: u64,
     #[serde(default)]
     pub mode: GenerationMode,
+    /// Génération partielle explicite : si l'impossibilité est démontrée pour certaines
+    /// composantes (classes liées par des professeurs communs), générer les autres et
+    /// conserver tel quel le planning actuel des classes exclues. Sans cette option, une
+    /// telle impossibilité arrête la génération (aucune proposition) en indiquant que la
+    /// génération partielle est possible.
+    #[serde(default)]
+    pub allow_partial: bool,
+    /// Effort d'amélioration après la première solution complète : itérations par séance
+    /// déplaçable (`None` = valeur par défaut, `Some(0)` = pas d'amélioration).
+    #[serde(default)]
+    pub optimization_effort: Option<u64>,
 }
+
+/// Effort d'amélioration par défaut (itérations par séance déplaçable).
+pub const DEFAULT_OPTIMIZATION_EFFORT: u64 = 50_000;
 
 /// Suivi partagé (progression, annulation) entre le fil de calcul et l'interface.
 #[derive(Debug, Default)]
@@ -75,6 +98,8 @@ pub struct Progress {
     pub nodes: AtomicU64,
     pub classes_done: AtomicU32,
     pub classes_total: AtomicU32,
+    /// Phase : 0 = recherche d'une solution complète, 1 = amélioration des préférences.
+    pub phase: AtomicU32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -119,6 +144,8 @@ pub enum ClassStatus {
     TimeLimit,
     Cancelled,
     NotSearched,
+    /// Exclue d'une génération partielle (impossibilité démontrée) : planning actuel conservé.
+    Excluded,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -168,10 +195,82 @@ pub struct GenerationResult {
     /// périmètre ont un professeur compatible : condition pour parler d'emploi du temps
     /// complet avec professeurs.
     pub teachers_complete: bool,
-    /// Temps écoulé jusqu'à la première solution complète (toutes les composantes), si
-    /// une solution complète a été trouvée.
+    /// Temps écoulé jusqu'à la première solution complète (toutes les composantes
+    /// recherchées), si elle a été trouvée.
     #[serde(default)]
     pub first_complete_ms: Option<u64>,
+    /// Groupes de classes exclus : impossibilité démontrée par les contrôles préalables.
+    #[serde(default)]
+    pub excluded: Vec<ExcludedGroup>,
+    /// Vrai si une génération partielle (`allow_partial`) produirait une proposition pour
+    /// les autres classes.
+    #[serde(default)]
+    pub partial_available: bool,
+    /// Professeurs dont la charge dépasse les disponibilités.
+    #[serde(default)]
+    pub capacity: Vec<TeacherCapacity>,
+    /// Bilan de la phase d'amélioration.
+    #[serde(default)]
+    pub optimization: Option<OptimizationSummary>,
+    /// Comparaison du planning actuel (au lancement) et de la proposition.
+    #[serde(default)]
+    pub comparison: Option<Comparison>,
+    /// Vrai seulement si la proposition est complète pour toutes les classes du périmètre
+    /// (aucune heure restante, aucune classe exclue).
+    #[serde(default)]
+    pub proposal_complete: bool,
+}
+
+/// Classes exclues d'une génération : impossibilité démontrée pour leur composante.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ExcludedGroup {
+    pub class_ids: Vec<u32>,
+    pub class_names: Vec<String>,
+    /// Professeurs à l'origine de l'impossibilité (s'il y en a).
+    pub teacher_ids: Vec<u32>,
+    pub teacher_names: Vec<String>,
+    pub reasons: Vec<String>,
+    /// Planning actuel de ces classes, conservé à l'identique si la proposition est acceptée.
+    pub kept_lessons: usize,
+    pub kept_minutes: Minutes,
+    /// Heures non placées (cycle) dans ce planning conservé.
+    pub remaining_minutes: Minutes,
+}
+
+/// Bilan de l'amélioration (somme sur les composantes complètes).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct OptimizationSummary {
+    /// Score pondéré de la première solution complète.
+    pub initial_score: u64,
+    /// Score de la proposition (jamais supérieur au score initial).
+    pub final_score: u64,
+    pub iterations: u64,
+    pub improvements: u64,
+    pub stop: OptStop,
+    /// Vrai si l'amélioration a été écartée par le contrôle de sécurité final.
+    pub reverted: bool,
+}
+
+impl Default for OptimizationSummary {
+    fn default() -> Self {
+        OptimizationSummary { initial_score: 0, final_score: 0, iterations: 0, improvements: 0, stop: OptStop::Nothing, reverted: false }
+    }
+}
+
+/// Indicateurs d'un planning (actuel ou proposé).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PlanSide {
+    /// Violations de contraintes obligatoires.
+    pub errors: usize,
+    pub placed_minutes: Minutes,
+    pub remaining_minutes: Minutes,
+    pub metrics: QualityMetrics,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Comparison {
+    pub current: PlanSide,
+    pub proposed: PlanSide,
 }
 
 // ------------------------------------------------------------------ moteur
@@ -604,9 +703,6 @@ impl<'a> Search<'a> {
     }
 }
 
-/// (classe, matière, jour, début, durée, occurrence)
-type PlacedLesson = (u32, u32, u8, Minutes, Minutes, WeekPattern);
-
 /// Construit la recherche d'une composante (classes résolues conjointement).
 fn build_search<'a>(
     project: &Project,
@@ -823,10 +919,8 @@ fn to_lessons(search: &Search, moves: &[Move]) -> Vec<PlacedLesson> {
         .collect()
 }
 
-/// Pénalité de préférences des classes d'une composante (validateur central).
-type Evaluator<'e> = &'e dyn Fn(&[PlacedLesson]) -> u32;
-
-fn solve(mut search: Search, deadline: Instant, improve_budget: Duration, ctrl: &GenerationControl, eval: Evaluator) -> CompOutcome {
+/// Recherche d'une solution complète d'une composante (sans amélioration).
+fn solve(mut search: Search, deadline: Instant, ctrl: &GenerationControl) -> CompOutcome {
     let mut total_nodes = 0u64;
     let mut limit = 4_000u64;
     let mut round = 0u64;
@@ -873,35 +967,7 @@ fn solve(mut search: Search, deadline: Instant, improve_budget: Duration, ctrl: 
         let _ = search.dfs();
         total_nodes += search.nodes;
     }
-    let mut lessons = to_lessons(&search, &search.best);
-    // Amélioration des préférences (budget borné).
-    if status == ClassStatus::Complete {
-        let first_nodes = search.nodes.max(200);
-        let improve_deadline = deadline.min(Instant::now() + improve_budget);
-        let mut best_pen = eval(&lessons);
-        for i in 0..24u64 {
-            if best_pen == 0 || ctrl.is_cancelled() || Instant::now() >= improve_deadline {
-                break;
-            }
-            search.best.clear();
-            search.best_minutes = 0;
-            search.reset_round();
-            search.node_limit = first_nodes * 4;
-            search.noise = true;
-            search.rng ^= (i + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-            search.deadline = improve_deadline;
-            let r = search.dfs();
-            total_nodes += search.nodes;
-            if r == Status::Found {
-                let cand = to_lessons(&search, &search.best);
-                let pen = eval(&cand);
-                if pen < best_pen {
-                    best_pen = pen;
-                    lessons = cand;
-                }
-            }
-        }
-    }
+    let lessons = to_lessons(&search, &search.best);
     let mut unplaced: BTreeMap<u32, Vec<Unplaced>> = BTreeMap::new();
     for u in &search.units {
         let cid = search.class_ids[u.class];
@@ -963,54 +1029,61 @@ fn components(project: &Project, scope: &[u32], mode: GenerationMode) -> Vec<Vec
     out
 }
 
-/// Pénalité de préférences pour les classes `comp` avec les cours conservés + placés.
-fn comp_penalty(project: &Project, comp: &[u32], fixed: &[&Lesson], placed: &[PlacedLesson]) -> u32 {
-    let mut p = Project {
-        id: String::new(),
-        name: String::new(),
-        school_year: String::new(),
-        settings: project.settings.clone(),
-        subjects: project.subjects.clone(),
-        classes: project.classes.iter().filter(|c| comp.contains(&c.id)).cloned().collect(),
-        lessons: fixed.iter().filter(|l| comp.contains(&l.class_id)).map(|l| (*l).clone()).collect(),
-        teachers: vec![],
-        next_id: 0,
-    };
-    p.normalize_next_id();
-    for &(class_id, subject_id, day, start, duration, weeks) in placed {
-        let id = p.alloc_id();
-        p.lessons.push(Lesson { id, class_id, subject_id, day, start, duration, weeks, locked: false });
+/// Professeurs (existants) des enseignements des classes `comp`.
+fn comp_teachers(project: &Project, comp: &[u32]) -> Vec<u32> {
+    let mut out = vec![];
+    for &cid in comp {
+        let Some(c) = project.class(cid) else { continue };
+        for (&sid, &tid) in &c.assignments {
+            let expected = project.subject(sid).map(|s| project.cycle_expected(c, s)).unwrap_or(0);
+            if expected > 0 && project.teacher(tid).is_some() && !out.contains(&tid) {
+                out.push(tid);
+            }
+        }
     }
-    validate(&p).preference_penalty
+    out
 }
 
-#[allow(clippy::too_many_arguments)]
-fn finish(
-    outcome: Outcome,
-    mode: GenerationMode,
-    title: &str,
-    message: String,
-    classes: Vec<ClassResult>,
-    precheck: Vec<Issue>,
-    proposal: Option<Proposal>,
-    report: Option<Report>,
-    started: Instant,
-    nodes: u64,
-    teachers_complete: bool,
-) -> GenerationResult {
+/// État d'un planning pour la comparaison avant / après.
+fn plan_side(p: &Project, report: &Report) -> PlanSide {
+    let metrics = quality(p);
+    PlanSide { errors: report.error_count, placed_minutes: metrics.placed_minutes, remaining_minutes: metrics.remaining_minutes, metrics }
+}
+
+fn blank(mode: GenerationMode, precheck: Vec<Issue>, capacity: Vec<TeacherCapacity>) -> GenerationResult {
     GenerationResult {
-        outcome,
+        outcome: Outcome::Infeasible,
         mode,
-        title: title.to_string(),
-        message,
-        classes,
+        title: String::new(),
+        message: String::new(),
+        classes: vec![],
         precheck,
-        proposal,
-        report,
-        elapsed_ms: started.elapsed().as_millis() as u64,
-        nodes,
-        teachers_complete,
+        proposal: None,
+        report: None,
+        elapsed_ms: 0,
+        nodes: 0,
+        teachers_complete: false,
         first_complete_ms: None,
+        excluded: vec![],
+        partial_available: false,
+        capacity,
+        optimization: None,
+        comparison: None,
+        proposal_complete: false,
+    }
+}
+
+fn class_result(project: &Project, cid: u32, status: ClassStatus, explanation: String) -> ClassResult {
+    ClassResult {
+        class_id: cid,
+        class_name: project.class(cid).map(|c| c.name.clone()).unwrap_or_default(),
+        status,
+        unplaced: vec![],
+        unplaced_total: 0,
+        nodes: 0,
+        elapsed_ms: 0,
+        explanation,
+        component_size: 0,
     }
 }
 
@@ -1028,34 +1101,20 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
     let pre = precheck_mode(project, &scope, mode);
     let pre_issues = pre.all_issues();
     // Affectations complètes et compatibles pour le périmètre ?
-    let teachers_complete = mode == GenerationMode::WithTeachers
+    let teachers_assigned = mode == GenerationMode::WithTeachers
         && !project.teachers.is_empty()
         && !pre_issues.iter().any(|i| i.code == codes::AFFECTATION_MANQUANTE || i.code == codes::AFFECTATION_INCOMPATIBLE);
-    let fin = |outcome, title: &str, message: String, classes, proposal, report, nodes| {
-        finish(
-            outcome,
-            mode,
-            title,
-            message,
-            classes,
-            pre_issues.clone(),
-            proposal,
-            report,
-            started,
-            nodes,
-            teachers_complete && outcome == Outcome::Complete,
-        )
+    let mut res = blank(mode, pre_issues.clone(), pre.capacity.clone());
+    let done = |mut r: GenerationResult, nodes: u64| -> GenerationResult {
+        r.elapsed_ms = started.elapsed().as_millis() as u64;
+        r.nodes = nodes;
+        r.teachers_complete = teachers_assigned && r.outcome == Outcome::Complete;
+        r
     };
     if scope.is_empty() {
-        return fin(
-            Outcome::Infeasible,
-            "Aucune classe à générer",
-            "Créez au moins une classe avant de lancer la génération.".into(),
-            vec![],
-            None,
-            None,
-            0,
-        );
+        res.title = "Aucune classe à générer".into();
+        res.message = "Créez au moins une classe avant de lancer la génération.".into();
+        return done(res, 0);
     }
     let locked_blocking = pre
         .per_class
@@ -1064,40 +1123,111 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
         .any(|i| i.severity == Severity::Error && (i.code == codes::VERROU_INVALIDE || i.code == codes::VERROU_DEPASSE));
     if pre.global_blocking() || locked_blocking {
         let first = pre_issues.iter().find(|i| i.severity == Severity::Error).map(|i| i.message.clone()).unwrap_or_default();
-        return fin(
-            Outcome::Infeasible,
-            "Génération impossible : contrôles préalables",
-            format!("Les contrôles préalables démontrent une impossibilité ou un paramétrage incohérent. {first}"),
-            vec![],
-            None,
-            None,
-            0,
-        );
+        res.title = "Génération impossible : contrôles préalables".into();
+        res.message = format!("Les contrôles préalables démontrent une impossibilité ou un paramétrage incohérent. {first}");
+        return done(res, 0);
     }
 
     let fixed = fixed_lessons(project, &scope);
     let comps = components(project, &scope, mode);
-    // (composante, résultat, durée)
+    let current_report = validate(project);
+
+    // ---------------------------------------------------------------- composantes bloquées
+    // Une composante est bloquée si les contrôles préalables démontrent qu'aucun emploi du
+    // temps complet n'existe pour l'une de ses classes ou l'un de ses professeurs. Les
+    // composantes sont indépendantes (aucun professeur commun) : les autres restent
+    // générables.
+    let mut searchable: Vec<Vec<u32>> = vec![];
+    let mut excluded_comps: Vec<Vec<u32>> = vec![];
+    for comp in &comps {
+        let teachers = if mode == GenerationMode::WithTeachers { comp_teachers(project, comp) } else { vec![] };
+        let blocked = comp.iter().any(|&c| pre.class_blocking(c)) || teachers.iter().any(|&t| pre.teacher_blocking(t));
+        if blocked {
+            let reasons: Vec<String> = comp
+                .iter()
+                .flat_map(|c| pre.per_class.get(c).into_iter().flatten())
+                .chain(teachers.iter().flat_map(|t| pre.per_teacher.get(t).into_iter().flatten()))
+                .filter(|i| i.severity == Severity::Error)
+                .map(|i| i.message.clone())
+                .collect();
+            let blocking_teachers: Vec<u32> = teachers.iter().copied().filter(|&t| pre.teacher_blocking(t)).collect();
+            let kept: Vec<&Lesson> = project.lessons.iter().filter(|l| comp.contains(&l.class_id)).collect();
+            let remaining: Minutes = comp.iter().filter_map(|&c| current_report.class(c)).map(|c| c.total_remaining).sum();
+            res.excluded.push(ExcludedGroup {
+                class_ids: comp.clone(),
+                class_names: comp.iter().filter_map(|&c| project.class(c)).map(|c| c.name.clone()).collect(),
+                teacher_ids: blocking_teachers.clone(),
+                teacher_names: blocking_teachers.iter().filter_map(|&t| project.teacher(t)).map(|t| t.name.clone()).collect(),
+                reasons,
+                kept_lessons: kept.len(),
+                kept_minutes: kept.iter().map(|l| l.duration * l.weeks.multiplicity()).sum(),
+                remaining_minutes: remaining,
+            });
+            excluded_comps.push(comp.clone());
+        } else {
+            searchable.push(comp.clone());
+        }
+    }
+    let excluded_classes: Vec<u32> = excluded_comps.iter().flatten().copied().collect();
+    let excluded_names =
+        |r: &GenerationResult| -> String { r.excluded.iter().flat_map(|g| g.class_names.clone()).collect::<Vec<_>>().join(", ") };
+    let excluded_explanation = |g: &ExcludedGroup| -> String {
+        format!(
+            "Impossibilité démontrée par les contrôles préalables : {} En génération partielle, cette classe est exclue et son planning actuel est conservé tel quel à l'acceptation ({} cours, {} placées, {} non placées).",
+            g.reasons.join(" "),
+            g.kept_lessons,
+            fmt_duration(g.kept_minutes),
+            fmt_duration(g.remaining_minutes)
+        )
+    };
+    if !res.excluded.is_empty() && (!req.allow_partial || searchable.is_empty()) {
+        res.partial_available = !searchable.is_empty();
+        for g in res.excluded.clone() {
+            for &cid in &g.class_ids {
+                res.classes.push(class_result(project, cid, ClassStatus::Infeasible, excluded_explanation(&g)));
+            }
+        }
+        for comp in &searchable {
+            for &cid in comp {
+                res.classes.push(class_result(
+                    project,
+                    cid,
+                    ClassStatus::NotSearched,
+                    "Non traitée : ses professeurs ne sont pas concernés par l'impossibilité ; elle peut être générée par une génération partielle.".into(),
+                ));
+            }
+        }
+        res.classes.sort_by_key(|c| project.classes.iter().position(|x| x.id == c.class_id));
+        res.title = "Impossibilité démontrée pour une partie des classes".into();
+        res.message = if res.partial_available {
+            format!(
+                "Aucun emploi du temps complet n'existe pour : {} (voir les explications). Les autres classes ne partagent aucun professeur avec elles : vous pouvez lancer une génération partielle, qui les générera et conservera le planning actuel des classes exclues. Rien n'a été modifié.",
+                excluded_names(&res)
+            )
+        } else {
+            format!(
+                "Aucun emploi du temps complet n'existe pour : {}. Corrigez les causes indiquées puis relancez. Rien n'a été modifié.",
+                excluded_names(&res)
+            )
+        };
+        return done(res, 0);
+    }
+
+    // ---------------------------------------------------------------- phase 1 : recherche
+    let search_total: u32 = searchable.iter().map(|c| c.len() as u32).sum();
+    ctrl.progress.classes_total.store(search_total, Ordering::Relaxed);
     let mut results: Vec<(Vec<u32>, CompOutcome, u64)> = vec![];
     let mut retry: Vec<usize> = vec![];
-    let mut classes_left = scope.len() as u32;
-    for comp in &comps {
+    let mut classes_left = search_total;
+    for comp in &searchable {
         if ctrl.is_cancelled() {
             break;
         }
         let t0 = Instant::now();
         let left = deadline.saturating_duration_since(t0);
         let share = left.mul_f64(comp.len() as f64 / classes_left.max(1) as f64);
-        let blocked = comp.iter().any(|c| pre.class_blocking(*c));
-        let comp_deadline = if blocked { t0 + share / 4 } else { t0 + share };
-        let improve = Duration::from_millis(150 * comp.len() as u64).min(share / 4);
-        let search = build_search(project, comp, mode, &fixed, comp_deadline, ctrl);
-        let eval = |pl: &[PlacedLesson]| comp_penalty(project, comp, &fixed, pl);
-        let mut o = solve(search, comp_deadline, improve, ctrl, &eval);
-        if blocked && o.status != ClassStatus::Cancelled {
-            // Impossibilité démontrée par les contrôles préalables de la classe.
-            o.status = ClassStatus::Infeasible;
-        }
+        let search = build_search(project, comp, mode, &fixed, t0 + share, ctrl);
+        let o = solve(search, t0 + share, ctrl);
         if o.status == ClassStatus::TimeLimit {
             retry.push(results.len());
         }
@@ -1113,8 +1243,7 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
         let comp = results[idx].0.clone();
         let t0 = Instant::now();
         let search = build_search(project, &comp, mode, &fixed, deadline, ctrl);
-        let eval = |pl: &[PlacedLesson]| comp_penalty(project, &comp, &fixed, pl);
-        let o = solve(search, deadline, Duration::from_millis(150 * comp.len() as u64), ctrl, &eval);
+        let o = solve(search, deadline, ctrl);
         let prev_unplaced: Minutes = results[idx].1.unplaced.values().flatten().map(|u| u.minutes).sum();
         let new_unplaced: Minutes = o.unplaced.values().flatten().map(|u| u.minutes).sum();
         let nodes = results[idx].1.nodes + o.nodes;
@@ -1126,28 +1255,127 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
             results[idx].2 = elapsed;
         }
     }
-    let nodes: u64 = results.iter().map(|r| r.1.nodes).sum();
-    if ctrl.is_cancelled() {
-        return fin(
-            Outcome::Cancelled,
-            "Génération annulée",
-            "La génération a été annulée. Le planning existant est inchangé.".into(),
-            vec![],
-            None,
-            None,
-            nodes,
-        );
+    let mut nodes: u64 = results.iter().map(|r| r.1.nodes).sum();
+    let all_complete = results.len() == searchable.len() && results.iter().all(|r| r.1.status == ClassStatus::Complete);
+    if all_complete {
+        res.first_complete_ms =
+            results.iter().filter_map(|x| x.1.found_at).max().map(|t| t.saturating_duration_since(started).as_millis() as u64);
+    }
+    if ctrl.is_cancelled() && !all_complete {
+        res.outcome = Outcome::Cancelled;
+        res.title = "Génération annulée".into();
+        res.message = "La génération a été annulée avant d'obtenir une solution complète. Le planning existant est inchangé.".into();
+        return done(res, nodes);
     }
 
-    // Proposition : cours conservés + cours générés.
-    let mut candidate = project.clone();
-    candidate.lessons = fixed.iter().map(|l| (*l).clone()).collect();
-    let mut class_results = vec![];
-    for (comp, o, ms) in &results {
-        for &(class_id, subject_id, day, start, duration, weeks) in &o.lessons {
-            let id = candidate.alloc_id();
-            candidate.lessons.push(Lesson { id, class_id, subject_id, day, start, duration, weeks, locked: false });
+    // ---------------------------------------------------------------- phase 2 : amélioration
+    let effort = req.optimization_effort.unwrap_or(DEFAULT_OPTIMIZATION_EFFORT);
+    let unoptimized: Vec<Vec<PlacedLesson>> = results.iter().map(|r| r.1.lessons.clone()).collect();
+    let mut opt_summary: Option<OptimizationSummary> = None;
+    if effort > 0 && results.iter().any(|r| r.1.status == ClassStatus::Complete) && !ctrl.is_cancelled() {
+        ctrl.progress.phase.store(1, Ordering::Relaxed);
+        let mut summary = OptimizationSummary::default();
+        let mut left: u32 = results.iter().filter(|r| r.1.status == ClassStatus::Complete).map(|r| r.0.len() as u32).sum();
+        for r in results.iter_mut().filter(|r| r.1.status == ClassStatus::Complete) {
+            let now = Instant::now();
+            let share = deadline.saturating_duration_since(now).mul_f64(r.0.len() as f64 / left.max(1) as f64);
+            left = left.saturating_sub(r.0.len() as u32);
+            let out = optimize(OptRequest {
+                project,
+                comp: &r.0,
+                fixed: &fixed,
+                placed: r.1.lessons.clone(),
+                with_teachers: mode == GenerationMode::WithTeachers,
+                deadline: now + share,
+                ctrl,
+                seed: 0x0C0F_FEE0 ^ (r.0[0] as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15),
+                effort,
+            });
+            summary.initial_score += out.initial;
+            summary.final_score += out.best;
+            summary.iterations += out.iterations;
+            summary.improvements += out.improvements;
+            summary.stop = summary.stop.max_with(out.stop);
+            nodes += out.iterations;
+            if out.best < out.initial {
+                r.1.lessons = out.placed;
+            }
         }
+        opt_summary = Some(summary);
+    }
+
+    // ---------------------------------------------------------------- proposition
+    // Cours conservés : verrouillés, autres classes, et tout le planning actuel des
+    // classes exclues (génération partielle).
+    let kept: Vec<&Lesson> =
+        project.lessons.iter().filter(|l| !scope.contains(&l.class_id) || l.locked || excluded_classes.contains(&l.class_id)).collect();
+    let assemble = |sets: &[Vec<PlacedLesson>]| -> Project {
+        let mut candidate = project.clone();
+        candidate.lessons = kept.iter().map(|l| (*l).clone()).collect();
+        for set in sets {
+            for &(class_id, subject_id, day, start, duration, weeks) in set {
+                let id = candidate.alloc_id();
+                candidate.lessons.push(Lesson { id, class_id, subject_id, day, start, duration, weeks, locked: false });
+            }
+        }
+        candidate.lessons.sort_by_key(|l| (l.class_id, l.day, l.start, l.id));
+        candidate
+    };
+    let mut base_fixed = project.clone();
+    base_fixed.lessons = kept.iter().map(|l| (*l).clone()).collect();
+    let before: std::collections::HashSet<String> = validate(&base_fixed).errors().map(|i| i.key()).collect();
+    let problems_of = |candidate: &Project, report: &Report| -> Vec<Issue> {
+        let mut problems: Vec<Issue> = report
+            .errors()
+            .filter(|i| !before.contains(&i.key()))
+            .filter(|i| mode == GenerationMode::WithTeachers || !is_teacher_code(&i.code))
+            .cloned()
+            .collect();
+        problems.extend(check_locked_preserved(project, candidate));
+        for (comp, o, _) in &results {
+            if o.status != ClassStatus::Complete {
+                continue;
+            }
+            for &cid in comp {
+                if report.class(cid).map(|c| c.status) == Some(PlanningStatus::Incomplete) {
+                    let name = project.class(cid).map(|c| c.name.clone()).unwrap_or_default();
+                    problems.push(Issue::error(
+                        codes::ERREUR_INTERNE,
+                        format!("{name} : la solution annoncée complète ne l'est pas selon le validateur."),
+                    ));
+                }
+            }
+        }
+        problems
+    };
+    let optimized_sets: Vec<Vec<PlacedLesson>> = results.iter().map(|r| r.1.lessons.clone()).collect();
+    let changed = optimized_sets != unoptimized;
+    let mut candidate = assemble(&optimized_sets);
+    let mut report = validate(&candidate);
+    let mut problems = problems_of(&candidate, &report);
+    if changed {
+        // Garde-fou : la proposition améliorée ne doit ni introduire de violation, ni avoir
+        // un score moins bon que la première solution complète (à poids identiques).
+        let plain = assemble(&unoptimized);
+        let score_of = |p: &Project| if mode == GenerationMode::WithTeachers { quality(p).score } else { quality_classes(p).score };
+        let worse = score_of(&candidate) > score_of(&plain);
+        if !problems.is_empty() || worse {
+            let plain_report = validate(&plain);
+            let plain_problems = problems_of(&plain, &plain_report);
+            if plain_problems.is_empty() {
+                candidate = plain;
+                report = plain_report;
+                problems = plain_problems;
+                if let Some(s) = opt_summary.as_mut() {
+                    s.reverted = true;
+                    s.final_score = s.initial_score;
+                }
+            }
+        }
+    }
+
+    // Résultats par classe.
+    for (comp, o, ms) in &results {
         for &cid in comp {
             let class = project.class(cid).expect("classe");
             let unplaced = o.unplaced.get(&cid).cloned().unwrap_or_default();
@@ -1159,30 +1387,18 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
             };
             let explanation = match o.status {
                 ClassStatus::Complete => format!("Emploi du temps complet{together}."),
-                ClassStatus::Infeasible => {
-                    let reasons: Vec<String> = comp
-                        .iter()
-                        .flat_map(|c| pre.per_class.get(c).into_iter().flatten())
-                        .filter(|i| i.severity == Severity::Error)
-                        .map(|i| i.message.clone())
-                        .collect();
-                    if reasons.is_empty() {
-                        format!(
-                            "Impossibilité démontrée{together} : la recherche exhaustive n'a trouvé aucun emploi du temps complet respectant les contraintes obligatoires. {} non placées pour cette classe dans la meilleure proposition.",
-                            fmt_duration(unplaced_total)
-                        )
-                    } else {
-                        format!("Impossibilité démontrée : {}", reasons.join(" "))
-                    }
-                }
+                ClassStatus::Infeasible => format!(
+                    "Impossibilité démontrée{together} : la recherche exhaustive n'a trouvé aucun emploi du temps complet respectant les contraintes obligatoires. {} non placées pour cette classe dans la meilleure proposition.",
+                    fmt_duration(unplaced_total)
+                ),
                 ClassStatus::TimeLimit => format!(
                     "Limite de temps atteinte sans solution complète{together} ({} non placées). Ce n'est pas une preuve d'impossibilité : augmentez la limite de temps ou assouplissez les contraintes.",
                     fmt_duration(unplaced_total)
                 ),
                 ClassStatus::Cancelled => "Annulée.".to_string(),
-                ClassStatus::NotSearched => "Classe non traitée.".to_string(),
+                ClassStatus::NotSearched | ClassStatus::Excluded => "Classe non traitée.".to_string(),
             };
-            class_results.push(ClassResult {
+            res.classes.push(ClassResult {
                 class_id: cid,
                 class_name: class.name.clone(),
                 status: o.status,
@@ -1195,77 +1411,89 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
             });
         }
     }
+    for g in res.excluded.clone() {
+        for &cid in &g.class_ids {
+            let mut c = class_result(project, cid, ClassStatus::Excluded, excluded_explanation(&g));
+            c.unplaced_total = current_report.class(cid).map(|r| r.total_remaining).unwrap_or(0);
+            c.component_size = g.class_ids.len();
+            res.classes.push(c);
+        }
+    }
     for &cid in &scope {
-        if !class_results.iter().any(|c| c.class_id == cid) {
-            let class = project.class(cid).expect("classe");
-            class_results.push(ClassResult {
-                class_id: cid,
-                class_name: class.name.clone(),
-                status: ClassStatus::NotSearched,
-                unplaced: vec![],
-                unplaced_total: 0,
-                nodes: 0,
-                elapsed_ms: 0,
-                explanation: "Classe non traitée.".into(),
-                component_size: 0,
-            });
+        if !res.classes.iter().any(|c| c.class_id == cid) {
+            res.classes.push(class_result(project, cid, ClassStatus::NotSearched, "Classe non traitée.".into()));
         }
     }
-    class_results.sort_by_key(|c| project.classes.iter().position(|x| x.id == c.class_id));
-    candidate.lessons.sort_by_key(|l| (l.class_id, l.day, l.start, l.id));
+    res.classes.sort_by_key(|c| project.classes.iter().position(|x| x.id == c.class_id));
 
-    // Vérification par le validateur indépendant : aucune nouvelle violation obligatoire.
-    let mut base_fixed = project.clone();
-    base_fixed.lessons = fixed.iter().map(|l| (*l).clone()).collect();
-    let before: std::collections::HashSet<String> = validate(&base_fixed).errors().map(|i| i.key()).collect();
-    let report = validate(&candidate);
-    let mut problems: Vec<Issue> = report
-        .errors()
-        .filter(|i| !before.contains(&i.key()))
-        .filter(|i| mode == GenerationMode::WithTeachers || !is_teacher_code(&i.code))
-        .cloned()
-        .collect();
-    problems.extend(check_locked_preserved(project, &candidate));
-    for cr in &class_results {
-        if cr.status == ClassStatus::Complete && report.class(cr.class_id).map(|c| c.status) == Some(PlanningStatus::Incomplete) {
-            problems.push(Issue::error(
-                codes::ERREUR_INTERNE,
-                format!("{} : la solution annoncée complète ne l'est pas selon le validateur.", cr.class_name),
-            ));
-        }
-    }
     if !problems.is_empty() {
-        return fin(
-            Outcome::InternalError,
-            "Erreur interne : proposition rejetée",
-            format!(
-                "Le validateur indépendant a rejeté la proposition ({} problème(s)). Elle n'est pas proposée. Premier problème : {}",
-                problems.len(),
-                problems[0].message
-            ),
-            class_results,
-            None,
-            None,
-            nodes,
+        res.outcome = Outcome::InternalError;
+        res.title = "Erreur interne : proposition rejetée".into();
+        res.message = format!(
+            "Le validateur indépendant a rejeté la proposition ({} problème(s)). Elle n'est pas proposée. Premier problème : {}",
+            problems.len(),
+            problems[0].message
         );
+        return done(res, nodes);
     }
 
-    let any = |st: ClassStatus| class_results.iter().any(|c| c.status == st);
-    let unplaced_total: Minutes = class_results.iter().map(|c| c.unplaced_total).sum();
-    let placed_new = candidate.lessons.len() > fixed.len();
-    let proposal = Proposal { lessons: candidate.lessons.clone(), next_id: candidate.next_id };
-    let names = |st: ClassStatus| -> String {
-        class_results.iter().filter(|c| c.status == st).map(|c| c.class_name.clone()).collect::<Vec<_>>().join(", ")
+    let any = |r: &GenerationResult, st: ClassStatus| r.classes.iter().any(|c| c.status == st);
+    let names = |r: &GenerationResult, st: ClassStatus| -> String {
+        r.classes.iter().filter(|c| c.status == st).map(|c| c.class_name.clone()).collect::<Vec<_>>().join(", ")
     };
+    let unplaced_total: Minutes = res.classes.iter().filter(|c| c.status != ClassStatus::Excluded).map(|c| c.unplaced_total).sum();
+    let placed_new = candidate.lessons.len() > kept.len();
     let teacher_conflicts = report.issues.iter().filter(|i| i.severity == Severity::Error && is_teacher_code(&i.code)).count();
+    let searched_complete =
+        !any(&res, ClassStatus::Infeasible) && !any(&res, ClassStatus::TimeLimit) && !any(&res, ClassStatus::NotSearched);
+    res.proposal_complete = searched_complete && res.excluded.is_empty();
+    res.comparison = Some(Comparison { current: plan_side(project, &current_report), proposed: plan_side(&candidate, &report) });
+    let opt_note = |s: &Option<OptimizationSummary>| -> String {
+        match s {
+            None => String::new(),
+            Some(s) if s.reverted => {
+                " L'amélioration a été écartée (contrôle de sécurité) : la première solution complète est proposée.".into()
+            }
+            Some(s) => {
+                let stop = match s.stop {
+                    OptStop::Budget | OptStop::Nothing => "",
+                    OptStop::TimeLimit => " (interrompue par la limite de temps)",
+                    OptStop::Cancelled => " (interrompue par l'annulation)",
+                };
+                if s.final_score < s.initial_score {
+                    format!(
+                        " Préférences améliorées après la première solution{stop} : score {} → {} (plus bas = meilleur ; ce n'est pas une preuve d'optimalité).",
+                        s.initial_score, s.final_score
+                    )
+                } else {
+                    format!(" Aucune amélioration des préférences trouvée{stop} : score {}.", s.initial_score)
+                }
+            }
+        }
+    };
+    let note = opt_note(&opt_summary);
+    res.optimization = opt_summary;
+    let proposal = Proposal { lessons: candidate.lessons.clone(), next_id: candidate.next_id };
 
-    if !any(ClassStatus::Infeasible) && !any(ClassStatus::TimeLimit) && !any(ClassStatus::NotSearched) {
+    if ctrl.is_cancelled() {
+        // Annulation pendant l'amélioration : la meilleure solution complète déjà obtenue
+        // reste consultable, sans être appliquée.
+        res.outcome = Outcome::Cancelled;
+        res.title = "Génération annulée — meilleure proposition disponible".into();
+        res.message = format!(
+            "La génération a été annulée pendant l'amélioration. La meilleure proposition complète obtenue jusque-là peut être consultée ; elle n'est appliquée que si vous l'acceptez.{note}"
+        );
+        res.proposal = Some(proposal);
+        res.report = Some(report);
+        return done(res, nodes);
+    }
+    if searched_complete && res.excluded.is_empty() {
         let (title, message) = match mode {
-            GenerationMode::WithTeachers if teachers_complete => (
+            GenerationMode::WithTeachers if teachers_assigned => (
                 "Solution complète valide avec professeurs",
                 format!(
                     "Tous les volumes sont placés pour {} classe(s), en respectant les contraintes des classes et des professeurs (vérifié par le validateur indépendant). Acceptez la proposition pour remplacer le planning actuel.",
-                    class_results.len()
+                    res.classes.len()
                 ),
             ),
             GenerationMode::WithTeachers => (
@@ -1277,60 +1505,77 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
                 if teacher_conflicts > 0 {
                     format!(
                         "Tous les volumes sont placés pour {} classe(s). Les professeurs n'ont pas été pris en compte : {} conflit(s) de professeurs subsistent (voir Validation). Utilisez le mode « avec professeurs » pour les éviter.",
-                        class_results.len(),
+                        res.classes.len(),
                         teacher_conflicts
                     )
                 } else {
-                    format!("Tous les volumes sont placés pour {} classe(s). Les contraintes des professeurs n'ont pas été prises en compte.", class_results.len())
+                    format!("Tous les volumes sont placés pour {} classe(s). Les contraintes des professeurs n'ont pas été prises en compte.", res.classes.len())
                 },
             ),
         };
-        let mut r = fin(Outcome::Complete, title, message, class_results, Some(proposal), Some(report), nodes);
-        r.first_complete_ms =
-            results.iter().filter_map(|x| x.1.found_at).max().map(|t| t.saturating_duration_since(started).as_millis() as u64);
-        return r;
+        res.outcome = Outcome::Complete;
+        res.title = title.into();
+        res.message = format!("{message}{note}");
+        res.proposal = Some(proposal);
+        res.report = Some(report);
+        return done(res, nodes);
     }
-    if any(ClassStatus::TimeLimit) {
-        return fin(
-            Outcome::TimeLimit,
-            "Limite de temps atteinte sans solution complète",
-            format!(
-                "Aucune solution complète trouvée dans le temps imparti pour : {}. Ce n'est pas une preuve d'impossibilité. {}",
-                names(ClassStatus::TimeLimit),
-                if placed_new {
-                    format!("Une proposition partielle est disponible ({} non placées sur le cycle).", fmt_duration(unplaced_total))
-                } else {
-                    String::new()
-                }
-            ),
-            class_results,
-            placed_new.then_some(proposal),
-            placed_new.then_some(report),
-            nodes,
+    if any(&res, ClassStatus::TimeLimit) {
+        res.outcome = Outcome::TimeLimit;
+        res.title = "Limite de temps atteinte sans solution complète".into();
+        res.message = format!(
+            "Aucune solution complète trouvée dans le temps imparti pour : {}. Ce n'est pas une preuve d'impossibilité. {}",
+            names(&res, ClassStatus::TimeLimit),
+            if placed_new {
+                format!("Une proposition partielle est disponible ({} non placées sur le cycle).", fmt_duration(unplaced_total))
+            } else {
+                String::new()
+            }
         );
+        if placed_new {
+            res.proposal = Some(proposal);
+            res.report = Some(report);
+        }
+        return done(res, nodes);
+    }
+    if !res.excluded.is_empty() {
+        // Génération partielle demandée : composantes générables traitées, classes exclues
+        // conservées.
+        let infeasible = names(&res, ClassStatus::Infeasible);
+        res.outcome = Outcome::Partial;
+        res.title = "Proposition partielle : classes exclues".into();
+        res.message = format!(
+            "Ce n'est pas une solution complète. Classes exclues (impossibilité démontrée) : {} — leur planning actuel est conservé tel quel si vous acceptez ({} non placées). {}{}{note}",
+            excluded_names(&res),
+            fmt_duration(res.excluded.iter().map(|g| g.remaining_minutes).sum()),
+            if infeasible.is_empty() {
+                "Les autres classes sont complètes.".to_string()
+            } else {
+                format!("Impossibilité démontrée aussi par la recherche pour : {infeasible}. ")
+            },
+            if unplaced_total > 0 { format!(" {} non placées dans les classes générées.", fmt_duration(unplaced_total)) } else { String::new() }
+        );
+        res.proposal = Some(proposal);
+        res.report = Some(report);
+        return done(res, nodes);
     }
     if placed_new {
-        return fin(
-            Outcome::Partial,
-            "Proposition partielle",
-            format!(
-                "Un emploi du temps complet est impossible pour : {} (impossibilité démontrée). La proposition laisse {} non placées sur le cycle.",
-                names(ClassStatus::Infeasible),
-                fmt_duration(unplaced_total)
-            ),
-            class_results,
-            Some(proposal),
-            Some(report),
-            nodes,
+        res.outcome = Outcome::Partial;
+        res.title = "Proposition partielle".into();
+        res.message = format!(
+            "Ce n'est pas une solution complète : un emploi du temps complet est impossible pour : {} (impossibilité démontrée). La proposition laisse {} non placées sur le cycle.",
+            names(&res, ClassStatus::Infeasible),
+            fmt_duration(unplaced_total)
         );
+        res.proposal = Some(proposal);
+        res.report = Some(report);
+        return done(res, nodes);
     }
-    fin(
-        Outcome::Infeasible,
-        "Impossibilité démontrée",
-        format!("Aucun emploi du temps complet n'existe pour : {}. Consultez les explications par classe.", names(ClassStatus::Infeasible)),
-        class_results,
-        None,
-        None,
-        nodes,
-    )
+    res.outcome = Outcome::Infeasible;
+    res.title = "Impossibilité démontrée".into();
+    res.message = format!(
+        "Aucun emploi du temps complet n'existe pour : {}. Consultez les explications par classe.",
+        names(&res, ClassStatus::Infeasible)
+    );
+    done(res, nodes)
 }
