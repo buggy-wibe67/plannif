@@ -474,6 +474,7 @@ pub fn add_class(project: &mut Project, level: Level, name: Option<&str>) -> OpR
             assignments: BTreeMap::new(),
             headcount: None,
             allowed_rooms: BTreeMap::new(),
+            fixed_assignments: Default::default(),
         },
     );
     Ok(id)

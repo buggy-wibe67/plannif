@@ -19,7 +19,7 @@ pub const FORMAT_NAME: &str = "edt-college";
 /// pause des professeurs, fenêtre déjeuner 11h00–13h30 par défaut) ; 3 = V2.1 (poids des
 /// préférences dans `settings.preferences.weights`, valeurs par défaut si absents) ; 4 = V2.2
 /// (salles, effectif des classes, salles des cours, besoins en salles, mode avec salles).
-pub const FORMAT_VERSION: u32 = 6;
+pub const FORMAT_VERSION: u32 = 7;
 
 #[derive(Serialize, Deserialize)]
 pub struct ProjectFile {
@@ -44,6 +44,8 @@ fn migrate(mut doc: Value, from: u32) -> Result<Value, String> {
                 p.entry("teachers").or_insert_with(|| Value::Array(vec![]));
             }
         }
+        // V6 -> V7 : plage de service par défaut (18h–21h), aucune affectation fixée,
+        // aucun souhait par niveau (`#[serde(default)]`) : rien n'est réorganisé.
         // V5 -> V6 : aucune population déclarée (chaque classe forme une population
         // entière), aucun groupe ni alignement, cours de classe entière
         // (`#[serde(default)]`) : les emplois du temps sont inchangés.

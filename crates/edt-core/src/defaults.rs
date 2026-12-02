@@ -22,6 +22,7 @@ pub fn default_settings() -> Settings {
         preferences: PreferenceSettings { week_balance_tolerance: 60, weights: PreferenceWeights::default() },
         teacher_lunch: TeacherLunchSettings::default(),
         rooms: RoomSettings::default(),
+        staffing: StaffingSettings::default(),
     }
 }
 
@@ -158,6 +159,7 @@ pub fn new_project(id: String, input: &NewProjectInput) -> Project {
                 assignments: BTreeMap::new(),
                 headcount: None,
                 allowed_rooms: BTreeMap::new(),
+                fixed_assignments: Default::default(),
             });
         }
     }
@@ -311,6 +313,7 @@ pub fn staff_classes(project: &mut Project, class_ids: &[u32], max_weekly: Minut
                         unavailable_even: vec![],
                         unavailable_odd: vec![],
                         home_room: None,
+                        level_wishes: Default::default(),
                     });
                     current = Some((id, 0));
                 }
@@ -553,6 +556,7 @@ pub fn groups_project(id: String, pairs: u32) -> Project {
                 unavailable_even: vec![],
                 unavailable_odd: vec![],
                 home_room: None,
+                level_wishes: Default::default(),
             },
         )
         .expect("professeur");

@@ -231,6 +231,27 @@ pub struct Settings {
     /// Gestion des salles (V2.2). Désactivée pour les projets existants.
     #[serde(default)]
     pub rooms: RoomSettings,
+    /// Paramètres de répartition des services (parcours simplifié).
+    #[serde(default)]
+    pub staffing: StaffingSettings,
+}
+
+/// Plage de service visée par la répartition automatique (parcours simplifié) : ce sont
+/// des **paramètres de planification** de ce produit (18h minimum, jusqu'à 21h avec les
+/// heures supplémentaires), pas une règle statutaire. Une plage non atteinte est une
+/// alerte de préparation, jamais un conflit d'emploi du temps.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StaffingSettings {
+    /// Service hebdomadaire minimal visé (moyenne sur le cycle).
+    pub min_weekly: Minutes,
+    /// Service hebdomadaire maximal (heures supplémentaires comprises).
+    pub max_weekly: Minutes,
+}
+
+impl Default for StaffingSettings {
+    fn default() -> Self {
+        StaffingSettings { min_weekly: 18 * 60, max_weekly: 21 * 60 }
+    }
 }
 
 /// Mode « avec salles » : chaque cours doit avoir une salle valide pour que le planning
@@ -404,6 +425,10 @@ pub struct Class {
     /// restriction propre à la classe.
     #[serde(default)]
     pub allowed_rooms: BTreeMap<u32, Vec<u32>>,
+    /// Matières dont l'affectation est fixée à la main : un recalcul de la répartition ne
+    /// la modifie jamais.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fixed_assignments: Vec<u32>,
 }
 
 /// Créneau de grille (début) d'un jour.
@@ -437,6 +462,10 @@ pub struct Teacher {
     /// Plusieurs professeurs peuvent partager la même salle attitrée.
     #[serde(default)]
     pub home_room: Option<u32>,
+    /// Souhait de répartition : nombre de classes par niveau (ex. 2 sixièmes et
+    /// 2 quatrièmes). Utilisé par le recalcul ; distinct des affectations fixées.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub level_wishes: BTreeMap<Level, u32>,
 }
 
 impl Teacher {

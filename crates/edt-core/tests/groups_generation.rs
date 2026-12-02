@@ -192,7 +192,7 @@ fn json_aller_retour_et_ancien_format() {
     // Un fichier au format 5 (V2.2) s'ouvre sans modification de ses cours : chaque
     // classe forme une population entière.
     let old = edt_core::defaults::demo_rooms_project("v".into());
-    let json = export_json(&old).replace("\"format_version\": 6", "\"format_version\": 5");
+    let json = export_json(&old).replace("\"format_version\": 7", "\"format_version\": 5");
     assert!(json.contains("\"format_version\": 5"));
     let imported = import_json(&json).unwrap();
     assert_eq!(imported.lessons, old.lessons);

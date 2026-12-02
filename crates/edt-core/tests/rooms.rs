@@ -519,6 +519,7 @@ fn impossibilite_de_salles_demontree_par_la_recherche() {
             unavailable_even: vec![],
             unavailable_odd: vec![],
             home_room: None,
+            level_wishes: Default::default(),
         },
     )
     .unwrap();

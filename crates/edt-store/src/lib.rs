@@ -160,6 +160,13 @@ pub const MIGRATIONS: &[&str] = &[
     ALTER TABLE lessons ADD COLUMN group_id INTEGER;
     ALTER TABLE lessons ADD COLUMN align_id INTEGER;
     "#,
+    // Version 7 : parcours simplifié — affectations fixées des classes, souhaits de
+    // répartition par niveau des professeurs (la plage de service est dans les
+    // paramètres JSON du projet).
+    r#"
+    ALTER TABLE classes ADD COLUMN fixed_assignments_json TEXT NOT NULL DEFAULT '[]';
+    ALTER TABLE teachers ADD COLUMN level_wishes_json TEXT NOT NULL DEFAULT '{}';
+    "#,
 ];
 
 #[derive(Serialize, Deserialize, Default)]
@@ -347,7 +354,7 @@ impl Store {
                 }
             }
             let mut ins_class = tx.prepare(
-                "INSERT INTO classes (project_id, id, position, name, level, headcount, allowed_rooms_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT INTO classes (project_id, id, position, name, level, headcount, allowed_rooms_json, fixed_assignments_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             )?;
             let mut ins_override =
                 tx.prepare("INSERT INTO class_overrides (project_id, class_id, subject_id, minutes) VALUES (?1, ?2, ?3, ?4)")?;
@@ -359,7 +366,8 @@ impl Store {
                     c.name,
                     c.level.label(),
                     c.headcount,
-                    serde_json::to_string(&c.allowed_rooms)?
+                    serde_json::to_string(&c.allowed_rooms)?,
+                    serde_json::to_string(&c.fixed_assignments)?
                 ])?;
                 for (sid, m) in &c.overrides {
                     ins_override.execute(params![p.id, c.id, sid, m])?;
@@ -421,8 +429,8 @@ impl Store {
                 ])?;
             }
             let mut ins_teacher = tx.prepare(
-                "INSERT INTO teachers (project_id, id, position, name, short_name, subjects_json, service_target, unavailable_json, home_room)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                "INSERT INTO teachers (project_id, id, position, name, short_name, subjects_json, service_target, unavailable_json, home_room, level_wishes_json)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             )?;
             let mut ins_assignment =
                 tx.prepare("INSERT INTO class_assignments (project_id, class_id, subject_id, teacher_id) VALUES (?1, ?2, ?3, ?4)")?;
@@ -460,7 +468,8 @@ impl Store {
                     serde_json::to_string(&t.subject_ids)?,
                     t.service_target,
                     serde_json::to_string(&unavailable)?,
-                    t.home_room
+                    t.home_room,
+                    serde_json::to_string(&t.level_wishes)?
                 ])?;
             }
         }
@@ -537,7 +546,7 @@ impl Store {
         {
             let mut stmt = self
                 .conn
-                .prepare("SELECT id, name, level, headcount, allowed_rooms_json FROM classes WHERE project_id = ?1 ORDER BY position")?;
+                .prepare("SELECT id, name, level, headcount, allowed_rooms_json, fixed_assignments_json FROM classes WHERE project_id = ?1 ORDER BY position")?;
             let rows = stmt.query_map([id], |r| {
                 Ok((
                     r.get::<_, u32>(0)?,
@@ -545,10 +554,11 @@ impl Store {
                     r.get::<_, String>(2)?,
                     r.get::<_, Option<u32>>(3)?,
                     r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?,
                 ))
             })?;
             for row in rows {
-                let (cid, name, level, headcount, allowed) = row?;
+                let (cid, name, level, headcount, allowed, fixed) = row?;
                 classes.push(Class {
                     id: cid,
                     name,
@@ -557,6 +567,7 @@ impl Store {
                     assignments: assignments.remove(&cid).unwrap_or_default(),
                     headcount,
                     allowed_rooms: serde_json::from_str(&allowed)?,
+                    fixed_assignments: serde_json::from_str(&fixed)?,
                 });
             }
         }
@@ -658,7 +669,7 @@ impl Store {
         let mut teachers = vec![];
         {
             let mut stmt = self.conn.prepare(
-                "SELECT id, name, short_name, subjects_json, service_target, unavailable_json, home_room FROM teachers WHERE project_id = ?1 ORDER BY position",
+                "SELECT id, name, short_name, subjects_json, service_target, unavailable_json, home_room, level_wishes_json FROM teachers WHERE project_id = ?1 ORDER BY position",
             )?;
             let rows = stmt.query_map([id], |r| {
                 Ok((
@@ -669,10 +680,11 @@ impl Store {
                     r.get::<_, Option<u32>>(4)?,
                     r.get::<_, String>(5)?,
                     r.get::<_, Option<u32>>(6)?,
+                    r.get::<_, String>(7)?,
                 ))
             })?;
             for row in rows {
-                let (tid, name, short_name, subjects, target, unavailable, home_room) = row?;
+                let (tid, name, short_name, subjects, target, unavailable, home_room, wishes) = row?;
                 let u: UnavailableJson = serde_json::from_str(&unavailable)?;
                 teachers.push(Teacher {
                     id: tid,
@@ -683,6 +695,7 @@ impl Store {
                     unavailable_even: u.even,
                     unavailable_odd: u.odd,
                     home_room,
+                    level_wishes: serde_json::from_str(&wishes)?,
                 });
             }
         }
@@ -813,6 +826,7 @@ mod tests {
                 unavailable_even: vec![SlotPos { day: 2, start: 480 }],
                 unavailable_odd: vec![SlotPos { day: 2, start: 480 }, SlotPos { day: 4, start: 960 }],
                 home_room: Some(salle),
+                level_wishes: Default::default(),
             },
         )
         .unwrap();
@@ -821,6 +835,23 @@ mod tests {
         let c2 = p.classes[1].id;
         ops::set_assignment(&mut p, c2, fr, Some(tid)).unwrap();
         p
+    }
+
+    #[test]
+    fn parcours_simplifie_aller_retour() {
+        // Affectations fixées, souhaits par niveau, plage de service, salles personnelles.
+        let mut store = Store::open_in_memory().unwrap();
+        let (mut p, _) = edt_core::staffing::simple_project("s1".into(), "Simple", "2026-2027", [2, 0, 2, 0]).unwrap();
+        let c = p.classes[0].id;
+        let fra = p.subjects.iter().find(|s| s.short_name == "FRA").unwrap().id;
+        edt_core::staffing::set_assignment_fixed(&mut p, c, fra, true).unwrap();
+        let t = p.teachers[0].id;
+        let mut w = std::collections::BTreeMap::new();
+        w.insert(Level::Sixieme, 1);
+        p.teachers.iter_mut().find(|x| x.id == t).unwrap().level_wishes = w;
+        p.settings.staffing.max_weekly = 20 * 60;
+        store.save(&p, "incomplete").unwrap();
+        assert_eq!(store.load("s1").unwrap(), p);
     }
 
     #[test]

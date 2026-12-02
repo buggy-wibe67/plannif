@@ -117,6 +117,7 @@ fn impossibilite_demontree_par_la_recherche_coordonnee() {
         unavailable_even: vec![],
         unavailable_odd: vec![],
         home_room: None,
+        level_wishes: Default::default(),
     });
     for c in p.classes.iter_mut() {
         c.assignments.insert(sid, tid);

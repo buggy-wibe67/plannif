@@ -31,6 +31,7 @@ fn teacher(name: &str, subject: u32, home_room: Option<u32>) -> Teacher {
         unavailable_even: vec![],
         unavailable_odd: vec![],
         home_room,
+        level_wishes: Default::default(),
     }
 }
 

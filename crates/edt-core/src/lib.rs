@@ -19,6 +19,7 @@ pub mod ops;
 pub mod optimize;
 pub mod precheck;
 pub mod rooms;
+pub mod staffing;
 pub mod time;
 pub mod validate;
 

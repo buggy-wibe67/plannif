@@ -85,6 +85,7 @@ fn teacher(p: &mut Project, name: &str, subjects: &[u32]) -> u32 {
             unavailable_even: vec![],
             unavailable_odd: vec![],
             home_room: None,
+            level_wishes: Default::default(),
         },
     )
     .unwrap()
