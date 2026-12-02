@@ -429,14 +429,39 @@ struct Search<'a> {
     noise: bool,
     partial: bool,
     /// Mode avec salles : occupation et disponibilité des salles, enseignements par salle.
+    #[allow(dead_code)]
     rooms_on: bool,
     room_ids: Vec<u32>,
     rocc: Vec<Week2<u128>>,
     ravail: Vec<Week2<u128>>,
     room_units: Vec<Vec<usize>>,
+    /// Classe d'équivalence statique des salles (disponibilités et enseignements).
+    room_class: Vec<usize>,
 }
 
 impl<'a> Search<'a> {
+    /// Salles compatibles, disponibles et libres pour ce placement, par ordre de préférence,
+    /// sans doublon de salles interchangeables : même classe statique (disponibilités,
+    /// enseignements autorisés) et même occupation actuelle. Écarter ces doublons ne
+    /// retire aucune solution (échanger deux telles salles transforme une solution en une
+    /// autre), la recherche reste donc exhaustive.
+    fn free_rooms(&self, u: usize, ci: usize, pat: Pat) -> Vec<usize> {
+        let unit = &self.units[u];
+        let c = &unit.cands[ci];
+        let mut out: Vec<usize> = vec![];
+        for &r in &unit.rooms {
+            let free = pat.weeks().iter().all(|&w| self.rocc[r][w][c.day] & c.mask == 0 && c.mask & !self.ravail[r][w][c.day] == 0);
+            if !free {
+                continue;
+            }
+            let twin = out.iter().any(|&o| self.room_class[o] == self.room_class[r] && self.rocc[o] == self.rocc[r]);
+            if !twin {
+                out.push(r);
+            }
+        }
+        out
+    }
+
     /// Première salle compatible, disponible et libre pour ce placement.
     fn pick_room(&self, u: usize, ci: usize, pat: Pat) -> Option<usize> {
         let unit = &self.units[u];
@@ -598,7 +623,9 @@ impl<'a> Search<'a> {
             (u.class, u.teacher, u.cands[mv.cand])
         };
         if self.units[mv.unit].needs_room {
-            mv.room = self.pick_room(mv.unit, mv.cand, mv.pat);
+            if mv.room.is_none() {
+                mv.room = self.pick_room(mv.unit, mv.cand, mv.pat);
+            }
             if let Some(r) = mv.room {
                 for &w in mv.pat.weeks() {
                     self.rocc[r][w][c.day] |= c.mask;
@@ -727,17 +754,28 @@ impl<'a> Search<'a> {
         let Some((u, _)) = chosen else {
             return Status::Exhausted;
         };
-        let mut moves: Vec<(i64, Move)> = vec![];
+        // Placements possibles ; avec salles, une alternative par salle libre (les salles
+        // interchangeables dans l'état courant ne sont essayées qu'une fois).
+        let mut moves: Vec<(i64, usize, Move)> = vec![];
         for ci in 0..self.units[u].cands.len() {
             for pat in PATS {
                 if self.feasible(u, ci, pat) {
                     let mv = Move { unit: u, cand: ci, pat, room: None };
                     let sc = self.score(&mv);
-                    moves.push((sc, mv));
+                    if self.units[u].needs_room {
+                        for (rank, r) in self.free_rooms(u, ci, pat).into_iter().enumerate() {
+                            moves.push((sc, rank, Move { room: Some(r), ..mv }));
+                        }
+                    } else {
+                        moves.push((sc, 0, mv));
+                    }
                 }
             }
         }
-        moves.sort_by_key(|(sc, mv)| (*sc, mv.pat as u8, mv.cand));
+        // D'abord chaque placement avec sa salle préférée (comportement glouton, rapide),
+        // puis les alternatives de salles : elles ne sont explorées qu'au retour arrière.
+        moves.sort_by_key(|(sc, rank, mv)| (*rank, *sc, mv.pat as u8, mv.cand));
+        let moves: Vec<(i64, Move)> = moves.into_iter().map(|(sc, _, mv)| (sc, mv)).collect();
         for (_, mv) in moves {
             let prev = self.last_key[u];
             self.last_key[u] = Some(self.key(u, mv.cand, mv.pat));
@@ -1033,6 +1071,10 @@ fn build_search<'a>(
             room_units[r].push(i);
         }
     }
+    let mut room_class: Vec<usize> = vec![0; room_ids.len()];
+    for r in 0..room_ids.len() {
+        room_class[r] = (0..=r).find(|&o| ravail[o] == ravail[r] && room_units[o] == room_units[r]).unwrap_or(r);
+    }
     let mut class_units = vec![vec![]; classes.len()];
     let mut teacher_units = vec![vec![]; teacher_ids.len()];
     let mut crem = vec![0; classes.len()];
@@ -1091,6 +1133,7 @@ fn build_search<'a>(
         rocc,
         ravail,
         room_units,
+        room_class,
     }
 }
 
@@ -1152,9 +1195,8 @@ fn solve(mut search: Search, deadline: Instant, ctrl: &GenerationControl) -> Com
                     break ClassStatus::Complete;
                 }
                 // Recherche complète terminée sans solution : impossibilité démontrée.
-                // Avec salles, la salle d'un placement est choisie sans retour arrière sur
-                // ce choix : l'épuisement n'est pas une preuve.
-                Status::Exhausted if search.rooms_on => break ClassStatus::Unproven,
+                // Toutes les alternatives (horaires, occurrences et salles) explorées :
+                // impossibilité démontrée.
                 Status::Exhausted => break ClassStatus::Infeasible,
                 Status::Deadline => break ClassStatus::TimeLimit,
                 Status::Cancelled => break ClassStatus::Cancelled,
