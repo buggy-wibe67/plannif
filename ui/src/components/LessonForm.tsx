@@ -1,8 +1,8 @@
 // Formulaire d'ajout / modification d'un cours (alternative précise au glisser-déposer).
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
-import type { ClassReport, Lesson, LessonDraft, Project, WeekPattern } from "../api/types";
+import type { ClassReport, Lesson, LessonDraft, Project, RoomOption, WeekPattern } from "../api/types";
 import { useStore } from "../store";
 import { DAY_NAMES, fmtDuration, fmtTime, timeOptions, weekPatternLabel } from "../util/time";
 
@@ -29,7 +29,17 @@ export function LessonForm({ project, classId, report, lesson, initial, onClose 
 
   const [draft, setDraft] = useState<LessonDraft>(() =>
     lesson
-      ? { class_id: lesson.class_id, subject_id: lesson.subject_id, day: lesson.day, start: lesson.start, duration: lesson.duration, weeks: lesson.weeks, locked: lesson.locked }
+      ? {
+          class_id: lesson.class_id,
+          subject_id: lesson.subject_id,
+          day: lesson.day,
+          start: lesson.start,
+          duration: lesson.duration,
+          weeks: lesson.weeks,
+          locked: lesson.locked,
+          room_id: lesson.room_id,
+          room_fixed: lesson.room_fixed,
+        }
       : {
           class_id: classId,
           subject_id: firstWithRemaining?.id ?? 0,
@@ -38,8 +48,17 @@ export function LessonForm({ project, classId, report, lesson, initial, onClose 
           duration: firstWithRemaining?.durations.find((r) => r.enabled)?.minutes ?? 60,
           weeks: initial?.weeks ?? "both",
           locked: false,
+          room_id: null,
+          room_fixed: false,
         },
   );
+  // Salles compatibles et libres pour le créneau (calculées par le moteur).
+  const [roomOpts, setRoomOpts] = useState<RoomOption[]>([]);
+  useEffect(() => {
+    if (project.rooms.length === 0) return;
+    api.roomOptions(draft, lesson?.id ?? null).then(setRoomOpts).catch(() => setRoomOpts([]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft.subject_id, draft.day, draft.start, draft.duration, draft.weeks, project.rooms, project.lessons]);
 
   const subject = project.subjects.find((s) => s.id === draft.subject_id);
   const durations = Array.from(new Set([...(subject?.durations.filter((r) => r.enabled).map((r) => r.minutes) ?? []), draft.duration])).sort((a, b) => a - b);
@@ -135,6 +154,41 @@ export function LessonForm({ project, classId, report, lesson, initial, onClose 
             Professeur : {teacher ? <strong>{teacher.name}</strong> : <span className="warn-text">aucun professeur affecté à cet enseignement</span>}
             {teacher && <span className="muted"> — ses disponibilités et ses autres cours sont vérifiés.</span>}
           </p>
+        )}
+        {project.rooms.length > 0 && (
+          <div className="form-grid">
+            <label>
+              Salle
+              <select
+                aria-label="Salle"
+                value={draft.room_id ?? ""}
+                onChange={(e) => setDraft({ ...draft, room_id: e.target.value === "" ? null : Number(e.target.value) })}
+              >
+                <option value="">— aucune salle —</option>
+                {(roomOpts.length > 0 ? roomOpts : project.rooms.map((r) => ({ room_id: r.id, ok: true, reasons: [] as string[] }))).map((o) => {
+                  const r = project.rooms.find((x) => x.id === o.room_id);
+                  if (!r) return null;
+                  return (
+                    <option key={r.id} value={r.id}>
+                      {o.ok ? "✓ " : "✗ "}
+                      {r.name}
+                      {r.capacity !== null ? ` (${r.capacity} pl.)` : ""}
+                      {o.ok ? "" : ` — ${o.reasons.join(", ")}`}
+                    </option>
+                  );
+                })}
+              </select>
+            </label>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={draft.room_fixed}
+                disabled={draft.room_id === null}
+                onChange={(e) => setDraft({ ...draft, room_fixed: e.target.checked })}
+              />
+              Salle imposée (conservée par la génération, avec la position du cours)
+            </label>
+          </div>
         )}
         <fieldset className="radio-group">
           <legend>Occurrence</legend>

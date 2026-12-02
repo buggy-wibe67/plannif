@@ -4,6 +4,7 @@ import type { Issue, Lesson, Week, WeekPattern } from "../api/types";
 import { StatusBadge } from "../App";
 import { GenerationDialog, outcomeKind } from "../components/GenerationDialog";
 import { ComparisonTable } from "../components/ComparisonTable";
+import { kindLabel } from "./RoomsScreen";
 import { LessonForm } from "../components/LessonForm";
 import { TimetableGrid } from "../components/TimetableGrid";
 import { VolumePanel } from "../components/VolumePanel";
@@ -62,6 +63,7 @@ export function TimetableScreen() {
   const [genOpen, setGenOpen] = useState(false);
   const [preview, setPreview] = useState(false);
   const [highlightIds, setHighlightIds] = useState<Set<number>>(new Set());
+  const [selectedRoomId, setSelectedRoomId] = useState<number | null>(null);
 
   // Accès depuis une liste de problèmes : bonne semaine + cours mis en évidence.
   useEffect(() => {
@@ -87,30 +89,52 @@ export function TimetableScreen() {
   if (!state || !project) return null;
   const cls = project.classes.find((c) => c.id === selectedClassId);
   const teacher = project.teachers.find((t) => t.id === selectedTeacherId);
+  const room = project.rooms.find((r) => r.id === selectedRoomId) ?? project.rooms[0];
+  const roomView = view === "room" && !!room;
   const teacherView = view === "teacher" && !!teacher;
+  const otherView = teacherView || roomView;
 
   const proposal = preview ? job?.result?.proposal : null;
   const report = (preview ? job?.result?.report : null) ?? state.report;
   const allLessons = proposal ? proposal.lessons : project.lessons;
-  const viewLessons = teacherView ? allLessons.filter((l) => teacherOf(l) === teacher!.id) : allLessons.filter((l) => l.class_id === selectedClassId);
+  const viewLessons = roomView
+    ? allLessons.filter((l) => l.room_id === room!.id)
+    : teacherView
+      ? allLessons.filter((l) => teacherOf(l) === teacher!.id)
+      : allLessons.filter((l) => l.class_id === selectedClassId);
   const weekLessons = viewLessons.filter((l) => l.weeks === "both" || l.weeks === week);
-  const lunches = teacherView ? [] : report.lunches.filter((l) => l.class_id === selectedClassId && l.week === week);
+  const lunches = otherView ? [] : report.lunches.filter((l) => l.class_id === selectedClassId && l.week === week);
   const classReport = report.classes.find((c) => c.class_id === selectedClassId);
   const teacherReport = teacher ? report.teachers.find((t) => t.teacher_id === teacher.id) : undefined;
-  const viewIssues = teacherView
+  const viewIssues = roomView
+    ? report.issues.filter((i) => i.room_ids.includes(room!.id))
+    : teacherView
     ? report.issues.filter((i) => i.teacher_ids.includes(teacher!.id))
     : report.issues.filter((i) => selectedClassId !== null && i.class_ids.includes(selectedClassId));
   const errorIds = new Set(viewIssues.filter((i) => i.severity === "error").flatMap((i) => i.lesson_ids));
   const loadOf = (w: Week) => viewLessons.filter((l) => l.weeks === "both" || l.weeks === w).reduce((a, l) => a + l.duration, 0);
-  const unavailable = teacherView ? new Set((week === "even" ? teacher!.unavailable_even : teacher!.unavailable_odd).map((s) => `${s.day}-${s.start}`)) : undefined;
+  const unavailable = roomView
+    ? new Set((week === "even" ? room!.unavailable_even : room!.unavailable_odd).map((s) => `${s.day}-${s.start}`))
+    : teacherView
+      ? new Set((week === "even" ? teacher!.unavailable_even : teacher!.unavailable_odd).map((s) => `${s.day}-${s.start}`))
+      : undefined;
+  const roomShort = (l: Lesson) => (l.room_id === null ? "" : (project.rooms.find((r) => r.id === l.room_id)?.short_name ?? "?") + (l.room_fixed ? "*" : ""));
   const short = (sid: number) => project.subjects.find((s) => s.id === sid)?.short_name ?? "?";
   const className = (id: number) => project.classes.find((c) => c.id === id)?.name ?? "?";
-  const secondary = teacherView
-    ? (l: Lesson) => className(l.class_id)
-    : (l: Lesson) => {
-        const tid = teacherOf(l);
-        return tid === undefined ? "sans prof." : (project.teachers.find((t) => t.id === tid)?.short_name ?? "?");
-      };
+  const teacherShort = (l: Lesson) => {
+    const tid = teacherOf(l);
+    return tid === undefined ? (project.teachers.length > 0 ? "sans prof." : "") : (project.teachers.find((t) => t.id === tid)?.short_name ?? "?");
+  };
+  const withRoom = (text: string, l: Lesson) => {
+    if (project.rooms.length === 0) return text;
+    const r = roomShort(l) || (project.settings.rooms.enabled ? "sans salle" : "");
+    return [text, r].filter(Boolean).join(" · ");
+  };
+  const secondary = roomView
+    ? (l: Lesson) => [className(l.class_id), teacherShort(l)].filter(Boolean).join(" · ")
+    : teacherView
+      ? (l: Lesson) => withRoom(className(l.class_id), l)
+      : (l: Lesson) => withRoom(teacherShort(l), l);
 
   const drop = (l: Lesson, day: number, start: number) => {
     // Le moteur vérifie les contraintes de la classe ET du professeur ; en cas de refus,
@@ -146,7 +170,7 @@ export function TimetableScreen() {
       <header className="screen-header">
         <div className="toolbar">
           <div className="segmented view-toggle" role="group" aria-label="Vue">
-            <button className={!teacherView ? "active" : ""} onClick={() => setView("class")}>
+            <button className={!otherView ? "active" : ""} onClick={() => setView("class")}>
               Classe
             </button>
             <button
@@ -157,8 +181,28 @@ export function TimetableScreen() {
             >
               Professeur
             </button>
+            <button
+              className={roomView ? "active" : ""}
+              disabled={project.rooms.length === 0}
+              title={project.rooms.length === 0 ? "Aucune salle" : undefined}
+              onClick={() => setView("room")}
+            >
+              Salle
+            </button>
           </div>
-          {teacherView ? (
+          {roomView ? (
+            <select value={room!.id} onChange={(e) => setSelectedRoomId(Number(e.target.value))} aria-label="Salle">
+              {project.rooms.map((r) => {
+                const conflicts = report.issues.some((i) => i.severity === "error" && i.room_ids.includes(r.id));
+                return (
+                  <option key={r.id} value={r.id}>
+                    {r.name} ({r.short_name}){r.active ? "" : " — désactivée"}
+                    {conflicts ? " ⚠" : ""}
+                  </option>
+                );
+              })}
+            </select>
+          ) : teacherView ? (
             <select value={selectedTeacherId ?? ""} onChange={(e) => setSelectedTeacherId(Number(e.target.value))} aria-label="Professeur">
               {project.teachers.map((t) => {
                 const conflicts = report.issues.some((i) => i.severity === "error" && i.teacher_ids.includes(t.id));
@@ -190,11 +234,11 @@ export function TimetableScreen() {
               Semaine impaire <span className="muted small">{fmtDuration(loadOf("odd"))}</span>
             </button>
           </div>
-          {!teacherView && classReport && <StatusBadge status={classReport.status} />}
+          {!otherView && classReport && <StatusBadge status={classReport.status} />}
         </div>
         {!proposal && (
           <div className="actions">
-            {!teacherView && (
+            {!otherView && (
               <>
                 <button className="btn" onClick={() => setForm({ lesson: null, initial: null })}>
                   Ajouter un cours
@@ -256,7 +300,7 @@ export function TimetableScreen() {
           </button>
         </div>
       )}
-      {!teacherView && classReport?.status === "incomplete" && !proposal && (
+      {!otherView && classReport?.status === "incomplete" && !proposal && (
         <p className="incomplete-note">
           Planning incomplet : {fmtDuration(classReport.total_remaining)} restent à placer sur le cycle. Il peut être enregistré tel quel.
         </p>
@@ -279,13 +323,13 @@ export function TimetableScreen() {
             errorLessonIds={errorIds}
             highlightIds={highlightIds}
             unavailable={unavailable}
-            secondary={project.teachers.length > 0 || teacherView ? secondary : undefined}
+            secondary={project.teachers.length > 0 || project.rooms.length > 0 || otherView ? secondary : undefined}
             readOnly={!!proposal}
             onLessonClick={(l) => !proposal && setForm({ lesson: l, initial: null })}
-            onEmptyClick={(day, start) => !teacherView && setForm({ lesson: null, initial: { day, start, weeks: "both" } })}
+            onEmptyClick={(day, start) => !otherView && setForm({ lesson: null, initial: { day, start, weeks: "both" } })}
             onDrop={drop}
           />
-          {!teacherView && (
+          {!otherView && (
             <p className="muted small">
               Cliquez sur une case libre pour ajouter un cours, sur un cours pour le modifier ; faites-le glisser pour le déplacer. Les cours d'une
               seule semaine ont un bord en pointillés. 🔒 = verrouillé (conservé lors des régénérations).
@@ -293,7 +337,19 @@ export function TimetableScreen() {
           )}
         </div>
         <aside className="timetable-side">
-          {teacherView && teacher ? (
+          {roomView && room ? (
+            <section className="card">
+              <h2>{room.name}</h2>
+              <p className="small">
+                {room.short_name} · {kindLabel(room.kind)} · {room.capacity !== null ? `${room.capacity} places` : "capacité inconnue"}
+                {room.active ? "" : " · désactivée"}
+              </p>
+              <p className="muted small">
+                Occupation : {fmtDuration(loadOf("even"))} en semaine paire, {fmtDuration(loadOf("odd"))} en semaine impaire. Créneaux hachurés :
+                salle indisponible. Glisser un cours vérifie la classe, le professeur et la salle.
+              </p>
+            </section>
+          ) : teacherView && teacher ? (
             <section className="card">
               <h2>{teacher.name}</h2>
               {teacherReport && (
@@ -342,7 +398,7 @@ export function TimetableScreen() {
           onClose={() => setForm(null)}
         />
       )}
-      {genOpen && <GenerationDialog classId={teacherView ? null : selectedClassId} onClose={() => setGenOpen(false)} onPreview={() => setPreview(true)} />}
+      {genOpen && <GenerationDialog classId={otherView ? null : selectedClassId} onClose={() => setGenOpen(false)} onPreview={() => setPreview(true)} />}
     </div>
   );
 }

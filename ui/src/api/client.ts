@@ -15,6 +15,9 @@ import type {
   Subject,
   Teacher,
   WeekPattern,
+  Room,
+  RoomKind,
+  RoomOption,
 } from "./types";
 
 export const api = {
@@ -22,6 +25,17 @@ export const api = {
   listProjects: () => call<ProjectSummary[]>("list_projects"),
   createProject: (input: NewProjectInput) => call<StateView>("create_project", { input }),
   createDemoProject: () => call<StateView>("create_demo_project"),
+  createDemoRoomsProject: () => call<StateView>("create_demo_rooms_project"),
+  upsertRoom: (room: Room) => call<StateView>("upsert_room", { room }),
+  addRooms: (template: Room, prefix: string, first: number, count: number) => call<StateView>("add_rooms", { template, prefix, first, count }),
+  deleteRoom: (id: number, confirm: boolean) => call<StateView>("delete_room", { id, confirm }),
+  setLessonRoom: (id: number, room_id: number | null, fixed: boolean) => call<StateView>("set_lesson_room", { id, room_id, fixed }),
+  setClassHeadcount: (class_id: number, headcount: number | null) => call<StateView>("set_class_headcount", { class_id, headcount }),
+  setSubjectRoomKinds: (subject_id: number, kinds: RoomKind[]) => call<StateView>("set_subject_room_kinds", { subject_id, kinds }),
+  setAllowedRooms: (class_id: number, subject_id: number, rooms: number[]) => call<StateView>("set_allowed_rooms", { class_id, subject_id, rooms }),
+  setRoomsMode: (enabled: boolean) => call<StateView>("set_rooms_mode", { enabled }),
+  assignRooms: (class_id: number | null) => call<{ state: StateView; assigned: number; unassigned: number[] }>("assign_rooms", { class_id }),
+  roomOptions: (draft: LessonDraft, lesson_id: number | null) => call<RoomOption[]>("room_options", { draft, lesson_id }),
   openProject: (id: string) => call<StateView>("open_project", { id }),
   closeProject: () => call<null>("close_project"),
   getState: () => call<StateView | null>("get_state"),

@@ -222,7 +222,9 @@ pub fn add_rooms(project: &mut Project, template: &Room, prefix: &str, first: u3
         let mut r = template.clone();
         r.id = 0;
         r.name = format!("{prefix}{n}");
-        r.short_name = format!("{}{}", prefix.trim().chars().take(4).collect::<String>(), n);
+        // Libellé court : initiales du préfixe + numéro (« Salle » → S1, « Labo SVT » → LS1).
+        let initials: String = prefix.split_whitespace().filter_map(|w| w.chars().next()).flat_map(char::to_uppercase).collect();
+        r.short_name = format!("{initials}{n}");
         ids.push(upsert_room(&mut candidate, r)?);
     }
     *project = candidate;

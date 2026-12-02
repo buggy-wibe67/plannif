@@ -27,6 +27,36 @@ export interface Settings {
   generation: { time_limit_seconds: number };
   preferences: { week_balance_tolerance: number; weights: PreferenceWeights };
   teacher_lunch: { enabled: boolean; min_duration: number };
+  rooms: { enabled: boolean };
+}
+
+export type RoomKind = "ordinary" | "science" | "technology" | "computer" | "arts" | "music" | "sports" | "other";
+export const ROOM_KINDS: { id: RoomKind; label: string }[] = [
+  { id: "ordinary", label: "Ordinaire" },
+  { id: "science", label: "Sciences" },
+  { id: "technology", label: "Technologie" },
+  { id: "computer", label: "Informatique" },
+  { id: "arts", label: "Arts" },
+  { id: "music", label: "Musique" },
+  { id: "sports", label: "Installation sportive" },
+  { id: "other", label: "Autre" },
+];
+
+export interface Room {
+  id: number;
+  name: string;
+  short_name: string;
+  kind: RoomKind;
+  capacity: number | null;
+  active: boolean;
+  unavailable_even: SlotPos[];
+  unavailable_odd: SlotPos[];
+}
+
+export interface RoomOption {
+  room_id: number;
+  ok: boolean;
+  reasons: string[];
 }
 
 /** Poids des préférences (entiers ≥ 0, 0 = ignorée). */
@@ -68,6 +98,7 @@ export interface Subject {
   color: string;
   volumes: Partial<Record<Level, number>>;
   durations: DurationRule[];
+  room_kinds: RoomKind[];
 }
 
 export interface Class {
@@ -77,6 +108,10 @@ export interface Class {
   overrides: Record<string, number>;
   /** matière -> professeur */
   assignments: Record<string, number>;
+  /** effectif ; null = inconnu */
+  headcount: number | null;
+  /** matière -> salles autorisées */
+  allowed_rooms: Record<string, number[]>;
 }
 
 export interface Lesson {
@@ -88,6 +123,8 @@ export interface Lesson {
   duration: number;
   weeks: WeekPattern;
   locked: boolean;
+  room_id: number | null;
+  room_fixed: boolean;
 }
 
 export interface LessonDraft {
@@ -98,6 +135,8 @@ export interface LessonDraft {
   duration: number;
   weeks: WeekPattern;
   locked: boolean;
+  room_id: number | null;
+  room_fixed: boolean;
 }
 
 export interface Project {
@@ -109,6 +148,7 @@ export interface Project {
   classes: Class[];
   lessons: Lesson[];
   teachers: Teacher[];
+  rooms: Room[];
   next_id: number;
 }
 
@@ -129,6 +169,7 @@ export interface Issue {
   lesson_ids: number[];
   subject_ids: number[];
   teacher_ids: number[];
+  room_ids: number[];
   slots: SlotRef[];
   penalty: number;
 }
@@ -260,6 +301,7 @@ export interface GenerationResult {
   optimization: OptimizationSummary | null;
   comparison: Comparison | null;
   proposal_complete: boolean;
+  rooms_missing: number;
 }
 
 export interface ExcludedGroup {

@@ -216,6 +216,12 @@ export function GenerationDialog({ classId, onClose, onPreview }: { classId: num
               </p>
             </div>
             <CapacityProblems excluded={result.excluded} capacity={result.capacity} />
+            {result.rooms_missing > 0 && (
+              <p className="warn-box">
+                {result.rooms_missing} cours sans salle : les salles sont affectées après le placement, sans déplacer les cours. Ce n'est pas une preuve
+                d'impossibilité ; affectez-les dans le formulaire du cours ou ajoutez des salles compatibles.
+              </p>
+            )}
             {result.comparison && result.proposal && (
               <details open>
                 <summary>Comparer avec le planning actuel</summary>

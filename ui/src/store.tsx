@@ -6,7 +6,7 @@ import { BackendError } from "./api/backend";
 import { api } from "./api/client";
 import type { Issue, JobStatus, StateView, Week } from "./api/types";
 
-export type Screen = "projects" | "classes" | "subjects" | "teachers" | "assignments" | "settings" | "timetable" | "validation" | "help";
+export type Screen = "projects" | "classes" | "subjects" | "teachers" | "rooms" | "assignments" | "settings" | "timetable" | "validation" | "help";
 
 export interface Toast {
   id: number;
@@ -42,8 +42,8 @@ interface Store {
   job: JobStatus | null;
   setJob: (j: JobStatus | null) => void;
   /** Vue de l'écran Emplois du temps : par classe ou par professeur. */
-  ttView: "class" | "teacher";
-  setTtView: (v: "class" | "teacher") => void;
+  ttView: "class" | "teacher" | "room";
+  setTtView: (v: "class" | "teacher" | "room") => void;
   selectedTeacherId: number | null;
   setSelectedTeacherId: (id: number | null) => void;
   /** Accès à un problème : ouvre la bonne vue et met les cours concernés en évidence. */
@@ -66,7 +66,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null);
   const [selectedClassId, setSelectedClassId] = useState<number | null>(null);
   const [job, setJob] = useState<JobStatus | null>(null);
-  const [ttView, setTtView] = useState<"class" | "teacher">("class");
+  const [ttView, setTtView] = useState<"class" | "teacher" | "room">("class");
   const [selectedTeacherId, setSelectedTeacherId] = useState<number | null>(null);
   const [highlight, setHighlight] = useState<Store["highlight"]>(null);
   const nextId = useRef(1);

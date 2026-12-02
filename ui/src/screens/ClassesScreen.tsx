@@ -8,6 +8,16 @@ import { fmtDuration, parseDuration } from "../util/time";
 function ClassRow({ c, selected, onSelect }: { c: Class; selected: boolean; onSelect: () => void }) {
   const { state, run, confirm } = useStore();
   const [name, setName] = useState(c.name);
+  const [count, setCount] = useState(c.headcount === null ? "" : String(c.headcount));
+  const commitCount = () => {
+    const t = count.trim();
+    const v = t === "" ? null : Number(t);
+    if (v !== null && (!Number.isInteger(v) || v <= 0)) {
+      setCount(c.headcount === null ? "" : String(c.headcount));
+      return;
+    }
+    if (v !== c.headcount) run(() => api.setClassHeadcount(c.id, v)).then((ok) => !ok && setCount(c.headcount === null ? "" : String(c.headcount)));
+  };
   const lessons = state!.project.lessons.filter((l) => l.class_id === c.id).length;
   const report = state!.report.classes.find((r) => r.class_id === c.id);
 
@@ -35,6 +45,20 @@ function ClassRow({ c, selected, onSelect }: { c: Class; selected: boolean; onSe
           aria-label={`Nom de la classe ${c.name}`}
           onChange={(e) => setName(e.target.value)}
           onBlur={rename}
+          onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+        />
+      </td>
+      <td>
+        <input
+          className="inline-input narrow"
+          value={count}
+          placeholder="?"
+          title="Effectif (facultatif) : laisser vide si inconnu"
+          aria-label={`Effectif de ${c.name}`}
+          inputMode="numeric"
+          onClick={(e) => e.stopPropagation()}
+          onChange={(e) => setCount(e.target.value)}
+          onBlur={commitCount}
           onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
         />
       </td>
@@ -149,6 +173,7 @@ export function ClassesScreen() {
                     <thead>
                       <tr>
                         <th>Nom</th>
+                        <th title="Effectif facultatif ; vide = inconnu">Effectif</th>
                         <th>Cours</th>
                         <th>Planning</th>
                         <th>Restant</th>

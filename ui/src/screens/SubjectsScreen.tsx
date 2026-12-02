@@ -235,6 +235,7 @@ export function SubjectsScreen() {
           short_name: "NOUV",
           color: "#9fa8da",
           volumes: {},
+          room_kinds: [],
           durations: [
             { minutes: 30, enabled: false, allowed_ends: [] },
             { minutes: 60, enabled: true, allowed_ends: [] },
