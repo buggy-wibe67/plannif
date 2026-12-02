@@ -25,8 +25,18 @@ export interface Settings {
   days: DayConfig[];
   lunch: LunchSettings;
   generation: { time_limit_seconds: number };
-  preferences: { week_balance_tolerance: number };
+  preferences: { week_balance_tolerance: number; weights: PreferenceWeights };
   teacher_lunch: { enabled: boolean; min_duration: number };
+}
+
+/** Poids des préférences (entiers ≥ 0, 0 = ignorée). */
+export interface PreferenceWeights {
+  class_gaps: number;
+  teacher_gaps: number;
+  spread_days: number;
+  day_balance: number;
+  subject_spread: number;
+  splits: number;
 }
 
 export interface SlotPos {
@@ -180,11 +190,20 @@ export interface TeacherReport {
   target_gap: number | null;
 }
 
+export interface HistoryView {
+  can_undo: boolean;
+  can_redo: boolean;
+  undo_label: string | null;
+  redo_label: string | null;
+  undo_depth: number;
+}
+
 export interface StateView {
   project: Project;
   report: Report;
   dirty: boolean;
   revision: number;
+  history: HistoryView;
 }
 
 export interface ProjectSummary {
@@ -207,7 +226,7 @@ export interface NewProjectInput {
 export type GenerationMode = "classes_only" | "with_teachers";
 
 export type Outcome = "complete" | "partial" | "infeasible" | "time_limit" | "cancelled" | "internal_error";
-export type ClassStatus = "complete" | "infeasible" | "time_limit" | "cancelled" | "not_searched";
+export type ClassStatus = "complete" | "infeasible" | "time_limit" | "cancelled" | "not_searched" | "excluded";
 
 export interface ClassResult {
   class_id: number;
@@ -233,6 +252,85 @@ export interface GenerationResult {
   report: Report | null;
   elapsed_ms: number;
   nodes: number;
+  first_complete_ms: number | null;
+  excluded: ExcludedGroup[];
+  partial_available: boolean;
+  capacity: TeacherCapacity[];
+  optimization: OptimizationSummary | null;
+  comparison: Comparison | null;
+  proposal_complete: boolean;
+}
+
+export interface ExcludedGroup {
+  class_ids: number[];
+  class_names: string[];
+  teacher_ids: number[];
+  teacher_names: string[];
+  reasons: string[];
+  kept_lessons: number;
+  kept_minutes: number;
+  remaining_minutes: number;
+}
+
+export interface TeacherCapacity {
+  teacher_id: number;
+  teacher_name: string;
+  needed_minutes: number;
+  available_minutes: number;
+  open_minutes: number;
+  unavailable_minutes: number;
+  teachings: { class_id: number; class_name: string; subject_id: number; subject_name: string; minutes: number }[];
+}
+
+export type OptStop = "budget" | "time_limit" | "cancelled" | "nothing";
+
+export interface OptimizationSummary {
+  initial_score: number;
+  final_score: number;
+  iterations: number;
+  improvements: number;
+  stop: OptStop;
+  reverted: boolean;
+}
+
+export interface GapStats {
+  count: number;
+  minutes: number;
+}
+
+export interface AmplitudeStats {
+  days: number;
+  total_minutes: number;
+  average_minutes: number;
+  max_minutes: number;
+}
+
+export interface QualityMetrics {
+  placed_minutes: number;
+  remaining_minutes: number;
+  class_gaps: GapStats;
+  teacher_gaps: GapStats;
+  class_amplitude: AmplitudeStats;
+  teacher_amplitude: AmplitudeStats;
+  spread_days: number;
+  spread_minutes: number;
+  day_imbalance_minutes: number;
+  week_imbalance_minutes: number;
+  same_day_repeats: number;
+  extra_sessions: number;
+  score: number;
+}
+
+export interface PlanSide {
+  errors: number;
+  placed_minutes: number;
+  remaining_minutes: number;
+  metrics: QualityMetrics;
+}
+
+export interface Comparison {
+  current: PlanSide;
+  proposed: PlanSide;
 }
 
 export interface JobStatus {
@@ -242,6 +340,7 @@ export interface JobStatus {
   nodes: number;
   classes_done: number;
   classes_total: number;
+  phase: "search" | "optimize";
   result: GenerationResult | null;
 }
 

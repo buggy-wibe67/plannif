@@ -165,6 +165,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [state, ttView],
   );
 
+  // Changement ou fermeture de projet : la génération de l'ancien projet est abandonnée
+  // (le moteur l'a déjà annulée) et son résultat ne doit plus être affiché.
+  const projectId = state?.project.id ?? null;
+  const lastProjectId = useRef<string | null>(projectId);
+  useEffect(() => {
+    if (lastProjectId.current !== projectId) {
+      lastProjectId.current = projectId;
+      setJob(null);
+      setHighlight(null);
+    }
+  }, [projectId]);
+
   // Garde une classe sélectionnée valide.
   useEffect(() => {
     if (!state) return;

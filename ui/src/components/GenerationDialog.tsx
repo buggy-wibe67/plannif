@@ -2,11 +2,31 @@
 // Le planning existant reste inchangé tant que la proposition n'est pas acceptée.
 
 import { useEffect, useState } from "react";
+import { BackendError } from "../api/backend";
 import { api } from "../api/client";
-import type { GenerationMode, Issue, Outcome } from "../api/types";
+import type { GenerationMode, GenerationResult, Issue, Outcome } from "../api/types";
 import { IssueList } from "../screens/SettingsScreen";
 import { useStore } from "../store";
 import { fmtDuration } from "../util/time";
+import { CapacityProblems, ComparisonTable } from "./ComparisonTable";
+
+/** Nature du résultat, en clair. */
+export function outcomeKind(r: GenerationResult): string {
+  switch (r.outcome) {
+    case "complete":
+      return "Solution complète valide";
+    case "partial":
+      return "Proposition partielle (pas une solution complète)";
+    case "infeasible":
+      return "Impossibilité démontrée";
+    case "time_limit":
+      return "Limite de temps atteinte (pas une preuve d'impossibilité)";
+    case "cancelled":
+      return r.proposal ? "Annulée — meilleure proposition disponible" : "Annulée";
+    case "internal_error":
+      return "Erreur interne";
+  }
+}
 
 const OUTCOME_CLASS: Record<Outcome, string> = {
   complete: "ok",
@@ -23,6 +43,7 @@ const CLASS_STATUS: Record<string, string> = {
   time_limit: "Limite de temps",
   cancelled: "Annulé",
   not_searched: "Non traité",
+  excluded: "Exclue (planning actuel conservé)",
 };
 
 export function GenerationDialog({ classId, onClose, onPreview }: { classId: number | null; onClose: () => void; onPreview: () => void }) {
@@ -49,16 +70,18 @@ export function GenerationDialog({ classId, onClose, onPreview }: { classId: num
     const timer = setInterval(async () => {
       try {
         setJob(await api.generationStatus(job.job_id));
-      } catch {
-        /* nouvelle tentative au prochain tick */
+      } catch (e) {
+        // Génération d'un autre projet ou libérée : son résultat n'est jamais affiché.
+        if (e instanceof BackendError && (e.code === "GENERATION_AUTRE_PROJET" || e.code === "INTROUVABLE")) setJob(null);
+        /* sinon : nouvelle tentative au prochain tick */
       }
     }, 250);
     return () => clearInterval(timer);
   }, [job?.running, job?.job_id, setJob]);
 
-  const start = async () => {
-    const r = await attempt(() => api.startGeneration(classIds, seconds, mode));
-    if (r) setJob({ job_id: r.job_id, running: true, elapsed_ms: 0, nodes: 0, classes_done: 0, classes_total: 0, result: null });
+  const start = async (allowPartial = false) => {
+    const r = await attempt(() => api.startGeneration(classIds, seconds, mode, allowPartial));
+    if (r) setJob({ job_id: r.job_id, running: true, elapsed_ms: 0, nodes: 0, classes_done: 0, classes_total: 0, phase: "search", result: null });
   };
 
   const cancel = () => job && attempt(() => api.cancelGeneration(job.job_id));
@@ -133,15 +156,19 @@ export function GenerationDialog({ classId, onClose, onPreview }: { classId: num
             {pre === null ? <p className="muted">Vérification…</p> : <IssueList issues={pre} empty="Aucun problème détecté." />}
             {blocking.length > 0 && (
               <p className="error-text">
-                Des contrôles signalent une impossibilité ou un paramétrage incohérent. Vous pouvez lancer la génération pour obtenir une proposition
-                partielle, ou corriger d'abord les paramètres.
+                Des contrôles démontrent une impossibilité ou un paramétrage incohérent. La génération indiquera les classes concernées ; si
+                d'autres classes ne partagent aucun professeur avec elles, une génération partielle pourra les traiter.
               </p>
             )}
+            <p className="muted small">
+              La limite de temps couvre la recherche d'une solution complète puis l'amélioration des préférences (trous, répartition…). Vous pouvez
+              arrêter à tout moment : la meilleure proposition obtenue reste consultable sans être appliquée.
+            </p>
             <div className="modal-actions">
               <button className="btn" onClick={onClose}>
                 Fermer
               </button>
-              <button className="btn primary" onClick={start}>
+              <button className="btn primary" onClick={() => start(false)}>
                 Lancer la génération
               </button>
             </div>
@@ -153,16 +180,19 @@ export function GenerationDialog({ classId, onClose, onPreview }: { classId: num
             <div className="progress">
               <div className="spinner" aria-hidden />
               <div>
-                <div>Recherche en cours… {(job.elapsed_ms / 1000).toFixed(1)} s</div>
+                <div>
+                  {job.phase === "optimize" ? "Solution complète trouvée — amélioration des préférences…" : "Recherche d'une solution complète…"}{" "}
+                  {(job.elapsed_ms / 1000).toFixed(1)} s / {seconds} s
+                </div>
                 <div className="muted small">
-                  {job.classes_done}/{job.classes_total || "?"} classe(s) traitée(s) · {job.nodes.toLocaleString("fr-FR")} nœuds explorés
+                  {job.classes_done}/{job.classes_total || "?"} classe(s) traitée(s) · {job.nodes.toLocaleString("fr-FR")} étapes
                 </div>
               </div>
             </div>
             <p className="muted small">Le planning existant n'est pas modifié pendant la recherche.</p>
             <div className="modal-actions">
               <button className="btn danger-outline" onClick={cancel}>
-                Annuler la génération
+                {job.phase === "optimize" ? "Arrêter (garder la meilleure proposition)" : "Annuler la génération"}
               </button>
             </div>
           </>
@@ -171,12 +201,27 @@ export function GenerationDialog({ classId, onClose, onPreview }: { classId: num
         {result && (
           <>
             <div className={`outcome outcome-${result.outcome === "complete" && result.mode === "with_teachers" && !result.teachers_complete ? "warn" : OUTCOME_CLASS[result.outcome]}`}>
+              <div className="outcome-kind">{outcomeKind(result)}</div>
               <strong>{result.title}</strong>
               <p>{result.message}</p>
               <p className="muted small">
-                {(result.elapsed_ms / 1000).toFixed(2)} s · {result.nodes.toLocaleString("fr-FR")} nœuds
+                {(result.elapsed_ms / 1000).toFixed(2)} s
+                {result.first_complete_ms !== null && <> · première solution complète en {(result.first_complete_ms / 1000).toFixed(2)} s</>}
+                {result.optimization && (
+                  <>
+                    {" "}
+                    · amélioration : score {result.optimization.initial_score} → {result.optimization.final_score}
+                  </>
+                )}
               </p>
             </div>
+            <CapacityProblems excluded={result.excluded} capacity={result.capacity} />
+            {result.comparison && result.proposal && (
+              <details open>
+                <summary>Comparer avec le planning actuel</summary>
+                <ComparisonTable comparison={result.comparison} />
+              </details>
+            )}
             {result.classes.length > 0 && (
               <table className="table compact">
                 <thead>
@@ -209,10 +254,21 @@ export function GenerationDialog({ classId, onClose, onPreview }: { classId: num
                 <IssueList issues={result.precheck} />
               </details>
             )}
+            {result.proposal && (
+              <p className="muted small">
+                Accepter remplace les cours non verrouillés des classes générées
+                {result.excluded.length > 0 && <> ; les classes exclues gardent leur planning actuel</>}. L'acceptation peut être annulée (Ctrl+Z).
+              </p>
+            )}
             <div className="modal-actions">
               <button className="btn" onClick={discard}>
                 {result.proposal ? "Rejeter la proposition" : "Fermer"}
               </button>
+              {result.partial_available && (
+                <button className="btn primary" onClick={() => start(true)}>
+                  Lancer la génération partielle
+                </button>
+              )}
               {result.proposal && (
                 <>
                   <button

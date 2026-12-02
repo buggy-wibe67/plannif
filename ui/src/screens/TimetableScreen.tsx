@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
 import type { Issue, Lesson, Week, WeekPattern } from "../api/types";
 import { StatusBadge } from "../App";
-import { GenerationDialog } from "../components/GenerationDialog";
+import { GenerationDialog, outcomeKind } from "../components/GenerationDialog";
+import { ComparisonTable } from "../components/ComparisonTable";
 import { LessonForm } from "../components/LessonForm";
 import { TimetableGrid } from "../components/TimetableGrid";
 import { VolumePanel } from "../components/VolumePanel";
@@ -225,7 +226,14 @@ export function TimetableScreen() {
       {proposal && (
         <div className="preview-banner">
           <div>
-            <strong>Aperçu de la proposition</strong> — {job?.result?.title}. Le planning actuel n'est pas modifié tant que vous n'acceptez pas.
+            <strong>Aperçu de la proposition</strong> — {job?.result && outcomeKind(job.result)}. Le planning actuel n'est pas modifié tant que vous
+            n'acceptez pas.
+            {job?.result?.comparison && (
+              <details className="preview-compare">
+                <summary>Comparer avec le planning actuel</summary>
+                <ComparisonTable comparison={job.result.comparison} />
+              </details>
+            )}
           </div>
           <div className="actions">
             <button className="btn" onClick={() => setPreview(false)}>

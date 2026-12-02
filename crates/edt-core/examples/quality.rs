@@ -44,7 +44,12 @@ fn main() {
     );
     println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
     let mut rows = vec![];
-    for name in NAMES {
+    // Les jeux impossibles sont aussi mesurés en génération partielle explicite.
+    let runs: Vec<(&str, bool)> = NAMES
+        .iter()
+        .flat_map(|&n| if bench_set(n).is_some_and(|s| !s.solvable) { vec![(n, false), (n, true)] } else { vec![(n, false)] })
+        .collect();
+    for (name, partial) in runs {
         if !only.is_empty() && !only.contains(&name) {
             continue;
         }
@@ -58,10 +63,11 @@ fn main() {
                 time_limit_ms: limit_ms,
                 mode: GenerationMode::WithTeachers,
                 optimization_effort: effort,
-                ..Default::default()
+                allow_partial: partial,
             },
             &GenerationControl::default(),
         );
+        let label = if partial { format!("{name} (partielle)") } else { name.to_string() };
         let ms = t.elapsed().as_millis() as u64;
         let q = match &r.proposal {
             Some(prop) => {
@@ -74,7 +80,7 @@ fn main() {
         let m = quality(&q);
         let rep = validate(&q);
         println!(
-            "| {name} | {} | {} | {:?} | {} | {ms} | {} min | {} / {} | {} / {} | {} / {} | {} | {} | {} | {} | {} | {} | {} | {} |",
+            "| {label} | {} | {} | {:?} | {} | {ms} | {} min | {} / {} | {} / {} | {} / {} | {} | {} | {} | {} | {} | {} | {} | {} |",
             p.classes.len(),
             p.teachers.len(),
             r.outcome,
@@ -96,7 +102,7 @@ fn main() {
             rep.preference_penalty
         );
         rows.push(json!({
-            "set": name, "limit_ms": limit_ms, "outcome": r.outcome, "first_complete_ms": r.first_complete_ms,
+            "set": name, "allow_partial": partial, "limit_ms": limit_ms, "outcome": r.outcome, "first_complete_ms": r.first_complete_ms,
             "total_ms": ms, "errors": rep.error_count, "optimization": r.optimization, "effort": effort, "metrics": m, "validator_penalty": rep.preference_penalty,
         }));
     }

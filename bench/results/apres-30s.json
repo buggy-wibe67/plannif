@@ -1,0 +1,285 @@
+[
+  {
+    "allow_partial": false,
+    "effort": null,
+    "errors": 0,
+    "first_complete_ms": 3,
+    "limit_ms": 30000,
+    "metrics": {
+      "class_amplitude": {
+        "average_minutes": 392,
+        "days": 40,
+        "max_minutes": 510,
+        "total_minutes": 15690
+      },
+      "class_gaps": {
+        "count": 0,
+        "minutes": 0
+      },
+      "day_imbalance_minutes": 480,
+      "extra_sessions": 3,
+      "parts": {
+        "class_gaps": 0,
+        "day_balance": 16,
+        "splits": 9,
+        "spread_days": 0,
+        "subject_spread": 12,
+        "teacher_gaps": 0
+      },
+      "placed_minutes": 12360,
+      "remaining_minutes": 0,
+      "same_day_repeats": 3,
+      "score": 37,
+      "spread_days": 0,
+      "spread_minutes": 0,
+      "teacher_amplitude": {
+        "average_minutes": 167,
+        "days": 85,
+        "max_minutes": 450,
+        "total_minutes": 14250
+      },
+      "teacher_gaps": {
+        "count": 0,
+        "minutes": 0
+      },
+      "week_imbalance_minutes": 300
+    },
+    "optimization": {
+      "final_score": 37,
+      "improvements": 112,
+      "initial_score": 1130,
+      "iterations": 5500000,
+      "reverted": false,
+      "stop": "budget"
+    },
+    "outcome": "complete",
+    "set": "specialises-4",
+    "total_ms": 765,
+    "validator_penalty": 24
+  },
+  {
+    "allow_partial": false,
+    "effort": null,
+    "errors": 0,
+    "first_complete_ms": 13,
+    "limit_ms": 30000,
+    "metrics": {
+      "class_amplitude": {
+        "average_minutes": 392,
+        "days": 160,
+        "max_minutes": 540,
+        "total_minutes": 62760
+      },
+      "class_gaps": {
+        "count": 1,
+        "minutes": 30
+      },
+      "day_imbalance_minutes": 3090,
+      "extra_sessions": 14,
+      "parts": {
+        "class_gaps": 6,
+        "day_balance": 103,
+        "splits": 42,
+        "spread_days": 0,
+        "subject_spread": 88,
+        "teacher_gaps": 27
+      },
+      "placed_minutes": 49440,
+      "remaining_minutes": 0,
+      "same_day_repeats": 22,
+      "score": 266,
+      "spread_days": 0,
+      "spread_minutes": 0,
+      "teacher_amplitude": {
+        "average_minutes": 250,
+        "days": 241,
+        "max_minutes": 540,
+        "total_minutes": 60360
+      },
+      "teacher_gaps": {
+        "count": 8,
+        "minutes": 270
+      },
+      "week_imbalance_minutes": 1980
+    },
+    "optimization": {
+      "final_score": 266,
+      "improvements": 388,
+      "initial_score": 2689,
+      "iterations": 23950000,
+      "reverted": false,
+      "stop": "budget"
+    },
+    "outcome": "complete",
+    "set": "specialises-16",
+    "total_ms": 2418,
+    "validator_penalty": 195
+  },
+  {
+    "allow_partial": false,
+    "effort": null,
+    "errors": 0,
+    "first_complete_ms": 31,
+    "limit_ms": 30000,
+    "metrics": {
+      "class_amplitude": {
+        "average_minutes": 390,
+        "days": 360,
+        "max_minutes": 540,
+        "total_minutes": 140730
+      },
+      "class_gaps": {
+        "count": 0,
+        "minutes": 0
+      },
+      "day_imbalance_minutes": 7260,
+      "extra_sessions": 36,
+      "parts": {
+        "class_gaps": 0,
+        "day_balance": 242,
+        "splits": 108,
+        "spread_days": 0,
+        "subject_spread": 208,
+        "teacher_gaps": 66
+      },
+      "placed_minutes": 111240,
+      "remaining_minutes": 0,
+      "same_day_repeats": 52,
+      "score": 624,
+      "spread_days": 0,
+      "spread_minutes": 0,
+      "teacher_amplitude": {
+        "average_minutes": 256,
+        "days": 542,
+        "max_minutes": 510,
+        "total_minutes": 139200
+      },
+      "teacher_gaps": {
+        "count": 18,
+        "minutes": 660
+      },
+      "week_imbalance_minutes": 4440
+    },
+    "optimization": {
+      "final_score": 624,
+      "improvements": 896,
+      "initial_score": 5404,
+      "iterations": 53750000,
+      "reverted": false,
+      "stop": "budget"
+    },
+    "outcome": "complete",
+    "set": "specialises-36",
+    "total_ms": 5529,
+    "validator_penalty": 452
+  },
+  {
+    "allow_partial": false,
+    "effort": null,
+    "errors": 0,
+    "first_complete_ms": null,
+    "limit_ms": 30000,
+    "metrics": {
+      "class_amplitude": {
+        "average_minutes": 120,
+        "days": 8,
+        "max_minutes": 120,
+        "total_minutes": 960
+      },
+      "class_gaps": {
+        "count": 0,
+        "minutes": 0
+      },
+      "day_imbalance_minutes": 1440,
+      "extra_sessions": 0,
+      "parts": {
+        "class_gaps": 0,
+        "day_balance": 48,
+        "splits": 0,
+        "spread_days": 0,
+        "subject_spread": 0,
+        "teacher_gaps": 0
+      },
+      "placed_minutes": 960,
+      "remaining_minutes": 48480,
+      "same_day_repeats": 0,
+      "score": 48,
+      "spread_days": 0,
+      "spread_minutes": 0,
+      "teacher_amplitude": {
+        "average_minutes": 120,
+        "days": 8,
+        "max_minutes": 120,
+        "total_minutes": 960
+      },
+      "teacher_gaps": {
+        "count": 0,
+        "minutes": 0
+      },
+      "week_imbalance_minutes": 0
+    },
+    "optimization": null,
+    "outcome": "infeasible",
+    "set": "impossible-16",
+    "total_ms": 0,
+    "validator_penalty": 0
+  },
+  {
+    "allow_partial": true,
+    "effort": null,
+    "errors": 0,
+    "first_complete_ms": 8,
+    "limit_ms": 30000,
+    "metrics": {
+      "class_amplitude": {
+        "average_minutes": 378,
+        "days": 84,
+        "max_minutes": 540,
+        "total_minutes": 31800
+      },
+      "class_gaps": {
+        "count": 1,
+        "minutes": 30
+      },
+      "day_imbalance_minutes": 2670,
+      "extra_sessions": 7,
+      "parts": {
+        "class_gaps": 6,
+        "day_balance": 89,
+        "splits": 21,
+        "spread_days": 0,
+        "subject_spread": 40,
+        "teacher_gaps": 0
+      },
+      "placed_minutes": 24960,
+      "remaining_minutes": 24480,
+      "same_day_repeats": 10,
+      "score": 156,
+      "spread_days": 0,
+      "spread_minutes": 0,
+      "teacher_amplitude": {
+        "average_minutes": 202,
+        "days": 147,
+        "max_minutes": 510,
+        "total_minutes": 29760
+      },
+      "teacher_gaps": {
+        "count": 0,
+        "minutes": 0
+      },
+      "week_imbalance_minutes": 1020
+    },
+    "optimization": {
+      "final_score": 132,
+      "improvements": 218,
+      "initial_score": 1304,
+      "iterations": 11150000,
+      "reverted": false,
+      "stop": "budget"
+    },
+    "outcome": "partial",
+    "set": "impossible-16",
+    "total_ms": 1329,
+    "validator_penalty": 107
+  }
+]

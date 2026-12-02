@@ -1012,3 +1012,48 @@ details {
   padding: 8px 10px;
   border-radius: 6px;
 }
+
+/* V2.1 : annuler / rétablir, comparaison, capacité */
+.history-buttons {
+  display: flex;
+  gap: 6px;
+  margin: 8px 0;
+}
+.history-buttons .btn {
+  flex: 1;
+  padding-left: 6px;
+  padding-right: 6px;
+  font-size: 0.85em;
+}
+.table.comparison td:first-child {
+  max-width: 320px;
+}
+.cmp-better {
+  color: #1b7a3a;
+  font-weight: 600;
+}
+.cmp-worse {
+  color: #b3261e;
+  font-weight: 600;
+}
+.outcome-kind {
+  font-size: 0.8em;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.8;
+  margin-bottom: 2px;
+}
+.capacity h3 {
+  margin-top: 12px;
+}
+.preview-compare {
+  margin-top: 6px;
+}
+.preview-compare .table {
+  background: white;
+}
+caption.caption-bottom {
+  caption-side: bottom;
+  text-align: left;
+  padding-top: 4px;
+}

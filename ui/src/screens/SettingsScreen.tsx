@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
-import type { AppInfo, Issue, Settings } from "../api/types";
+import type { AppInfo, Issue, PreferenceWeights, Settings } from "../api/types";
 import { useStore } from "../store";
 import { DAY_NAMES, fmtDuration, fmtRange, fmtTime, timeOptions } from "../util/time";
 
@@ -15,6 +15,15 @@ function TimeSelect({ value, onChange, from = 6 * 60, to = 20 * 60, step, label 
     </select>
   );
 }
+
+const WEIGHTS: [keyof PreferenceWeights, string, string][] = [
+  ["class_gaps", "Trous des classes", "par demi-heure de trou"],
+  ["teacher_gaps", "Trous des professeurs", "par demi-heure de trou"],
+  ["spread_days", "Journées inutilement étalées", "par demi-heure d'étalement"],
+  ["day_balance", "Équilibre des journées des élèves", "par demi-heure d'écart"],
+  ["subject_spread", "Répartir une matière sur plusieurs jours", "par séance en trop le même jour"],
+  ["splits", "Éviter les fractionnements (EPS…)", "par séance en trop"],
+];
 
 export function IssueList({ issues, empty, onOpen }: { issues: Issue[]; empty?: string; onOpen?: (i: Issue) => void }) {
   if (issues.length === 0) return empty ? <p className="ok-text">{empty}</p> : null;
@@ -269,6 +278,30 @@ export function SettingsScreen() {
                   ))}
                 </select>
               </label>
+            </div>
+            <h3>Poids des préférences</h3>
+            <p className="muted small">
+              Utilisés pour améliorer une solution complète et pour le score affiché dans l'aperçu (plus bas = meilleur). 0 = préférence ignorée.
+              Les contraintes obligatoires ne sont jamais concernées.
+            </p>
+            <div className="form-grid weights">
+              {WEIGHTS.map(([key, label, unit]) => (
+                <label key={key}>
+                  {label}
+                  <span className="inline-form">
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      className="narrow"
+                      aria-label={`Poids : ${label}`}
+                      value={draft.preferences.weights[key]}
+                      onChange={(e) => update((s) => (s.preferences.weights[key] = Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0)))))}
+                    />
+                    <span className="muted small">{unit}</span>
+                  </span>
+                </label>
+              ))}
             </div>
           </section>
 

@@ -25,6 +25,8 @@ export const api = {
   openProject: (id: string) => call<StateView>("open_project", { id }),
   closeProject: () => call<null>("close_project"),
   getState: () => call<StateView | null>("get_state"),
+  undo: () => call<StateView>("undo"),
+  redo: () => call<StateView>("redo"),
   saveProject: () => call<StateView>("save_project"),
   duplicateProject: (id: string, name?: string) => call<ProjectSummary>("duplicate_project", { id, name }),
   deleteProject: (id: string) => call<null>("delete_project", { id }),
@@ -61,8 +63,8 @@ export const api = {
   clearUnlocked: (class_id: number | null) => call<StateView>("clear_unlocked", { class_id }),
 
   precheck: (class_ids?: number[], mode: GenerationMode = "classes_only") => call<Issue[]>("precheck", { class_ids, mode }),
-  startGeneration: (class_ids: number[] | null, time_limit_seconds: number, mode: GenerationMode) =>
-    call<{ job_id: number }>("start_generation", { class_ids, time_limit_seconds, mode }),
+  startGeneration: (class_ids: number[] | null, time_limit_seconds: number, mode: GenerationMode, allow_partial = false) =>
+    call<{ job_id: number }>("start_generation", { class_ids, time_limit_seconds, mode, allow_partial }),
   generationStatus: (job_id: number) => call<JobStatus>("generation_status", { job_id }),
   cancelGeneration: (job_id: number) => call<null>("cancel_generation", { job_id }),
   acceptProposal: (job_id: number) => call<StateView>("accept_proposal", { job_id }),

@@ -10,7 +10,8 @@
     "devserver": "cargo run -p edt-devserver",
     "build": "tsc --noEmit -p . && vite build",
     "typecheck": "tsc --noEmit -p .",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "test:e2e": "npm run build && playwright test"
   },
   "dependencies": {
     "@tauri-apps/api": "2.12.5",
@@ -19,6 +20,7 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.2",
     "@tauri-apps/cli": "2.12.6",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",

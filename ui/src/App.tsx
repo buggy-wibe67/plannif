@@ -43,16 +43,34 @@ export function overallStatus(report: Report, teacherCount: number): PlanningSta
 export function App() {
   const { state, screen, setScreen, toasts, dismiss, run, confirmRequest, answerConfirm } = useStore();
 
-  // Ctrl+S : enregistrer.
+  const undo = () => state?.history.can_undo && run(api.undo, `Annulé : ${state.history.undo_label ?? "dernière action"}.`);
+  const redo = () => state?.history.can_redo && run(api.redo, `Rétabli : ${state.history.redo_label ?? "action"}.`);
+
+  // Raccourcis : Ctrl+S enregistrer ; Ctrl+Z annuler ; Ctrl+Maj+Z ou Ctrl+Y rétablir.
+  // Dans un champ de saisie, Ctrl+Z reste l'annulation de la saisie.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const key = e.key.toLowerCase();
+      if (key === "s") {
         e.preventDefault();
         if (state) run(api.saveProject, "Projet enregistré.");
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      const editing = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable);
+      if (editing || !state) return;
+      if (key === "z" && !e.shiftKey) {
+        e.preventDefault();
+        undo();
+      } else if ((key === "z" && e.shiftKey) || key === "y") {
+        e.preventDefault();
+        redo();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state, run]);
 
   // Avertit avant de fermer la fenêtre avec des modifications non enregistrées.
@@ -94,6 +112,26 @@ export function App() {
             <div className="sidebar-status">
               <StatusBadge status={overallStatus(state.report, state.project.teachers.length)} />
               {state.dirty && <span className="dirty">Non enregistré</span>}
+            </div>
+            <div className="history-buttons">
+              <button
+                className="btn"
+                onClick={undo}
+                disabled={!state.history.can_undo}
+                title={state.history.can_undo ? `Annuler : ${state.history.undo_label} (Ctrl+Z)` : "Rien à annuler"}
+                aria-label="Annuler"
+              >
+                ↶ Annuler
+              </button>
+              <button
+                className="btn"
+                onClick={redo}
+                disabled={!state.history.can_redo}
+                title={state.history.can_redo ? `Rétablir : ${state.history.redo_label} (Ctrl+Maj+Z)` : "Rien à rétablir"}
+                aria-label="Rétablir"
+              >
+                ↷ Rétablir
+              </button>
             </div>
             <button className="btn primary block" onClick={() => run(api.saveProject, "Projet enregistré.")} disabled={!state.dirty}>
               Enregistrer

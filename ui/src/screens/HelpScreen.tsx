@@ -103,7 +103,10 @@ export function HelpScreen() {
             <strong>Solution complète valide</strong> : tous les volumes sont placés.
           </li>
           <li>
-            <strong>Proposition partielle</strong> : une solution complète est impossible (démontré) ; la proposition indique les heures non placées.
+            <strong>Proposition partielle</strong> : ce n'est pas une solution complète. Soit une solution complète est impossible (démontré) et la
+            proposition indique les heures non placées, soit vous avez demandé une <strong>génération partielle</strong> : les classes dont
+            l'impossibilité est démontrée (par exemple un professeur dont la charge dépasse ses disponibilités) sont exclues et gardent leur
+            planning actuel, les classes indépendantes (sans professeur commun) sont générées.
           </li>
           <li>
             <strong>Impossibilité démontrée</strong> : les contrôles ou la recherche exhaustive prouvent qu'aucune solution complète n'existe.
@@ -112,9 +115,16 @@ export function HelpScreen() {
             <strong>Limite de temps atteinte</strong> : aucune solution complète trouvée dans le temps imparti. Ce n'est pas une preuve d'impossibilité.
           </li>
           <li>
-            <strong>Annulation</strong> : la recherche a été interrompue ; rien n'est modifié.
+            <strong>Annulation</strong> : la recherche a été interrompue ; rien n'est modifié. Si une solution complète était déjà trouvée (phase
+            d'amélioration), la meilleure proposition reste consultable, sans être appliquée.
           </li>
         </ul>
+        <p>
+          <strong>Amélioration</strong> : une fois une solution complète trouvée, le temps restant sert à réduire les trous des classes et des
+          professeurs, les journées étalées, les déséquilibres et les fractionnements, selon les poids réglables dans « Paramètres ». Les
+          contraintes obligatoires et les cours verrouillés restent respectés ; la proposition n'est jamais moins bonne que la première solution
+          complète. Le score n'est pas une preuve d'optimalité. L'aperçu compare le planning actuel et la proposition.
+        </p>
         <p>
           Deux modes : <strong>classes seules</strong> (comme la V1, les professeurs sont ignorés) et <strong>avec professeurs</strong> (un même
           professeur ne peut pas être à deux endroits, ses disponibilités sont respectées ; les classes qui partagent des professeurs sont
@@ -127,6 +137,12 @@ export function HelpScreen() {
         <h2>Sauvegarde et échanges</h2>
         <ul>
           <li>Enregistrer : bouton « Enregistrer » ou Ctrl+S. Les projets sont conservés dans une base SQLite locale.</li>
+          <li>
+            Annuler / rétablir : boutons ↶ / ↷ ou Ctrl+Z / Ctrl+Maj+Z (ou Ctrl+Y). Chaque modification du projet ouvert est annulable (cours,
+            verrous, affectations, classes, matières, professeurs, paramètres) ; l'acceptation d'une génération est une seule action. L'historique
+            (100 actions) est propre au projet ouvert : il est conservé à l'enregistrement et vidé à l'ouverture d'un autre projet ou à la
+            fermeture.
+          </li>
           <li>Dupliquer, exporter et importer (JSON versionné) depuis l'écran « Projets ». Un import en erreur ne modifie pas le projet ouvert.</li>
         </ul>
       </section>
