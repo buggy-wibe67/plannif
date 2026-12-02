@@ -1,4 +1,4 @@
-# EDT Collège — emplois du temps de collège (V2.3.1)
+# EDT Collège — emplois du temps de collège
 
 Application de bureau hors ligne pour créer et gérer les emplois du temps des classes d'un
 collège français : assistant de création, matières et volumes horaires, horaires et pause
@@ -21,6 +21,10 @@ Sans compte, sans service en ligne, sans dépendance payante.
 ## Limites (V2.3.1)
 
 - Un seul professeur et au plus une salle par enseignement ; pas de co-intervention.
+- Parcours simplifié : un professeur créé = une matière ; la répartition automatique
+  cherche des services de 18h à 21h (paramètres de planification, pas une règle
+  statutaire) et signale ceux qu'elle ne peut pas atteindre ; les installations
+  spécialisées (laboratoires, gymnase) ne sont pas créées automatiquement.
 - Groupes : les élèves ne sont jamais nommés ; les découpages différents selon les
   matières doivent être décrits par des populations d'intersection (l'application
   n'invente pas qui est avec qui).
@@ -129,6 +133,21 @@ cargo run --release -p edt-core --example groups_bench       # groupes et aligne
 ```
 
 ## Démarrage rapide
+
+### Parcours simplifié (recommandé)
+
+1. **Projets → Créer un collège** : nom du projet et nombre de classes par niveau ;
+   récapitulatif, puis création : classes, professeurs par matière avec leur salle
+   personnelle, première répartition.
+2. **Professeurs et répartition** : services visés 18h–21h (paramètres modifiables),
+   alertes de services incomplets, ajustements (attribuer, fixer, transférer, souhaits
+   par niveau, renommer, ajouter, supprimer), recalcul avec aperçu.
+3. **Emplois du temps → Générer…**, accepter, enregistrer.
+
+Les autres réglages (matières, disponibilités, salles spécialisées, groupes, alignements,
+poids) sont sous « Réglages avancés » et restent appliqués.
+
+### Parcours détaillé
 
 1. **Projets** → « Projet de démonstration » (une classe par niveau, 11 professeurs
    partagés, emploi du temps généré) ou « Nouveau projet » (assistant).

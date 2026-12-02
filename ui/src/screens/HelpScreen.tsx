@@ -37,6 +37,29 @@ export function HelpScreen() {
       </section>
 
       <section className="card">
+        <h2>Démarrer simplement</h2>
+        <ol>
+          <li>
+            <strong>Projets → Créer un collège</strong> : nom du projet et nombre de classes de 6e, 5e, 4e et 3e. Un récapitulatif montre ce qui sera
+            créé : classes, professeurs (un par matière, « Français 1 »…), une salle personnelle par professeur et une première répartition.
+          </li>
+          <li>
+            <strong>Professeurs et répartition</strong> : vérifiez les services (18h à 21h visés par défaut, en moyenne sur le cycle paire / impaire).
+            Attribuez, transférez ou retirez une classe, fixez une attribution (🔒), indiquez un souhait (« 2 sixièmes et 2 quatrièmes »), renommez un
+            professeur et sa salle, puis recalculez : les attributions fixées ne changent pas. Un service incomplet (« 4h affectées, 14h manquantes »)
+            est une alerte de préparation, pas un conflit.
+          </li>
+          <li>
+            <strong>Emplois du temps → Générer…</strong>, puis acceptez la proposition et enregistrez (Ctrl+S).
+          </li>
+        </ol>
+        <p className="muted small">
+          Disponibilités détaillées, salles spécialisées, groupes, alignements et poids d'optimisation sont dans « Réglages avancés » : ils restent pris en
+          compte par la génération. Le nombre de classes se modifie dans « Classes » (aperçu des conséquences avant d'appliquer).
+        </p>
+      </section>
+
+      <section className="card">
         <h2>Groupes, dédoublements et alignements (V2.3)</h2>
         <ul>
           <li>

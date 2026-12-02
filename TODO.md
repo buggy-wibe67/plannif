@@ -14,6 +14,23 @@
 - [ ] Comportement sur des établissements réels (services très chargés, nombreuses
       indisponibilités) : seuls les jeux de `bench/` ont été mesurés.
 
+## Fait : parcours simplifié
+
+- [x] Assistant « Créer un collège » (nom + classes par niveau), récapitulatif, création
+      en une opération (classes, professeurs, salles personnelles, répartition).
+- [x] Répartition des services 18h–21h (solveur exact, explications, alertes).
+- [x] Écran « Professeurs et répartition », ajustements, recalcul avec aperçu.
+- [x] Nombre de classes modifiable avec aperçu ; navigation simplifiée.
+
+## Parcours simplifié : suite
+
+- [ ] Imports CSV / JSON simplifiés (liste de professeurs, de classes) — étape suivante.
+- [ ] Professeurs à plusieurs matières (aujourd'hui : une matière par professeur créé ;
+      les professeurs multi-matières existants sont conservés tels quels).
+- [ ] Répartition tenant compte des disponibilités et de la faisabilité de l'emploi du
+      temps (aujourd'hui : services seulement).
+- [ ] Fenêtre Tauri : vérifier à l'écran le parcours complet (non vu sur le poste).
+
 ## Fait en V2.3
 
 - [x] Populations élémentaires disjointes (sans noms), découpage / réunion, effectifs

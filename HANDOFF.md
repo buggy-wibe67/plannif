@@ -1,8 +1,93 @@
 # HANDOFF — état vérifié et reprise
 
-Dernière mise à jour : 2026-12-02 en soirée (session Claude, **V2.3.1 : finitions des
-groupes**, branche `v2.3.1-finitions`, créée depuis `v2.3-groupes` à `3097065`, présent
-localement et sur `origin/v2.3-groupes`).
+Dernière mise à jour : 2026-12-02 en soirée (session Claude, **parcours simplifié de
+configuration**, branche `simplification-configuration`, créée depuis
+`v2.3.1-finitions` à `192f615` — branche locale, non publiée sur GitHub).
+
+## Parcours simplifié de configuration
+
+### Environnement
+
+Machine ServeurIA (Debian 13), compte `ia`, `/home/ia/Musique/plannif`, Rust 1.99.0
+(surcharge `stable` du dossier), Node 22.23.2, Chromium Debian 156. `Cargo.lock` et
+`package-lock.json` inchangés. Aucun nouvel import / export.
+
+### Nouveau parcours
+
+1. **Projets → Créer un collège** : nom + nombre de classes de 6e, 5e, 4e, 3e →
+   récapitulatif (classes, professeurs, salles, besoins et services par matière,
+   hypothèses) → création en une opération (`create_simple_project`).
+2. **Professeurs et répartition** (`StaffingScreen`) : indicateurs, plage de service,
+   par matière besoin / attribué / explication, par professeur classes, résumé par
+   niveau, service, écart, alerte, heures placées ; attribuer (fixe), fixer, transférer,
+   retirer, souhait par niveau, renommer professeur et salle, ajouter, supprimer avec
+   réattribution ; recalcul avec aperçu.
+3. **Emplois du temps** : génération inchangée.
+- « Réglages avancés » dans la navigation : matières, professeurs (disponibilités),
+  salles, groupes, affectations, paramètres — contraintes toujours appliquées.
+- Tableau de bord sur l'écran Projets ; nombre de classes modifiable dans « Classes »
+  (aperçu puis application).
+
+### Hypothèses de calcul (voir SPEC « Parcours simplifié »)
+
+- Plage 18h–21h = paramètres de planification (`Settings.staffing`), pas une règle
+  statutaire ; heures = moyennes hebdomadaires sur le cycle paire / impaire.
+- Un enseignement (classe, matière) = un bloc, un seul professeur ; un professeur créé =
+  une matière ; sciences de 6e = 1h30 SVT + 1h30 physique-chimie (bloc commun retiré).
+- Nombres de professeurs essayés de ⌊T/18h⌋ à ⌈T/21h⌉ ; solveur exact par motifs ; repli
+  sans jamais dépasser 21h ; explications des services hors plage.
+- Une salle personnelle par professeur créé (ordinaire, sans capacité), en salle
+  attitrée ; aucune salle spécialisée exigée ; mode avec salles activé.
+
+### Exceptions impossibles à satisfaire (affichées, jamais masquées)
+
+- Besoin inférieur à un service (arts plastiques, musique, technologie, sciences pour
+  peu de classes) : « 4h affectées, 14h manquantes pour atteindre la cible de 18h ».
+- Total qui ne se partage pas (ex. Français 70h : 3 professeurs > 21h, 4 < 18h).
+- Blocs qui ne se combinent pas (ex. LV2 225h en blocs de 2h30 : seuls 8 blocs = 20h
+  tiennent dans la plage ; 90 n'est pas un multiple de 8).
+- Souhaits impossibles (plus de classes que disponibles, au-delà de 21h) : refusés.
+- Exemples mesurés (`cargo run -p edt-core --example staffing_demo -- 4 4 4 4`) :
+  16 classes → 25 professeurs, 9 services incomplets ; 6/5/5/4 → 29, 6 incomplets ;
+  10/10/9/9 → 50, 1 incomplet ; 30×4 → 165 professeurs, 1 incomplet, en quelques ms.
+
+### Tests réellement exécutés (ServeurIA, 2026-12-02)
+
+| Vérification | Commande | Résultat |
+|---|---|---|
+| Formatage | `cargo fmt --all --check` | OK |
+| Tests Rust | `cargo test --locked --workspace --exclude edt-college` | **157 réussis** (142 avant) |
+| Clippy edt-core | `cargo clippy -p edt-core` | 15 avertissements (inchangé) |
+| Interface | `npm run build` | OK |
+| Tests d'interface | `RUSTUP_TOOLCHAIN=stable EDT_E2E_EXECUTABLE=/usr/bin/chromium npm run test:e2e` | **23 réussis** (19 + 4 `e2e/simplification.spec.ts`) |
+| Application de bureau | `cargo build --locked -p edt-college` | OK (compilation seulement) |
+| Navigateur (serveur de développement, base temporaire) | assistant, récapitulatif, écran de répartition | vérifiés à l'écran ; deux retouches de mise en page |
+
+Tests ajoutés : `tests/staffing.rs` (12 : besoins sans double comptage et sciences de
+6e ; services 18–21h quand c'est possible, dont 76h de maths en blocs 4h30/3h30 ; cas
+impossible malgré un total suffisant ; petite matière ; exemple français 6A, 6B, 4A, 4B
+= 18h ; une salle personnelle par professeur ; affectations fixées conservées et pas de
+doublons après recalcul ; souhaits et demandes incompatibles ; suppression avec
+réattribution sans perte de cours ; changement du nombre de classes ; génération
+complète depuis le projet créé (4 et 8 classes, salles personnelles utilisées) ; anciens
+projets non réorganisés) ; test unitaire du solveur ; SQLite (affectations fixées,
+souhaits, plage) ; répartiteur (aperçu sans création, création en une opération,
+attribution fixée, recalcul, nombre de classes, annuler, réouverture) ;
+`e2e/simplification.spec.ts` (création → attribution → recalcul → génération →
+enregistrement → réouverture → nombre de classes).
+
+### Limites / à faire
+
+- Fenêtre Tauri : seulement compilée ; contenu jamais vu sur ce poste (capture
+  impossible sous Wayland). À faire devant la fenêtre : « Créer un collège »,
+  répartition, génération, enregistrement, réouverture.
+- Professeurs multi-matières non créés par le parcours ; la répartition ne tient pas
+  compte des disponibilités des professeurs (services seulement).
+- Imports CSV / JSON simplifiés : prévus à l'étape suivante.
+
+### Livraison
+
+Voir le commit de livraison (statut du push et bundle).
 
 ## V2.3.1 — finitions des groupes
 

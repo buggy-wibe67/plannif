@@ -1,4 +1,4 @@
-# Spécification fonctionnelle (V2.3.1)
+# Spécification fonctionnelle (V2.3.1 + parcours simplifié)
 
 Logiciel de création et de gestion des emplois du temps d'un collège français. Hors ligne,
 sans compte, interface en français.
@@ -29,6 +29,92 @@ dédoublements et alignements (voir plus bas).
 **Hors périmètre** (affiché dans l'aide) : enseignements partagés entre plusieurs
 professeurs (co-intervention), plusieurs salles pour un cours, vacances et dates réelles,
 récréations, versions web et mobile.
+
+## Parcours simplifié (préparation rapide)
+
+Public : une gestionnaire de collège qui veut une première version rapidement.
+Parcours principal : **Classes → Professeurs et répartition → Emplois du temps** ; les
+autres fonctions sont dans « Réglages avancés » (matières et volumes, professeurs et
+disponibilités, salles, groupes et alignements, affectations détaillées, paramètres et
+poids) : secondaires à l'écran, **toujours appliquées** par la validation et la
+génération.
+
+### Création
+
+- « Créer un collège » demande seulement le nom du projet et le nombre de classes de
+  6e, 5e, 4e et 3e (0 à 30). Horaires, volumes et paramètres par défaut ; année scolaire
+  déduite de la date.
+- Récapitulatif avant création : classes, professeurs et salles créés, besoin et
+  services proposés par matière, services hors plage, hypothèses. Création en **une
+  opération** (projet enregistré, puis ouvert sur la répartition).
+- Créés automatiquement : classes (6A, 6B…), professeurs par matière (« Français 1 »,
+  « Français 2 »… ; une seule matière chacun, jamais de regroupement artificiel de
+  matières), **une salle personnelle par professeur** (« Salle Français 1 », salle
+  ordinaire sans capacité connue) rattachée comme **salle attitrée** (préférence, jamais
+  imposée à une séance ; un laboratoire ou une installation sportive peut primer),
+  première répartition. Mode avec salles activé, sans aucun besoin de salle spécialisée
+  (les installations réelles restent à déclarer dans les réglages avancés). Noms
+  modifiables.
+- Sciences de 6e : le bloc commun de 3h est remplacé par 1h30 de SVT + 1h30 de
+  physique-chimie (hypothèse affichée, modifiable dans « Matières ») ; il n'est pas
+  compté en plus.
+
+### Calcul des services
+
+- Plage visée : **18h minimum, jusqu'à 21h** avec les heures supplémentaires —
+  paramètres de planification de ce parcours (`Settings.staffing`, modifiables), pas une
+  règle statutaire.
+- Besoin d'une matière = somme des volumes hebdomadaires moyens (cycle paire / impaire)
+  de ses enseignements. Un enseignement (classe ou groupe, matière) est un **bloc**
+  confié à un seul professeur.
+- Pour chaque matière, les nombres de professeurs k tels que 18h·k ≤ besoin ≤ 21h·k sont
+  essayés du plus grand au plus petit (services les plus proches de 18h, sans création
+  inutile) ; une recherche exacte cherche une répartition réelle des blocs (et des
+  souhaits par niveau) avec chaque service dans la plage, en équilibrant les charges et
+  en groupant les classes d'un même niveau.
+- Plage inatteignable : aucune heure inventée, aucun volume modifié, aucun enseignement
+  supprimé, jamais au-delà de 21h. Répartition utilisable proposée (le plus de services
+  complets possible) ; services incomplets affichés (« 4h affectées, 14h manquantes pour
+  atteindre la cible de 18h ») et expliqués : besoin inférieur à un service ; total qui
+  ne se partage pas (« avec 3 professeurs, plus de 21h chacun ; avec 4, moins de 18h ») ;
+  blocs qui ne se combinent pas (ex. 90 blocs de 2h30 : seuls 8 blocs = 20h tiennent dans
+  la plage) ; limite de recherche atteinte (dit explicitement : ce n'est pas une preuve).
+- Un service incomplet ou surchargé est une **alerte de préparation** : il ne bloque ni
+  la validation, ni la génération, ni l'enregistrement.
+- Distingués à l'écran : besoin total de la matière, service affecté, objectif de
+  service, heures réellement placées.
+
+### Répartition et ajustements
+
+- Par professeur : matière, salle personnelle, classes attribuées, résumé par niveau
+  (« 2 classes de 6e + 2 classes de 4e »), service, écart à la cible, alerte.
+- Attribuer une classe précise (l'attribution devient **fixée**), transférer, retirer,
+  fixer / libérer (🔒) ; souhait « n classes d'un niveau » (distinct d'une attribution
+  nominative ; vérifié face aux classes disponibles et au maximum, refus expliqué ;
+  appliqué au recalcul) ; ajouter un professeur (avec sa salle) ; renommer professeur et
+  salle ; supprimer un professeur avec réattribution (à un collègue ou automatique) —
+  les cours ne sont jamais effacés.
+- Recalcul avec aperçu (attributions modifiées, professeurs à créer, cours déjà placés
+  qui changeraient de professeur, explications) puis application ; les attributions
+  fixées et celles des cours verrouillés ne changent jamais ; aucun professeur supprimé ;
+  pas de doublon (noms « Matière n » uniques, un professeur par enseignement).
+- Toutes ces modifications sont annulables.
+
+### Nombre de classes après création
+
+- « Classes » : nouveaux nombres par niveau → aperçu : classes ajoutées (noms suivants)
+  ou retirées (les dernières du niveau, avec leurs cours), besoins modifiés, nouvelles
+  attributions proposées, professeurs à créer. Application en une action annulable :
+  noms, salles et attributions existantes conservés ; aucun professeur supprimé ;
+  emplois du temps existants inchangés (les cours des classes retirées sont supprimés
+  après confirmation ; refus si des cours verrouillés en dépendent) ; les nouvelles
+  classes sont à générer.
+
+### Compatibilité
+
+Les projets existants s'ouvrent sans réorganisation de leurs professeurs ni de leurs
+affectations (plage de service par défaut, aucune affectation fixée, aucun souhait) ;
+la répartition n'est recalculée que sur demande. Migration SQLite 7, format JSON 7.
 
 ## Classes
 

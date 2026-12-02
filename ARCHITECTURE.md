@@ -248,6 +248,31 @@ projet.
 - Coût mesuré (`bench/results/groupes-30s.md`) : mêmes solutions que la V2.2 sur les
   jeux sans groupes, temps +10 à +30 %.
 
+### Parcours simplifié : `staffing.rs`
+
+- Données : `Settings.staffing` (plage de service), `Class.fixed_assignments`,
+  `Teacher.level_wishes` (migration SQLite 7, format JSON 7).
+- Répartition matière par matière : blocs = enseignements (volume moyen) ; professeurs
+  de la matière = « bacs » avec leur charge conservée (autres matières, attributions
+  fixées ou des cours verrouillés, ou toutes en mode `keep_existing`). Nombres de
+  professeurs essayés de ⌊T/18h⌋ à ⌈T/21h⌉ (jamais moins que les professeurs existants).
+  **Solveur exact par motifs** : les blocs ne prennent que quelques sortes (volume, et
+  niveau seulement s'il existe des souhaits) ; pour chaque professeur, un motif (nombre
+  de blocs de chaque sorte) dans [min, max] et conforme aux souhaits ; professeurs
+  identiques en ordre non croissant (pas de symétrie), états réfutés mémorisés, motifs
+  proches de la charge moyenne d'abord, budget de 200 000 nœuds (au-delà : explication
+  « limite de recherche », jamais une fausse preuve). Puis les blocs de chaque sorte sont
+  distribués par niveau et dans l'ordre des classes.
+- Repli : remplissage glouton qui complète d'abord les services presque pleins, ne
+  dépasse jamais le maximum et crée un professeur seulement si un bloc ne tient nulle
+  part.
+- `plan_staffing` (aperçu, rien n'est modifié), `apply_plan` (crée professeurs + salles
+  personnelles, affectations hors attributions fixées), `staffing_report` (bilan),
+  `simple_project` / `simple_preview`, ajustements, `class_count_preview` /
+  `apply_class_counts`. Interface : `ProjectsScreen` (assistant et tableau de bord),
+  `StaffingScreen`, `ClassesScreen` (nombre de classes), `Steps`, navigation en deux
+  groupes dans `App.tsx`.
+
 ## Historique (annuler / rétablir)
 
 `edt-app` conserve, pour le projet ouvert, deux piles d'états complets du projet
