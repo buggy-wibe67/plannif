@@ -140,6 +140,12 @@ fn verrous_respectes_par_l_amelioration() {
     let rep = validate(&q);
     assert_eq!(rep.status, PlanningStatus::Complete);
     assert!(rep.teachers_ready);
+    // Contraintes du profil initial, après amélioration.
+    assert!(q.lessons.iter().all(|l| l.start >= 8 * 60 && l.end() <= 17 * 60), "cours entre 08h00 et 17h00");
+    assert!(q.lessons.iter().filter(|l| l.duration == 90).all(|l| l.end() == 11 * 60 + 30), "séances de 90 min terminant à 11h30");
+    assert!(q.lessons.iter().filter(|l| l.day == 2).all(|l| l.end() <= 12 * 60), "mercredi après-midi fermé");
+    assert!(q.lessons.iter().any(|l| l.weeks != WeekPattern::Both), "semaines paires / impaires utilisées");
+    assert!(rep.lunches.iter().all(|b| b.end - b.start >= 90 && b.start >= 11 * 60 && b.end <= 13 * 60 + 30));
 }
 
 #[test]

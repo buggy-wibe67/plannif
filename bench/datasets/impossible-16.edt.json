@@ -78,7 +78,8 @@
           "spread_days": 2,
           "day_balance": 1,
           "subject_spread": 4,
-          "splits": 3
+          "splits": 3,
+          "week_balance": 2
         }
       },
       "teacher_lunch": {

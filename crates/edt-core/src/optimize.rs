@@ -5,8 +5,9 @@
 //! sont déplacés ou échangés tant que le score pondéré des préférences
 //! ([`crate::metrics`]) diminue, par recuit simulé à graine fixe :
 //!
-//! - **déplacement** d'une séance vers un autre créneau autorisé (même durée, même
-//!   occurrence : le volume de chaque semaine est inchangé) ;
+//! - **déplacement** d'une séance vers un autre créneau autorisé (même durée ; une séance
+//!   d'une seule semaine peut passer de paire à impaire et inversement : le volume du
+//!   cycle est inchangé) ;
 //! - **échange** de deux séances de même durée et même occurrence d'une classe.
 //!
 //! Chaque mouvement est d'abord vérifié contre les contraintes obligatoires (créneaux
@@ -26,7 +27,7 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 
 use crate::generator::GenerationControl;
-use crate::metrics::{balance_slots, bits, class_day_score, day_geoms, day_stats, teacher_day_score, DayGeom};
+use crate::metrics::{balance_slots, bits, class_day_score, day_geoms, day_stats, teacher_day_score, week_excess_slots, DayGeom};
 use crate::model::*;
 use crate::time::Minutes;
 
@@ -120,6 +121,8 @@ enum Key {
     ClassWeek(usize, usize),
     /// Fractionnements d'un enseignement (classe, matière) sur le cycle.
     ClassSubject(usize, usize),
+    /// Équilibre paire / impaire d'une classe.
+    ClassBalance(usize),
 }
 
 struct State<'a> {
@@ -129,6 +132,7 @@ struct State<'a> {
     ns: usize,
     geoms: Vec<DayGeom>,
     caps: Vec<u32>,
+    week_tolerance: Minutes,
     class_lunch_min: u32,
     teacher_lunch_min: u32,
     lunch: Lunch,
@@ -168,6 +172,10 @@ impl State<'_> {
                 let loads: Vec<u32> = (0..self.nd).map(|d| self.cocc[c][w][d].count_ones()).collect();
                 self.w.day_balance as u64 * balance_slots(&loads, &self.caps) as u64
             }
+            Key::ClassBalance(c) => {
+                let load = |w: usize| -> u32 { (0..self.nd).map(|d| self.cocc[c][w][d].count_ones()).sum() };
+                self.w.week_balance as u64 * week_excess_slots(load(0), load(1), self.week_tolerance, self.step) as u64
+            }
             Key::ClassSubject(c, s) => match self.min_sess[c * self.ns + s] {
                 Some(min) => self.w.splits as u64 * self.sess[c * self.ns + s].saturating_sub(min) as u64,
                 None => 0,
@@ -181,6 +189,7 @@ impl State<'_> {
             return;
         }
         out.push(Key::ClassSubject(l.class, l.subj));
+        out.push(Key::ClassBalance(l.class));
         for &w in wk(l.weeks) {
             out.push(Key::ClassDay(l.class, w, l.di));
             out.push(Key::ClassWeek(l.class, w));
@@ -333,6 +342,7 @@ pub(crate) fn optimize(req: OptRequest) -> OptOutput {
         nd,
         ns,
         caps,
+        week_tolerance: s.preferences.week_balance_tolerance,
         class_lunch_min: (s.lunch.min_duration / step).max(1),
         teacher_lunch_min: (s.teacher_lunch.min_duration / step).max(1),
         lunch: Lunch { window, min_slots: (s.lunch.min_duration / step).max(1) },
@@ -451,6 +461,7 @@ pub(crate) fn optimize(req: OptRequest) -> OptOutput {
     // Score initial (toutes les clés de la composante).
     let mut all_keys = vec![];
     for c in 0..nc {
+        all_keys.push(Key::ClassBalance(c));
         for sx in 0..ns {
             all_keys.push(Key::ClassSubject(c, sx));
         }
@@ -580,17 +591,23 @@ pub(crate) fn optimize(req: OptRequest) -> OptOutput {
                     (true, d, s0, nd2, weeks)
                 }
                 (None, _) => {
-                    // L'occurrence (toutes / paire / impaire) est conservée : l'équilibre
-                    // entre les semaines n'est pas modifié.
+                    // Une séance d'une seule semaine peut changer de semaine (paire ↔
+                    // impaire) : le volume du cycle est inchangé.
                     let list = &cands[&(sx, dur)];
                     if list.is_empty() {
                         continue;
                     }
                     let (d, s0) = list[rng.below(list.len())];
-                    if (d, s0) == (old_i.1, old_i.2) {
+                    let flip = weeks != WeekPattern::Both && rng.below(4) == 0;
+                    let nw = match (flip, weeks) {
+                        (true, WeekPattern::Even) => WeekPattern::Odd,
+                        (true, WeekPattern::Odd) => WeekPattern::Even,
+                        _ => weeks,
+                    };
+                    if (d, s0, nw) == (old_i.1, old_i.2, old_i.4) {
                         continue;
                     }
-                    (true, d, s0, dur, weeks)
+                    (true, d, s0, dur, nw)
                 }
             };
             // Retrait, repositionnement, vérification des contraintes obligatoires.
@@ -637,6 +654,7 @@ pub(crate) fn optimize(req: OptRequest) -> OptOutput {
                 Key::TeacherDay(a, b, c) => (1, a, b, c),
                 Key::ClassWeek(a, b) => (2, a, b, 0),
                 Key::ClassSubject(a, b) => (3, a, b, 0),
+                Key::ClassBalance(a) => (4, a, 0, 0),
             });
             keys.dedup();
             let mut old_sum = 0u64;

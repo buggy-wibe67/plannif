@@ -2,7 +2,6 @@
   {
     "errors": 0,
     "first_complete_ms": 2,
-    "limit_ms": 30000,
     "metrics": {
       "class_amplitude": {
         "average_minutes": 378,
@@ -22,7 +21,8 @@
         "splits": 15,
         "spread_days": 330,
         "subject_spread": 48,
-        "teacher_gaps": 306
+        "teacher_gaps": 306,
+        "week_balance": 0
       },
       "placed_minutes": 12360,
       "remaining_minutes": 0,
@@ -50,7 +50,6 @@
   {
     "errors": 0,
     "first_complete_ms": 12,
-    "limit_ms": 30000,
     "metrics": {
       "class_amplitude": {
         "average_minutes": 378,
@@ -70,12 +69,13 @@
         "splits": 96,
         "spread_days": 630,
         "subject_spread": 320,
-        "teacher_gaps": 960
+        "teacher_gaps": 960,
+        "week_balance": 80
       },
       "placed_minutes": 49440,
       "remaining_minutes": 0,
       "same_day_repeats": 80,
-      "score": 2689,
+      "score": 2769,
       "spread_days": 47,
       "spread_minutes": 9450,
       "teacher_amplitude": {
@@ -92,13 +92,12 @@
     },
     "outcome": "complete",
     "set": "specialises-16",
-    "total_ms": 359,
+    "total_ms": 361,
     "validator_penalty": 577
   },
   {
     "errors": 0,
     "first_complete_ms": 31,
-    "limit_ms": 30000,
     "metrics": {
       "class_amplitude": {
         "average_minutes": 375,
@@ -118,12 +117,13 @@
         "splits": 240,
         "spread_days": 1052,
         "subject_spread": 724,
-        "teacher_gaps": 2082
+        "teacher_gaps": 2082,
+        "week_balance": 176
       },
       "placed_minutes": 111240,
       "remaining_minutes": 0,
       "same_day_repeats": 181,
-      "score": 5404,
+      "score": 5580,
       "spread_days": 103,
       "spread_minutes": 15780,
       "teacher_amplitude": {
@@ -140,13 +140,12 @@
     },
     "outcome": "complete",
     "set": "specialises-36",
-    "total_ms": 771,
+    "total_ms": 776,
     "validator_penalty": 1209
   },
   {
     "errors": 0,
     "first_complete_ms": null,
-    "limit_ms": 30000,
     "metrics": {
       "class_amplitude": {
         "average_minutes": 120,
@@ -166,7 +165,8 @@
         "splits": 0,
         "spread_days": 0,
         "subject_spread": 0,
-        "teacher_gaps": 0
+        "teacher_gaps": 0,
+        "week_balance": 0
       },
       "placed_minutes": 960,
       "remaining_minutes": 48480,

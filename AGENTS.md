@@ -37,7 +37,15 @@ dans `ARCHITECTURE.md`, l'état vérifié dans `HANDOFF.md`, les tâches dans `T
   au `registry()`, ajouter un test. Une préférence (`Soft`) ne doit jamais produire de
   `Severity::Error`.
 - Nouvelle commande : l'ajouter dans `AppService::dispatch` (`crates/edt-app`), puis dans
-  `ui/src/api/client.ts`. Rien à modifier dans `src-tauri`.
+  `ui/src/api/client.ts`. Rien à modifier dans `src-tauri`. Une commande qui modifie le
+  projet passe par `state_json(libellé, …)` : elle devient une action annulable.
+- Préférences : définies une seule fois dans `edt_core::metrics` (indicateurs et score),
+  utilisées par l'optimisation (`optimize`) avec les mêmes fonctions par journée. Une
+  nouvelle préférence pondérée : poids dans `PreferenceWeights`, calcul dans `metrics`
+  **et** clé correspondante dans `optimize`, test de cohérence du score.
+- Le générateur ne doit jamais présenter une proposition partielle comme complète, ni
+  une estimation comme une preuve d'impossibilité ; une composante n'est bloquée que par
+  une preuve.
 - Schéma SQLite : **ajouter** une migration à la fin de `MIGRATIONS` (`crates/edt-store`) ;
   ne jamais modifier une migration publiée.
 - Format JSON : incrémenter `FORMAT_VERSION` et ajouter une étape dans `format::migrate`.
@@ -59,6 +67,7 @@ dans `ARCHITECTURE.md`, l'état vérifié dans `HANDOFF.md`, les tâches dans `T
 cargo fmt --all
 cargo test --workspace --exclude edt-college
 npm run build
+npm run test:e2e        # interface (Playwright, base temporaire)
 ```
 
 `src-tauri` (`edt-college`) nécessite les bibliothèques système WebKitGTK sous Linux

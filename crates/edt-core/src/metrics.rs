@@ -26,7 +26,8 @@
 //! - **Équilibre des journées** (classes) : écart, sur chaque semaine, entre la charge de
 //!   chaque jour et une répartition proportionnelle aux créneaux ouverts du jour
 //!   (le mercredi après-midi fermé compte donc pour une demi-journée).
-//! - **Équilibre des semaines** : |charge paire − charge impaire| par classe.
+//! - **Équilibre des semaines** : |charge paire − charge impaire| par classe ; le score ne
+//!   compte que l'écart au-delà de la tolérance des paramètres.
 //! - **Même matière le même jour** : séances au-delà de la première d'une matière, par
 //!   classe, jour et semaine.
 //! - **Fractionnement** : nombre de séances sur le cycle au-delà du minimum nécessaire pour
@@ -229,6 +230,12 @@ pub struct ScoreParts {
     pub day_balance: u64,
     pub subject_spread: u64,
     pub splits: u64,
+    pub week_balance: u64,
+}
+
+/// Écart entre les semaines compté dans le score (créneaux au-delà de la tolérance).
+pub fn week_excess_slots(even: u32, odd: u32, tolerance: Minutes, step: Minutes) -> u32 {
+    (even.abs_diff(odd) * step).saturating_sub(tolerance) / step.max(1)
 }
 
 /// Indicateurs de qualité d'un planning.
@@ -347,6 +354,8 @@ fn quality_impl(project: &Project, w: &PreferenceWeights, include_teachers: bool
             parts.day_balance += w.day_balance as u64 * dev as u64;
         }
         m.week_imbalance_minutes += week_load[0].abs_diff(week_load[1]) * step;
+        parts.week_balance +=
+            w.week_balance as u64 * week_excess_slots(week_load[0], week_load[1], s.preferences.week_balance_tolerance, step) as u64;
         // Volumes et fractionnements.
         for subject in &project.subjects {
             let expected = project.cycle_expected(class, subject);
@@ -381,7 +390,13 @@ fn quality_impl(project: &Project, w: &PreferenceWeights, include_teachers: bool
     }
     m.class_amplitude = amplitude(&class_spans);
     m.teacher_amplitude = amplitude(&teacher_spans);
-    m.score = parts.class_gaps + parts.teacher_gaps + parts.spread_days + parts.day_balance + parts.subject_spread + parts.splits;
+    m.score = parts.class_gaps
+        + parts.teacher_gaps
+        + parts.spread_days
+        + parts.day_balance
+        + parts.subject_spread
+        + parts.splits
+        + parts.week_balance;
     m.parts = parts;
     m
 }

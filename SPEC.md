@@ -1,4 +1,4 @@
-# Spécification fonctionnelle (V2)
+# Spécification fonctionnelle (V2.1)
 
 Logiciel de création et de gestion des emplois du temps d'un collège français. Hors ligne,
 sans compte, interface en français.
@@ -203,6 +203,15 @@ enregistré comme **« Complet (classes seules) »**, jamais comme complet avec 
   conservée. Un dépassement de volume est refusé.
 - Verrouillage par cours ou pour toute la classe ; un cours verrouillé ne peut être ni
   déplacé ni supprimé avant déverrouillage (`COURS_VERROUILLE`).
+- **Annuler / rétablir** (V2.1) : boutons ↶ / ↷ et Ctrl+Z, Ctrl+Maj+Z ou Ctrl+Y (hors
+  champs de saisie). Toute modification effective du projet ouvert est une action :
+  cours (création, modification, déplacement, suppression), verrouillage et
+  déverrouillage, affectations, classes, matières, professeurs, paramètres. L'acceptation
+  d'une génération est **une seule** action. Une modification refusée n'est pas une
+  action. L'historique (100 actions) est propre au projet ouvert : conservé par
+  l'enregistrement, vidé à l'ouverture, la création ou la fermeture d'un projet. Annuler
+  restaure l'état complet du projet ; la validation est recalculée ; « non enregistré »
+  reflète la différence avec l'état enregistré.
 
 ## Génération
 
@@ -227,16 +236,63 @@ enregistré comme **« Complet (classes seules) »**, jamais comme complet avec 
 - Le planning existant reste inchangé jusqu'à **Accepter** ; aperçu possible ; refus si le
   projet a été modifié entre-temps (`PROJET_MODIFIE`).
 - Résultats distingués : solution complète valide ; proposition partielle (heures non
-  placées, impossibilité démontrée) ; impossibilité démontrée ; limite de temps atteinte
-  sans solution complète (« ce n'est pas une preuve d'impossibilité ») ; annulation.
+  placées, impossibilité démontrée, ou classes exclues d'une génération partielle) ;
+  impossibilité démontrée ; limite de temps atteinte sans solution complète (« ce n'est
+  pas une preuve d'impossibilité ») ; annulation. Une proposition partielle n'est jamais
+  présentée comme une solution complète.
 - Toute proposition est vérifiée par le validateur indépendant avant d'être présentée.
+
+### Composantes bloquées et génération partielle (V2.1)
+
+- Une **composante** regroupe les classes liées par des professeurs communs. Les
+  contrôles des professeurs (`CAPACITE_PROFESSEUR`, `PROF_AUCUN_CRENEAU`,
+  `AFFECTATION_INCOMPATIBLE`) ne bloquent plus toute la génération : ils bloquent la
+  composante des classes du professeur. Seules des **preuves** bloquent (charge
+  supérieure au nombre de créneaux disponibles et libres, aucune séance possible…) ; une
+  charge égale aux disponibilités n'est pas une impossibilité.
+- Sans demande explicite, une composante bloquée arrête la génération : aucune
+  proposition, le résultat indique les classes et professeurs concernés, la charge
+  attendue et les disponibilités (ouvertes, indisponibles, libres), et si d'autres
+  composantes sont générables (« Lancer la génération partielle »).
+- **Génération partielle** (`allow_partial`) : les autres composantes sont générées ; les
+  classes exclues gardent **leur planning actuel à l'identique** (cours verrouillés ou
+  non) si la proposition est acceptée. Le résultat est « proposition partielle »,
+  avec les classes exclues et les heures non placées.
+
+### Amélioration des préférences (V2.1)
+
+- Après une solution complète (toutes les composantes recherchées), le temps restant de
+  la limite sert à l'améliorer : déplacements, échanges et fusions de séances, sans
+  jamais violer une contrainte obligatoire ni toucher aux cours verrouillés ou aux
+  autres classes. Une séance d'une seule semaine peut passer de paire à impaire (volume
+  du cycle inchangé).
+- Préférences pondérées (Paramètres, poids entiers ≥ 0) : trous des classes, trous des
+  professeurs, journées inutilement étalées, équilibre des journées des élèves, même
+  matière le même jour, fractionnements (EPS…), écart paire / impaire au-delà de la
+  tolérance. Définitions : voir
+  `crates/edt-core/src/metrics.rs` (un trou est une période libre entre deux cours,
+  hors pause déjeuner et créneaux fermés ; l'amplitude va du premier au dernier cours ;
+  une journée sans cours n'a pas d'amplitude).
+- La meilleure solution complète est conservée ; à poids identiques, la proposition
+  n'a jamais un score moins bon que la première solution complète (contrôle final,
+  sinon la première solution est proposée). Aucun « optimum » n'est annoncé.
+- La limite de temps couvre recherche et amélioration. Interrompue par la limite, une
+  solution complète reste une solution complète (amélioration « interrompue »). Annulée
+  pendant l'amélioration, la meilleure proposition reste consultable, sans être
+  appliquée.
+- L'aperçu compare le planning actuel et la proposition : erreurs obligatoires, heures
+  placées et restantes, trous, amplitudes, journées étalées, répartition, score.
+- Changer, fermer ou supprimer le projet ouvert annule et libère les générations ; le
+  résultat d'une génération d'un autre projet n'est jamais affiché ni appliqué. Rejeter
+  une proposition ne modifie ni le projet ouvert ni les projets enregistrés.
 
 ## Données
 
 - Sauvegarde locale SQLite, réouverture, duplication, suppression.
-- Export / import JSON versionné (format 2 : classes, affectations, matières,
-  professeurs, paramètres, cours, occurrences, verrous). Les fichiers au format 1 (V1)
-  sont migrés : aucun professeur, cours et paramètres conservés. Une erreur d'import
+- Export / import JSON versionné (format 3 : classes, affectations, matières,
+  professeurs, paramètres dont poids des préférences, cours, occurrences, verrous). Les
+  fichiers au format 1 (V1) sont migrés : aucun professeur, cours et paramètres
+  conservés ; format 2 : poids par défaut. Une erreur d'import
   n'écrase pas le projet ouvert ; l'import crée un nouveau projet.
 - Base SQLite : migrations 2 (professeurs) et 3 (affectations) ; une base V1 est migrée à
   l'ouverture, ses projets restent utilisables en mode « classes seules ».

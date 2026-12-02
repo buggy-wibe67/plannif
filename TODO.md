@@ -2,30 +2,45 @@
 
 ## À vérifier (non testé à ce jour)
 
-- [ ] Compilation et exécution sous **Windows** et **macOS** (seul Linux a été testé).
-- [ ] `npm run tauri build` en V2 (le paquet .deb n'a été produit qu'en V1 ; en V2 seule
-      la compilation debug et le lancement de la fenêtre ont été vérifiés).
-- [ ] Boîte de dialogue native d'export dans la fenêtre Tauri.
-- [ ] Comportement du générateur sur des établissements réels (services très chargés,
-      nombreuses indisponibilités) : seules les configurations du banc d'essai ont été
-      mesurées.
+- [ ] Sur le poste de développement (Debian 13) : `cargo test`, `npm run test:e2e`,
+      lancement de la fenêtre Tauri, export JSON par la **boîte de dialogue native** puis
+      réimportation, redémarrage et réouverture, `npm run tauri build` (paquet .deb).
+      Tout cela a été vérifié dans l'environnement cloud de développement (Ubuntu 24.04,
+      voir `HANDOFF.md`), pas encore sur le poste.
+- [ ] Compilation avec Rust 1.93.1 (version du poste) : la V2.1 n'a été compilée qu'avec
+      Rust 1.97 ; aucune API récente n'a été utilisée volontairement.
+- [ ] Compilation et exécution sous **Windows** et **macOS**.
+- [ ] Mesures de qualité sur le poste cible (`bench/README.md`) ; elles n'ont été faites
+      que dans l'environnement cloud.
+- [ ] Comportement sur des établissements réels (services très chargés, nombreuses
+      indisponibilités) : seuls les jeux de `bench/` ont été mesurés.
 
-## V2 — améliorations possibles
+## Fait en V2.1
 
-- [ ] Qualité des propositions en mode « avec professeurs » (pénalité de préférences ~5×
-      celle du mode classes seules) : recherche locale après génération, préférences des
-      professeurs (trous, nombre de demi-journées).
+- [x] Capacité des professeurs par composante ; génération partielle explicite.
+- [x] Cycle de vie des générations (changement / fermeture de projet, résultats d'un
+      autre projet ignorés).
+- [x] Amélioration des préférences après une solution complète (poids configurables).
+- [x] Comparaison planning actuel / proposition dans l'aperçu.
+- [x] Annuler / rétablir.
+- [x] Tests automatisés de l'interface (Playwright).
+- [x] Nettoyage des générations terminées non acceptées.
+
+## Améliorations possibles
+
+- [ ] Préférences propres à chaque professeur (demi-journées libres, jour sans cours).
+- [ ] Amélioration : changer l'occurrence (paire ↔ impaire) en tenant compte de
+      l'équilibre des semaines ; découper une séance longue si utile.
 - [ ] Apprentissage de conflits / retour arrière non chronologique, ou solveur CP-SAT, si
       les grandes composantes très contraintes atteignent la limite de temps.
-- [ ] Capacité « avec professeurs » par composante plutôt que globale (aujourd'hui une
-      surcharge d'un professeur bloque toute la génération).
+- [ ] Génération partielle : proposer aussi une proposition maximale pour les classes
+      exclues (aujourd'hui leur planning actuel est conservé tel quel).
 - [ ] Ajout d'un cours depuis la vue professeur (choix de la classe dans le formulaire).
 - [ ] Copier les disponibilités d'un professeur à un autre ; saisie par demi-journée.
-- [ ] Annuler / rétablir ; impression / export PDF par classe et par professeur.
-- [ ] Tests automatisés de l'interface (Playwright).
-- [ ] Nettoyage des tâches de génération terminées non acceptées.
+- [ ] Impression / export PDF par classe et par professeur.
+- [ ] Historique : regrouper les modifications successives d'un même champ.
 
-## Versions suivantes (hors V2)
+## Versions suivantes (hors V2.1)
 
 - [ ] Enseignements partagés entre plusieurs professeurs (co-intervention, alternance).
 - [ ] Salles (capacité, spécialisées : sciences, EPS, technologie).

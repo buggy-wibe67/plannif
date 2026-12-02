@@ -189,11 +189,13 @@ pub struct PreferenceWeights {
     pub subject_spread: u32,
     /// Par séance de plus que le minimum nécessaire (fractionnement, ex. EPS en 1h).
     pub splits: u32,
+    /// Par demi-heure d'écart entre semaine paire et impaire au-delà de la tolérance.
+    pub week_balance: u32,
 }
 
 impl Default for PreferenceWeights {
     fn default() -> Self {
-        PreferenceWeights { class_gaps: 6, teacher_gaps: 3, spread_days: 2, day_balance: 1, subject_spread: 4, splits: 3 }
+        PreferenceWeights { class_gaps: 6, teacher_gaps: 3, spread_days: 2, day_balance: 1, subject_spread: 4, splits: 3, week_balance: 2 }
     }
 }
 

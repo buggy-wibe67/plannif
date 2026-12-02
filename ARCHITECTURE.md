@@ -46,7 +46,10 @@
 | `validate` | `validate(&Project) -> Report` : problèmes, état (complet / incomplet / invalide), volumes par classe et matière (paire, impaire, moyenne, cycle, restant), pauses déjeuner affichées (journées complètes seulement), pénalité de préférences, services des professeurs (affecté / placé), enseignements sans professeur, `teachers_ready`. `check_locked_preserved`. |
 | `ops` | Opérations d'édition. Les modifications de cours passent par `guarded()` : appliquées sur une copie, revalidées, **refusées si une nouvelle violation obligatoire apparaît** (le projet reste intact). |
 | `precheck` | Contrôles préalables (`precheck_mode`) : paramètres, matières sans durée, volumes non alignés ou non atteignables, capacité d'une matière à fin imposée, capacité horaire de la classe, cours verrouillés incohérents (aussi entre classes) ; en mode professeurs : affectations manquantes / incompatibles, charge face aux disponibilités, séances impossibles. |
-| `generator` | Moteur de recherche (ci-dessous). |
+| `generator` | Moteur de recherche (ci-dessous) : phase 1 recherche, phase 2 amélioration, assemblage et vérification. |
+| `metrics` | Indicateurs de qualité (trous, amplitude, étalement, équilibre, répétitions, fractionnements) et score pondéré par `PreferenceWeights`. Fonctions par journée partagées avec `optimize`. |
+| `optimize` | Recuit simulé à graine fixe sur une solution complète d'une composante (déplacement, échange, fusion), contraintes obligatoires vérifiées à chaque mouvement sur masques de bits, meilleure solution conservée. |
+| `benchsets` | Jeux de mesure reproductibles (`bench/`). Réservé aux mesures et aux tests. |
 | `format` | JSON versionné (`format`, `format_version`, `project`), migrations, contrôle d'intégrité à l'import. |
 
 ### Ajouter une contrainte
@@ -107,14 +110,58 @@ couplées. Options étudiées :
 - `teachers_complete` n'est vrai qu'en mode « avec professeurs » avec des affectations
   complètes et compatibles pour le périmètre.
 
-Résultats : `complete`, `partial` (impossibilité démontrée + heures non placées),
-`infeasible`, `time_limit` (jamais présenté comme une preuve), `cancelled`,
-`internal_error`.
+Résultats : `complete`, `partial` (impossibilité démontrée + heures non placées, ou
+classes exclues d'une génération partielle), `infeasible`, `time_limit` (jamais présenté
+comme une preuve), `cancelled` (avec la meilleure proposition si l'annulation a lieu
+pendant l'amélioration), `internal_error`.
 
-Exécution : `AppService::start_generation` lance un fil dédié ; l'interface interroge
-`generation_status` toutes les 250 ms ; `cancel_generation` positionne un drapeau
-atomique consulté tous les 128 nœuds. Le projet n'est modifié que par
-`accept_proposal`.
+### V2.1 : composantes bloquées, amélioration
+
+- `precheck` range les problèmes des professeurs par professeur (`per_teacher`) et
+  détaille les surcharges (`TeacherCapacity`). Une composante est **bloquée** si une de
+  ses classes ou un de ses professeurs a une erreur de contrôle préalable. Sans
+  `allow_partial`, le résultat liste `excluded` et `partial_available` ; avec, les
+  composantes bloquées ne sont pas recherchées et leurs cours actuels sont conservés
+  (`kept`).
+- **Phase 1** : recherche d'une solution complète par composante (inchangée, sans
+  l'ancienne boucle d'amélioration par redémarrages). `first_complete_ms` mesure le temps
+  jusqu'à la première solution complète.
+- **Phase 2** : `optimize` sur chaque composante complète, avec une part du temps restant
+  proportionnelle à sa taille et un budget d'itérations (`optimization_effort`,
+  50 000 par séance par défaut). Le refroidissement suit le budget, ou le temps si la
+  limite est plus contraignante. Le score interne est exactement celui de
+  `metrics::quality` (test `amelioration_conserve_la_meilleure_solution…`). En mode
+  « classes seules », les professeurs sont ignorés (ni contraintes, ni préférences).
+- **Garde-fou** : la proposition améliorée est revalidée ; si elle introduit une
+  violation ou un score supérieur à la première solution, la première solution est
+  proposée (`optimization.reverted`).
+- `comparison` (actuel / proposition) est calculée par le moteur pour l'aperçu.
+- `edt-core` est compilé en `opt-level = 3` même en profil de développement (tests,
+  `tauri dev`).
+
+Exécution : `AppService::start_generation_with` lance un fil dédié ; l'interface
+interroge `generation_status` toutes les 250 ms (phase `search` / `optimize`) ;
+`cancel_generation` positionne un drapeau atomique consulté tous les 128 nœuds (1 024
+itérations en amélioration). Le projet n'est modifié que par `accept_proposal`.
+
+Cycle de vie (V2.1) : une seule génération à la fois ; toutes les tâches sont annulées et
+libérées à l'ouverture, la création, la fermeture ou la suppression du projet ouvert et
+au lancement d'une nouvelle génération. `generation_status` et `accept_proposal`
+refusent une tâche d'un autre projet (`GENERATION_AUTRE_PROJET`) et la libèrent ;
+`accept_proposal` refuse aussi un projet modifié depuis le lancement (`PROJET_MODIFIE`,
+y compris après annuler / rétablir). L'interface oublie la tâche au changement de
+projet.
+
+## Historique (annuler / rétablir)
+
+`edt-app` conserve, pour le projet ouvert, deux piles d'états complets du projet
+(`HistoryEntry` : libellé + projet avant l'action), limitées à 100 entrées. Toute
+commande passant par `mutate` (avec un libellé) et `accept_proposal` empile l'état
+précédent si le projet change ; une nouvelle action vide « rétablir ». `undo` / `redo`
+échangent l'état et incrémentent `revision`. `dirty` = projet différent du dernier état
+enregistré ou ouvert (`saved`). Choix d'instantanés complets plutôt que d'opérations
+inverses : simple, sûr (toute commande est couverte, validation recalculée), coût
+mémoire acceptable (quelques Mo pour 100 états d'un collège de 40 classes).
 
 ## Persistance
 
@@ -127,8 +174,8 @@ atomique consulté tous les 128 nœuds. Le projet n'est modifié que par
 - Enregistrement = transaction qui remplace le projet complet.
 - Migrations : liste ordonnée `MIGRATIONS`, version dans `PRAGMA user_version` ; une base
   créée par une version plus récente est refusée.
-- Export / import JSON versionné (`format_version` = 2 ; migration 1 → 2 : aucun
-  professeur, paramètres conservés). L'import crée **un nouveau projet**
+- Export / import JSON versionné (`format_version` = 3 ; migration 1 → 2 : aucun
+  professeur, paramètres conservés ; 2 → 3 : poids des préférences par défaut). L'import crée **un nouveau projet**
   enregistré ; il ne touche jamais le projet ouvert.
 
 ## Interface
@@ -141,6 +188,8 @@ atomique consulté tous les 128 nœuds. Le projet n'est modifié que par
 - Glisser-déposer implémenté avec les événements pointeur (fiable dans les webviews ;
   `dragDropEnabled: false` dans `tauri.conf.json`).
 - Aucun appel réseau externe ; fonctionne hors ligne.
+- Tests d'interface : Playwright (`e2e/`, `playwright.config.ts`) contre `edt-devserver`
+  avec une base temporaire (`EDT_DATA_DIR` dans `os.tmpdir()`).
 
 ## Préparation web / mobile (non développée)
 

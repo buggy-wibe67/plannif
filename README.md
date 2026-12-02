@@ -1,10 +1,12 @@
-# EDT Collège — emplois du temps de collège (V2)
+# EDT Collège — emplois du temps de collège (V2.1)
 
 Application de bureau hors ligne pour créer et gérer les emplois du temps des classes d'un
 collège français : assistant de création, matières et volumes horaires, horaires et pause
 du midi, semaines paires / impaires, **professeurs** (matières, disponibilités,
 affectations, services), édition manuelle avec contrôle immédiat des contraintes,
-génération automatique coordonnée entre les classes, sauvegarde locale et échange JSON.
+génération automatique coordonnée entre les classes puis amélioration des préférences
+(trous, répartition), génération partielle explicite, annuler / rétablir, sauvegarde
+locale et échange JSON.
 
 - Moteur métier, validation et génération : **Rust** (`crates/edt-core`)
 - Application de bureau : **Tauri 2** (`src-tauri`)
@@ -85,17 +87,24 @@ edt-devserver` dans un terminal et `npm run dev:web` dans un autre (<http://loca
 ## Tests
 
 ```bash
+cargo fmt --all --check
 cargo test --workspace --exclude edt-college
-```
-
-```bash
 npm run build
 ```
 
-Mesure des performances du générateur :
+Tests automatisés de l'interface (Playwright, dans un navigateur, contre `edt-devserver`
+avec une base **temporaire** distincte : aucune donnée utilisateur n'est touchée) :
 
 ```bash
-cargo run --release -p edt-core --example bench
+npx playwright install chromium        # une fois (ou EDT_E2E_CHANNEL=chrome si Google Chrome est installé)
+npm run test:e2e
+```
+
+Mesures du générateur :
+
+```bash
+cargo run --release -p edt-core --example quality -- 30000   # qualité, jeux reproductibles (bench/)
+cargo run --release -p edt-core --example bench              # rapidité, configurations V2
 ```
 
 ## Démarrage rapide
@@ -109,10 +118,35 @@ cargo run --release -p edt-core --example bench
    glisser pour déplacer, « Générer… » (mode « classes seules » ou « avec professeurs »)
    pour une proposition à accepter ou rejeter.
 5. **Validation** : erreurs, conflits de professeurs (cliquables), heures restantes,
-   préférences. **Ctrl+S** pour enregistrer.
+   préférences. **Ctrl+S** pour enregistrer, **Ctrl+Z** / **Ctrl+Maj+Z** pour annuler /
+   rétablir.
 
 Un fichier de démonstration est aussi fourni : `demo/college-demo.edt.json` (Projets →
 Importer).
+
+## Qualité des propositions (V2.1)
+
+Jeux reproductibles de `bench/` (professeurs spécialisés partagés, mercredi après-midi
+fermé, indisponibilités, exceptions paire/impaire, cours verrouillés), mode « avec
+professeurs », **même limite de 30 s** avant et après. Mesures du 2026-12-02 dans
+l'environnement cloud de développement (Intel Xeon 2 vCPU) — à refaire sur le poste
+cible. Détail : `bench/results/`.
+
+| Jeu | Version | 1re solution | Total | Trous classes | Trous profs | Amplitude moy. classes | Écart paire/impaire | Même matière même jour | Fractionnements | Score |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 4 classes | V2 | 2 ms | 0,07 s | 5 (3h) | 44 (51h) | 6h18 | 2h | 12 | 5 | 800 |
+| 4 classes | V2.1 | 3 ms | 0,87 s | 0 | 0 | 6h36 | 3h | 1 | 3 | 34 |
+| 16 classes | V2 | 12 ms | 0,36 s | 29 (29h30) | 128 (160h) | 6h18 | 33h | 80 | 32 | 2 769 |
+| 16 classes | V2.1 | 13 ms | 2,7 s | 0 | 5 (3h30) | 6h33 | 9h | 13 | 16 | 213 |
+| 36 classes | V2 | 31 ms | 0,78 s | 50 (47h30) | 317 (347h) | 6h15 | 74h | 181 | 80 | 5 580 |
+| 36 classes | V2.1 | 31 ms | 5,9 s | 0 | 10 (6h30) | 6h31 | 18h | 26 | 25 | 424 |
+| 16 classes, 1 professeur surchargé | V2 | — | 0 s | génération entièrement bloquée, aucune proposition | | | | | | |
+| 16 classes, 1 professeur surchargé | V2.1 (partielle) | 6 ms | 1,5 s | 8 classes générées complètes, 8 exclues (planning actuel conservé) | | | | | | |
+
+Trous et écarts cumulés sur toutes les classes (ou tous les professeurs) et les deux
+semaines du cycle. Les propositions V2 ont été réévaluées avec les mêmes définitions
+(`--evaluate`). L'amplitude moyenne des classes, qui n'est pas dans le score, augmente
+légèrement (≈ +15 min). Le score pondéré n'est pas une preuve d'optimalité.
 
 ## Performances mesurées du générateur (V2)
 
@@ -137,13 +171,13 @@ résolue globalement.
 | avec professeurs + ½ journée indisponible par professeur | 16 | 25 | solution complète | 1,05 s |
 | avec professeurs + ½ journée indisponible par professeur | 40 | 64 | solution complète | 1,88 s |
 
-Une part importante du temps va à l'amélioration des préférences (budget borné). Ces
+Mesures V2 (avant l'amélioration V2.1). Ces
 chiffres ne valent que pour ces configurations : des services très chargés, des
 disponibilités réduites ou de nombreux cours verrouillés peuvent rendre la recherche
 beaucoup plus longue et atteindre la limite de temps — le résultat l'indique alors
 explicitement, **sans** le présenter comme une impossibilité. La qualité des
-préférences (trous, répartition) est nettement moins bonne en mode « avec professeurs »
-(pénalité ×5 environ). Le tableau complet est dans `HANDOFF.md`.
+préférences mesurée alors est remplacée par la section « Qualité des propositions
+(V2.1) » ci-dessus.
 
 ## Documentation
 

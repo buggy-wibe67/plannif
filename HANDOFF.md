@@ -1,132 +1,176 @@
 # HANDOFF — état vérifié et reprise
 
-Dernière mise à jour : 2026-12-01 (session Claude, V2 : déjeuner, professeurs, génération
-coordonnée).
+Dernière mise à jour : 2026-12-02 (session Claude, consolidation V2.1, branche
+`v2.1-consolidation`).
 
-## État
+## Point de départ constaté
 
-V2 fonctionnelle, livrée en commits distincts sur `main` :
+- `main` local = `origin/main` = `eeed46e` (« Documentation V2… »), aucun fichier suivi
+  modifié après ce commit sur le poste (comparaison des dates de modification ; la session
+  n'avait pas de terminal sur le poste).
+- Aucune branche `v2.1-consolidation`, ni locale ni distante.
+- Les commits **13eaabe, 2953d70, b9d7939** annoncés par une session précédente
+  **n'existent pas** (ni dans `.git` du poste, ni sur GitHub). Les corrections
+  correspondantes ont été réalisées et testées dans cette branche.
 
-1. Déjeuner : fenêtre 11h00–13h30, plus de notion de milieu de journée.
-2. Professeurs : modèle, SQLite (migration 2), JSON v2, écran.
-3. Affectations et services (migration 3), écran « Affectations ».
-4. Contraintes obligatoires des professeurs.
-5. Générateur coordonné, modes « classes seules » / « avec professeurs ».
-6. Interface : vue par professeur, conflits cliquables, mode de génération.
-7. Compatibilité V1 et démonstration avec professeurs partagés.
-8. Documentation et vérifications.
+## Où le travail a été fait (important)
 
-## Vérifié (réellement exécuté)
+La session n'avait **pas de terminal sur le poste** (seulement lecture/écriture de
+fichiers) et **pas d'accès en écriture à GitHub** (compte non connecté à Claude). Tout a
+été fait dans un clone du dépôt public, dans l'environnement cloud de la session :
+Ubuntu 24.04, Intel Xeon 2 vCPU, Rust **1.97.0**, Node **22.23.5**, Google Chrome for
+Testing 158, WebKitGTK 4.1 2.52. Les commits sont livrés sous forme de *git bundle*
+(voir la réponse de la session) ; **rien n'a été poussé**.
+
+## Commits de la branche
+
+1. `37450cc` Mesure : indicateurs de qualité, jeux reproductibles, mesures avant V2.1.
+2. `f8741ef` Génération partielle par composantes, amélioration des préférences, cycle de vie.
+3. `4f9d48c` Interface : comparaison dans l'aperçu, capacité, génération partielle, annuler/rétablir.
+4. Équilibre paire/impaire dans le score, réévaluation des mesures, documentation.
+
+## Vérifié (réellement exécuté, environnement cloud)
 
 | Vérification | Commande | Résultat |
 |---|---|---|
-| Tests Rust (62) | `cargo test --workspace --exclude edt-college` | tous réussis |
-| Typage + build interface | `npm run build` | OK |
+| Base de départ (avant modification) | `cargo fmt --all --check` ; `cargo test --workspace --exclude edt-college` ; `npm ci` ; `npm run build` | OK ; 62 tests réussis |
 | Formatage | `cargo fmt --all --check` | OK |
-| Application de bureau (debug) | `cargo build -p edt-college` | OK (Linux) |
-| Fenêtre Tauri V2 (debug + `vite` :1420) | `./target/debug/edt-college` | fenêtre ouverte ; projet de démonstration V2 créé via IPC (professeurs affichés dans les cours) |
-| Scénario complet dans l'interface (navigateur via `edt-devserver`) | voir ci-dessous | OK |
-| Mesures | `cargo run --release -p edt-core --example bench -- 60000` | tableau ci-dessous |
+| Tests Rust (80) | `cargo test --workspace --exclude edt-college` | tous réussis |
+| Typage + build interface | `npm run build` | OK |
+| Tests d'interface (5) | `EDT_E2E_CHANNEL=chrome npm run test:e2e` | 5 réussis (base temporaire `/tmp/edt-e2e-*`) |
+| Application de bureau (debug) | `cargo build --locked -p edt-college` | OK |
+| Paquet Linux | `npm run tauri build -- --bundles deb` | OK : `target/release/bundle/deb/EDT Collège_0.1.0_amd64.deb` (4,5 Mo) |
+| Lancement Tauri (release) | `target/release/edt-college` sous Xvfb, `HOME` temporaire, pilotage `xdotool` | fenêtre affichée ; projet de démonstration créé et généré via IPC (112 cours, « Complet ») |
+| Export JSON natif puis réimportation | « Exporter en JSON » → boîte d'enregistrement GTK → fichier écrit (39 Ko) ; « Importer (JSON) » → boîte d'ouverture GTK | nouveau projet importé (112 cours, « Complet ») |
+| Redémarrage et réouverture | relance de `edt-college` sur la même base | les deux projets relus depuis SQLite |
+| Mesures avant / après | `cargo run --release -p edt-core --example quality -- 30000` (et `--evaluate`) | `bench/results/` |
+| Clippy | `cargo clippy --workspace --exclude edt-college` | seulement des avertissements préexistants (`is_multiple_of`, types complexes) |
 
-### Scénario d'interface vérifié (navigateur, `edt-devserver`)
+### Non vérifié (à faire sur le poste)
 
-Nouveau projet (2 classes de 6e, mercredi après-midi libéré) → création de 3 professeurs
-dans l'écran Professeurs (Mme Martin FRA+HG, lundi 8h–10h indisponible ; M. Dupont
-MATH+SCI, exception semaine impaire vendredi 15h–16h30 ; Mme Petit LV1+AP+MUS+EPS) →
-affectations groupées dans l'écran Affectations (« Affectations complètes », services
-15h / 15h / 20h) → génération « avec professeurs », toutes les classes → « Solution
-complète valide avec professeurs » → aperçu (vue professeur) → acceptation →
-enregistrement → **redémarrage du serveur** → réouverture depuis l'écran Projets :
-49 cours, 3 professeurs, disponibilités et 16 affectations relues, état complet, 0 erreur.
+- **Sur le poste Debian 13** : rien n'a été exécuté sur le poste (tests, fenêtre,
+  paquet). Commandes au § « Commandes ».
+- **Rust 1.93.1** (version du poste) : compilation faite uniquement avec 1.97
+  (téléchargement de la chaîne 1.93.1 bloqué dans l'environnement cloud). Aucune API
+  récente n'a été utilisée volontairement ; `Cargo.lock` inchangé (tauri 2.12.x,
+  tauri-plugin-dialog 2.8.0 conservés).
+- Fenêtre Tauri, export natif, réimport et relance : vérifiés **dans l'environnement
+  cloud** (Ubuntu 24.04, écran virtuel), pas sur le poste Debian 13.
+- Windows, macOS.
+- Le paquet n'a pas été installé (consigne respectée).
 
-Aussi vérifiés : saisie graphique des disponibilités (toutes semaines, exceptions paire et
-impaire), affectation incompatible signalée avec boutons de correction, déplacement refusé
-avec explication dans la vue professeur, conflit d'indisponibilité créé en modifiant une
-disponibilité puis accès au cours depuis l'écran Validation (classe, semaine et cours mis
-en évidence), indisponibilités hachurées dans la vue professeur.
+## Ce qui a changé en V2.1
 
-Non vérifié : export JSON par la boîte de dialogue native Tauri, `npm run tauri build`
-en V2 (le .deb n'a été produit qu'en V1), Windows et macOS.
+### Fiabilité
 
-### Couverture des tests
+- **Composantes bloquées** : les contrôles des professeurs (`CAPACITE_PROFESSEUR`,
+  `PROF_AUCUN_CRENEAU`, `AFFECTATION_INCOMPATIBLE`) sont rangés par professeur
+  (`Precheck::per_teacher`) et ne bloquent que la composante de ses classes. Détail de
+  capacité (`TeacherCapacity` : charge, disponibles, ouvertes, indisponibles,
+  enseignements). Seules des preuves bloquent ; test : charge égale aux disponibilités →
+  solution complète.
+- **Génération partielle explicite** (`allow_partial`, bouton « Lancer la génération
+  partielle ») : composantes indépendantes générées, planning actuel des classes exclues
+  conservé à l'identique ; résultat `partial`, `proposal_complete = false`. Sans elle :
+  `infeasible`, aucune proposition, `excluded` et `partial_available`.
+  **Changement de comportement** : une classe bloquée par les contrôles préalables
+  (ex. `CAPACITE_INSUFFISANTE`) n'est plus remplie « au mieux » ; elle est exclue (test
+  `configuration_manifestement_impossible` adapté). Les impossibilités démontrées par la
+  recherche donnent toujours une proposition partielle maximale.
+- **Cycle de vie** : tâches annulées et libérées à l'ouverture, la création, la fermeture
+  ou la suppression du projet et au lancement d'une génération ; `generation_status` /
+  `accept_proposal` refusent une tâche d'un autre projet (`GENERATION_AUTRE_PROJET`) ;
+  l'interface oublie la tâche au changement de projet. Rejeter ne touche pas aux cours.
 
-- `rules.rs` (19) : règles V1 + déjeuner V2 : fenêtre par défaut, trois pauses minimales
-  (11h00–12h30, 11h30–13h00, 12h00–13h30 avec reprise à 13h30), pause plus longue, pause
-  trop courte, plage libre hors fenêtre, journée 08h00–12h30 invalide, journées
-  08h00–12h00 et 13h30–17h00 valides sans bloc affiché, même contrôle dans l'éditeur,
-  pause différente selon la semaine, séance 10h00–11h30, refus de 90 min ailleurs.
-- `teachers.rs` (8) : services sur deux semaines, affectation incompatible et correction,
-  verrou conservant l'affectation, conflit d'un professeur entre deux classes, pair /
-  impair compatibles, indisponibilité (dont exception impaire), revalidation après
-  changement d'affectation, pause des professeurs désactivée par défaut puis activée.
-- `generation_teachers.rs` (8) : génération coordonnée soluble (démo), mode classes
-  seules (conflits signalés), affectations manquantes signalées, charge supérieure aux
-  disponibilités (impossibilité par contrôle préalable), impossibilité démontrée par la
-  recherche coordonnée, délai dépassé sans faux diagnostic (32 classes, 1 ms), cours
-  verrouillés incompatibles entre classes, verrous conservés et autres classes respectées.
-- `generation.rs` (10), `demo_file.rs` (2), `compat_v1.rs` (2 : import JSON V1, génération
-  classes seules), `edt-store` (4 : dont ouverture d'une base SQLite V1), `edt-app` (5 :
-  dont import V1 sans modifier le projet ouvert), tests unitaires (4).
+### Qualité
 
-## Mesures (2026-12-01, Ryzen 5 PRO 3500U, release, limite 60 s)
+- `edt_core::metrics` : définitions (trou, amplitude, étalement, équilibre, répétitions,
+  fractionnements) et score pondéré ; poids dans `settings.preferences.weights`
+  (format JSON v3), réglables dans Paramètres.
+- `edt_core::optimize` : recuit simulé à graine fixe après la première solution complète
+  (déplacement, changement paire ↔ impaire, échange, fusion de séances), contraintes
+  obligatoires vérifiées à chaque mouvement, verrous et autres classes intouchés,
+  meilleure solution conservée, garde-fou final (validateur + score jamais supérieur à la
+  première solution). Limite de temps = recherche + amélioration. Annulation pendant
+  l'amélioration : `cancelled` avec la meilleure proposition (non appliquée).
+- Effort par défaut : 50 000 itérations par séance (≈ 6 s pour 36 classes dans
+  l'environnement cloud) ; `optimization_effort` dans `GenerationRequest`.
+- `edt-core` compilé en `opt-level = 3` en profil de développement (sinon tests et
+  `tauri dev` très lents).
 
-| Mode | Configuration | Classes | Professeurs | Résultat | Temps (ms) | Nœuds | Pénalité |
-|---|---|---|---|---|---|---|---|
-| classes seules | 1/niveau, mer. a.-m. libre | 4 | 11 | complète | 104 | 2 685 | 19 |
-| classes seules | 1/niveau, mercredi entier | 4 | 11 | complète | 130 | 2 977 | 28 |
-| classes seules | 4/niveau | 16 | 25 | complète | 440 | 11 673 | 79 |
-| classes seules | 6/niveau | 24 | 41 | complète | 685 | 18 000 | 136 |
-| classes seules | 8/niveau | 32 | 49 | complète | 873 | 23 309 | 177 |
-| classes seules | 10/niveau | 40 | 64 | complète | 1 052 | 28 919 | 212 |
-| avec professeurs | 1/niveau, mer. a.-m. libre | 4 | 11 | complète | 152 | 4 022 | 42 |
-| avec professeurs | 1/niveau, mercredi entier | 4 | 11 | complète | 161 | 3 062 | 45 |
-| avec professeurs | 4/niveau | 16 | 25 | complète | 698 | 22 546 | 472 |
-| avec professeurs | 6/niveau | 24 | 41 | complète | 1 050 | 30 608 | 674 |
-| avec professeurs | 8/niveau | 32 | 49 | complète | 1 418 | 40 603 | 1 040 |
-| avec professeurs | 10/niveau | 40 | 64 | complète | 1 825 | 54 438 | 1 286 |
-| + ½ journée indisponible / prof. | 1/niveau, mer. a.-m. libre | 4 | 11 | complète | 151 | 4 214 | 101 |
-| + ½ journée indisponible / prof. | 4/niveau | 16 | 25 | complète | 1 046 | 42 319 | 627 |
-| + ½ journée indisponible / prof. | 6/niveau | 24 | 41 | complète | 1 545 | 52 556 | 897 |
-| + ½ journée indisponible / prof. | 8/niveau | 32 | 49 | complète | 1 470 | 72 398 | 1 120 |
-| + ½ journée indisponible / prof. | 10/niveau | 40 | 64 | complète | 1 878 | 79 474 | 1 492 |
+### Interface
 
-Professeurs créés par `demo_staffing` (≤ 18h par professeur et par matière) : chaque
-configuration forme une seule composante. Aucune autre configuration n'a été mesurée.
+- Résultat explicite (complète / partielle / impossibilité / limite / annulation), phase
+  recherche / amélioration, bouton « Arrêter (garder la meilleure proposition) ».
+- Comparaison actuel / proposition (fenêtre de résultat et aperçu) avec unités et
+  explications ; tableau de capacité ; ce que l'acceptation conserve.
+- Annuler / rétablir : boutons ↶ ↷ (libellé de l'action en infobulle), Ctrl+Z,
+  Ctrl+Maj+Z, Ctrl+Y ; historique de 100 actions par projet ouvert, vidé au changement
+  de projet, conservé par l'enregistrement ; acceptation = une action.
 
-## Plateformes
+## Mesures (2026-12-02, environnement cloud, limite 30 s, mode avec professeurs)
 
-- **Linux (Debian 13, x86_64, X11)** : testé (tests, navigateur, fenêtre Tauri debug).
-- **Windows, macOS : non testés.**
+Avant = propositions du commit `37450cc` réévaluées avec les indicateurs actuels ;
+après = V2.1. Détail complet : `bench/results/avant-30s.md`, `bench/results/apres-30s.md`.
 
-## Environnement de cette session
+| Jeu | Version | 1re sol. (ms) | Total (ms) | Trous classes nb / min | Trous profs nb / min | Ampl. classes moy. / max | Écart jours (min) | Écart semaines (min) | Même mat. même jour | Fract. | Étalées | Score | Pénalité validateur |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| specialises-4 | V2 | 2 | 69 | 5 / 180 | 44 / 3060 | 378 / 510 | 1950 | 120 | 12 | 5 | 26 | 800 | 66 |
+| specialises-4 | V2.1 | 3 | 870 | 0 / 0 | 0 / 0 | 396 / 510 | 630 | 180 | 1 | 3 | 0 | 34 | 4 |
+| specialises-16 | V2 | 12 | 361 | 29 / 1770 | 128 / 9600 | 378 / 540 | 9870 | 1980 | 80 | 32 | 47 | 2769 | 577 |
+| specialises-16 | V2.1 | 13 | 2689 | 0 / 0 | 5 / 210 | 393 / 510 | 2760 | 540 | 13 | 16 | 0 | 213 | 52 |
+| specialises-36 | V2 | 31 | 776 | 50 / 2850 | 317 / 20820 | 375 / 540 | 22080 | 4440 | 181 | 80 | 103 | 5580 | 1209 |
+| specialises-36 | V2.1 | 31 | 5941 | 0 / 0 | 10 / 390 | 391 / 540 | 6180 | 1080 | 26 | 25 | 0 | 424 | 100 |
+| impossible-16 | V2 | — | 0 | génération bloquée en entier | | | | | | | | | |
+| impossible-16 | V2.1 (partielle) | 6 | 1531 | 0 / 0 | 0 / 0 | 375 / 510 | 2220 | 180 | 0 | 8 | 0 | 98 | 0 |
 
-Pas de `sudo` : les en-têtes WebKitGTK ont été extraits dans un dossier temporaire
-(`apt-get download` + `PKG_CONFIG_SYSROOT_DIR`) pour compiler Tauri. Sur une machine
-normale, installer les prérequis du README. Versions : Rust 1.93.1, Node 20.19.2 ;
-`tauri-plugin-dialog` 2.8.0 / `tauri` 2.12.x (les versions suivantes exigent Rust 1.94).
+L'amplitude moyenne des classes (hors score) augmente d'environ 15 min. Mesures
+reproductibles (graines fixes) tant que la limite de temps n'interrompt pas
+l'amélioration.
 
-Incident pendant les tests : lors d'un lancement automatisé de la fenêtre Tauri, la
-fenêtre n'a pas été trouvée à temps et deux clics `xdotool` ont été envoyés à la position
-courante de la souris sur le bureau, hors de l'application.
+## Tests ajoutés
 
-## Commandes utiles
+- `edt-core/tests/v21.rs` (6) : composante bloquée par un professeur et génération
+  partielle (classes exclues conservées à l'identique) ; capacité juste suffisante non
+  déclarée impossible ; meilleure solution conservée, score interne = indicateurs,
+  reproductibilité ; verrous et contraintes du profil (08h–17h, 90 min → 11h30, mercredi
+  après-midi, pause) après amélioration ; limite de temps pendant l'amélioration ;
+  annulation pendant l'amélioration.
+- `edt-core/tests/benchsets.rs` (2), tests unitaires `metrics` (4).
+- `edt-app` (+6) : résultat d'un ancien projet jamais appliqué ; tâche d'un autre projet
+  refusée ; fermeture annule la génération et rejet conserve les cours (y compris
+  enregistrés) ; annuler / rétablir (cours, verrou, affectation, refus non enregistré,
+  validation cohérente, `dirty`) ; acceptation annulable en une action et historique
+  vidé à la réouverture ; génération partielle par le service.
+- `e2e/app.spec.ts` (5, Playwright) : création et affectation d'un professeur ;
+  génération, aperçu comparatif et acceptation ; déplacement invalide refusé (glisser) ;
+  annuler / rétablir (boutons et raccourcis) ; sauvegarde, fermeture, réouverture et
+  rechargement.
+
+## Commandes
 
 ```bash
+cargo fmt --all --check
 cargo test --workspace --exclude edt-college
+npm ci
 npm run build
-npm run tauri dev
+npx playwright install chromium     # une fois ; ou EDT_E2E_CHANNEL=chrome
+npm run test:e2e
+npm run tauri dev                   # fenêtre de développement
+npm run tauri build -- --bundles deb
+cargo run --release -p edt-core --example quality -- 30000
 cargo run -p edt-devserver          # http://127.0.0.1:1421 après npm run build
-cargo run --release -p edt-core --example bench -- 60000
-cargo run --release -p edt-core --example export_demo -- demo/college-demo.edt.json
 ```
 
 ## Points à reprendre
 
-1. `npm run tauri build` et tests sous Windows / macOS.
-2. Qualité des propositions avec professeurs (pénalité ~5× le mode classes seules) ;
-   préférences propres aux professeurs.
-3. Le contrôle `CAPACITE_PROFESSEUR` est global : il bloque toute la génération ; le
-   rendre propre à la composante concernée.
-4. Robustesse de la recherche sur des établissements réels très contraints (pas
-   d'apprentissage de conflits) ; envisager CP-SAT avant les salles et les groupes.
-5. Pas de tests automatisés de l'interface.
+1. Vérifier sur le poste : Rust 1.93.1, tests, `npm run test:e2e`, fenêtre Tauri, export
+   par la boîte native et réimport, relance, `npm run tauri build` (tout cela n'a été
+   exécuté que dans l'environnement cloud).
+2. Pousser la branche `v2.1-consolidation` (depuis le bundle) et ouvrir une demande de
+   fusion ; ne pas fusionner sans relecture.
+3. Préférences propres aux professeurs ; amplitude dans le score si souhaité.
+4. Génération partielle : proposer aussi un remplissage maximal des classes exclues.
+5. Robustesse sur des établissements réels très contraints (pas d'apprentissage de
+   conflits) ; envisager CP-SAT avant les salles et les groupes.
+6. Windows / macOS.

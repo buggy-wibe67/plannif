@@ -37,6 +37,7 @@ export interface PreferenceWeights {
   day_balance: number;
   subject_spread: number;
   splits: number;
+  week_balance: number;
 }
 
 export interface SlotPos {

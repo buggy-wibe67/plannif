@@ -23,6 +23,7 @@ const WEIGHTS: [keyof PreferenceWeights, string, string][] = [
   ["day_balance", "Équilibre des journées des élèves", "par demi-heure d'écart"],
   ["subject_spread", "Répartir une matière sur plusieurs jours", "par séance en trop le même jour"],
   ["splits", "Éviter les fractionnements (EPS…)", "par séance en trop"],
+  ["week_balance", "Équilibrer semaine paire et impaire", "par demi-heure d'écart au-delà de la tolérance"],
 ];
 
 export function IssueList({ issues, empty, onOpen }: { issues: Issue[]; empty?: string; onOpen?: (i: Issue) => void }) {
