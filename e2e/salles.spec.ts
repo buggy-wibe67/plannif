@@ -88,10 +88,13 @@ test("génération en mode avec salles et contrôle", async () => {
   await page.getByRole("button", { name: "Générer…" }).click();
   await page.getByLabel(/Toutes les classes/).check();
   await page.getByRole("button", { name: "Lancer la génération" }).click();
+  await expect(page.getByRole("button", { name: "Lancer la génération partielle" })).toBeVisible({ timeout: 60_000 });
+  // Le labo est trop petit pour 6A : impossibilité démontrée pour 6A seulement.
+  await expect(page.locator(".outcome-kind")).toContainText("Impossibilité démontrée");
+  await expect(page.locator(".modal").getByText(/aucune salle active, compatible/).first()).toBeVisible();
+  await page.getByRole("button", { name: "Lancer la génération partielle" }).click();
   await expect(page.getByRole("button", { name: "Accepter la proposition" })).toBeVisible({ timeout: 60_000 });
-  // Le labo est trop petit pour 6A : ses cours de sciences restent sans salle, ce qui est annoncé.
   await expect(page.locator(".outcome-kind")).toContainText("Proposition partielle");
-  await expect(page.locator(".modal").getByText(/cours sans salle/).first()).toBeVisible();
   await page.getByRole("button", { name: "Accepter la proposition" }).click();
   await expect(lessons().first()).toBeVisible();
   // Le cours à salle imposée est conservé.
@@ -102,9 +105,9 @@ test("génération en mode avec salles et contrôle", async () => {
   const n = await lessons().count();
   expect(n).toBeGreaterThan(0);
   for (let i = 0; i < n; i++) await expect(lessons().nth(i)).toContainText("6B");
-  // Problèmes : cours sans salle visibles en validation.
+  // Contrôle : aucune erreur de salle (conflit, capacité, type) dans la validation.
   await nav("Validation").click();
-  await expect(page.getByText(/aucune salle affectée/).first()).toBeVisible();
+  await expect(page.locator(".issue-error .issue-code", { hasText: /^SALLE_/ })).toHaveCount(0);
 });
 
 test("sauvegarde et réouverture avec salles", async () => {

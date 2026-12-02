@@ -221,14 +221,12 @@ fn generation_avec_salles_partagees() {
     // Résultat honnête : complet seulement si toutes les salles sont affectées.
     let missing = q.lessons.iter().filter(|l| l.room_id.is_none()).count();
     assert_eq!(missing, r.rooms_missing);
-    if missing == 0 {
-        assert_eq!(r.outcome, Outcome::Complete, "{}", r.message);
-        assert!(r.proposal_complete);
-        assert_eq!(rep.status, PlanningStatus::Complete);
-    } else {
-        assert_eq!(r.outcome, Outcome::Partial);
-        assert!(r.message.contains("pas une preuve d'impossibilité"));
-    }
+    // Salles intégrées à la recherche : solution complète, toutes les salles affectées.
+    assert_eq!(missing, 0);
+    assert_eq!(r.outcome, Outcome::Complete, "{}", r.message);
+    assert!(r.proposal_complete);
+    assert_eq!(rep.status, PlanningStatus::Complete);
+    assert!(rep.teachers_ready);
     // Les salles spécialisées sont partagées entre classes sans conflit.
     let sci = sid(&p, "EPS");
     let gyms: std::collections::BTreeSet<u32> = q.lessons.iter().filter(|l| l.subject_id == sci).filter_map(|l| l.room_id).collect();
@@ -296,4 +294,126 @@ fn salle_imposee_sans_verrou_conservee() {
     let lessons = r.proposal.unwrap_or_else(|| panic!("{} : {}", r.title, r.message)).lessons;
     let l = lessons.iter().find(|l| l.id == id).expect("cours à salle imposée conservé");
     assert_eq!((l.room_id, l.room_fixed, l.day, l.start), (Some(music), true, 3, 10 * 60));
+}
+
+/// Deux classes sans professeur commun mais une seule salle de sciences : elles sont
+/// recherchées ensemble et la salle n'est jamais occupée deux fois.
+fn two_teams_one_lab(lab_open_slots: Option<Vec<SlotPos>>) -> Project {
+    let mut p = project(2);
+    let (a, b) = (p.classes[0].id, p.classes[1].id);
+    edt_core::defaults::staff_classes(&mut p, &[a], 18 * 60, 0);
+    edt_core::defaults::staff_classes(&mut p, &[b], 18 * 60, 20);
+    let sci = sid(&p, "SCI");
+    ops::set_subject_room_kinds(&mut p, sci, vec![RoomKind::Science]).unwrap();
+    let mut lab = room("Labo", RoomKind::Science, None);
+    if let Some(open) = lab_open_slots {
+        // Indisponible partout sauf `open`.
+        let mut off = vec![];
+        for d in 0u8..5 {
+            for start in (8 * 60..17 * 60).step_by(30) {
+                let sp = SlotPos { day: d, start };
+                if !open.contains(&sp) {
+                    off.push(sp);
+                }
+            }
+        }
+        lab.unavailable_even = off.clone();
+        lab.unavailable_odd = off;
+    }
+    ops::upsert_room(&mut p, lab).unwrap();
+    for n in 1..=3 {
+        ops::upsert_room(&mut p, room(&format!("S{n}"), RoomKind::Ordinary, None)).unwrap();
+    }
+    p.settings.rooms.enabled = true;
+    p
+}
+
+#[test]
+fn classes_reliees_uniquement_par_une_salle() {
+    let p = two_teams_one_lab(None);
+    let (a, b) = (p.classes[0].id, p.classes[1].id);
+    let ta: Vec<u32> = p.classes[0].assignments.values().copied().collect();
+    assert!(p.classes[1].assignments.values().all(|t| !ta.contains(t)), "aucun professeur commun");
+    let r = generate(
+        &p,
+        &GenerationRequest {
+            class_ids: None,
+            time_limit_ms: 20_000,
+            mode: GenerationMode::WithTeachers,
+            optimization_effort: Some(2_000),
+            ..Default::default()
+        },
+        &GenerationControl::default(),
+    );
+    assert_eq!(r.outcome, Outcome::Complete, "{}", r.message);
+    assert!(r.classes.iter().all(|c| c.component_size == 2), "recherchées ensemble");
+    let mut q = p.clone();
+    q.lessons = r.proposal.unwrap().lessons;
+    let rep = validate(&q);
+    assert_eq!(rep.status, PlanningStatus::Complete, "{:?}", rep.errors().collect::<Vec<_>>());
+    let lab = q.rooms.iter().find(|r| r.kind == RoomKind::Science).unwrap().id;
+    for c in [a, b] {
+        assert!(q.lessons.iter().filter(|l| l.class_id == c && l.subject_id == sid(&q, "SCI")).all(|l| l.room_id == Some(lab)));
+    }
+}
+
+#[test]
+fn salle_saturee_sans_fausse_preuve() {
+    // Labo ouvert 3h par semaine pour 2 × 3h de sciences : pas de solution complète.
+    let open: Vec<SlotPos> = (8 * 60..11 * 60).step_by(30).map(|start| SlotPos { day: 0, start }).collect();
+    let p = two_teams_one_lab(Some(open));
+    let r = generate(
+        &p,
+        &GenerationRequest {
+            class_ids: None,
+            time_limit_ms: 5_000,
+            mode: GenerationMode::WithTeachers,
+            optimization_effort: Some(200),
+            ..Default::default()
+        },
+        &GenerationControl::default(),
+    );
+    assert_ne!(r.outcome, Outcome::Complete);
+    assert_ne!(r.outcome, Outcome::Infeasible, "pas de fausse preuve : {}", r.message);
+    assert!(r.message.contains("pas une preuve d'impossibilité"), "{}", r.message);
+    if let Some(prop) = &r.proposal {
+        let mut q = p.clone();
+        q.lessons = prop.lessons.clone();
+        assert_eq!(validate(&q).error_count, 0);
+    }
+}
+
+#[test]
+fn aucune_salle_compatible_est_une_preuve() {
+    let mut p = two_teams_one_lab(None);
+    let lab = p.rooms.iter().find(|r| r.kind == RoomKind::Science).unwrap().id;
+    ops::delete_room(&mut p, lab, true).unwrap();
+    let r = generate(
+        &p,
+        &GenerationRequest { class_ids: None, time_limit_ms: 5_000, mode: GenerationMode::WithTeachers, ..Default::default() },
+        &GenerationControl::default(),
+    );
+    assert_eq!(r.outcome, Outcome::Infeasible, "{}", r.message);
+    assert!(r.precheck.iter().any(|i| i.code == codes::SALLE_AUCUNE_COMPATIBLE));
+    assert!(r.proposal.is_none());
+}
+
+#[test]
+fn mode_sans_salles_inchange() {
+    let mut p = two_teams_one_lab(None);
+    p.settings.rooms.enabled = false;
+    let r = generate(
+        &p,
+        &GenerationRequest {
+            class_ids: None,
+            time_limit_ms: 20_000,
+            mode: GenerationMode::WithTeachers,
+            optimization_effort: Some(500),
+            ..Default::default()
+        },
+        &GenerationControl::default(),
+    );
+    assert_eq!(r.outcome, Outcome::Complete, "{}", r.message);
+    assert!(r.proposal.unwrap().lessons.iter().all(|l| l.room_id.is_none()), "aucune salle en mode sans salles");
+    assert!(r.classes.iter().all(|c| c.component_size == 1), "composantes par professeurs seulement");
 }

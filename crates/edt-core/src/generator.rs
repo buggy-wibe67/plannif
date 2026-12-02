@@ -60,7 +60,7 @@ use crate::issues::{codes, Issue, Severity};
 use crate::metrics::{quality, quality_classes, QualityMetrics};
 use crate::model::*;
 use crate::optimize::{optimize, OptRequest, OptStop, PlacedLesson};
-use crate::precheck::{fixed_lessons, is_teacher_code, precheck_mode, TeacherCapacity};
+use crate::precheck::{is_teacher_code, precheck_mode, TeacherCapacity};
 use crate::time::{fmt_duration, Minutes};
 use crate::validate::{check_locked_preserved, validate, Report};
 
@@ -132,6 +132,9 @@ pub enum Outcome {
     TimeLimit,
     /// Génération annulée par l'utilisateur.
     Cancelled,
+    /// Mode avec salles : la recherche s'est terminée sans solution complète, mais le
+    /// choix des salles n'étant pas exhaustif, ce n'est PAS une preuve d'impossibilité.
+    NotFound,
     /// Incohérence interne détectée par le validateur indépendant (aucune proposition).
     InternalError,
 }
@@ -144,6 +147,8 @@ pub enum ClassStatus {
     TimeLimit,
     Cancelled,
     NotSearched,
+    /// Mode avec salles : aucune solution trouvée, sans preuve d'impossibilité.
+    Unproven,
     /// Exclue d'une génération partielle (impossibilité démontrée) : planning actuel conservé.
     Excluded,
 }
@@ -294,6 +299,8 @@ struct Unit {
     cands: Vec<Cand>,
     /// reach[k] : un reste de k pas est atteignable avec les durées autorisées.
     reach: Vec<bool>,
+    /// Mode avec salles : salles compatibles (indices), par ordre de préférence.
+    rooms: Vec<usize>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -334,6 +341,8 @@ struct Move {
     unit: usize,
     cand: usize,
     pat: Pat,
+    /// Salle choisie au placement (mode avec salles).
+    room: Option<usize>,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -412,9 +421,25 @@ struct Search<'a> {
     rng: u64,
     noise: bool,
     partial: bool,
+    /// Mode avec salles : occupation et disponibilité des salles, enseignements par salle.
+    rooms_on: bool,
+    room_ids: Vec<u32>,
+    rocc: Vec<Week2<u128>>,
+    ravail: Vec<Week2<u128>>,
+    room_units: Vec<Vec<usize>>,
 }
 
 impl<'a> Search<'a> {
+    /// Première salle compatible, disponible et libre pour ce placement.
+    fn pick_room(&self, u: usize, ci: usize, pat: Pat) -> Option<usize> {
+        let unit = &self.units[u];
+        let c = &unit.cands[ci];
+        unit.rooms
+            .iter()
+            .copied()
+            .find(|&r| pat.weeks().iter().all(|&w| self.rocc[r][w][c.day] & c.mask == 0 && c.mask & !self.ravail[r][w][c.day] == 0))
+    }
+
     fn key(&self, u: usize, cand: usize, pat: Pat) -> usize {
         pat as usize * self.units[u].cands.len() + cand
     }
@@ -451,7 +476,7 @@ impl<'a> Search<'a> {
                 }
             }
         }
-        true
+        !self.rooms_on || self.pick_room(u, ci, pat).is_some()
     }
 
     fn count_moves(&self, u: usize) -> usize {
@@ -557,11 +582,23 @@ impl<'a> Search<'a> {
         score
     }
 
-    fn apply(&mut self, mv: Move) {
+    fn apply(&mut self, mut mv: Move) {
         let (cls, teacher, c) = {
             let u = &self.units[mv.unit];
             (u.class, u.teacher, u.cands[mv.cand])
         };
+        if self.rooms_on {
+            mv.room = self.pick_room(mv.unit, mv.cand, mv.pat);
+            if let Some(r) = mv.room {
+                for &w in mv.pat.weeks() {
+                    self.rocc[r][w][c.day] |= c.mask;
+                }
+                for i in 0..self.room_units[r].len() {
+                    let x = self.room_units[r][i];
+                    self.dirty[x] = true;
+                }
+            }
+        }
         for &w in mv.pat.weeks() {
             self.cocc[cls][w][c.day] |= c.mask;
             self.cload[cls][w][c.day] += c.dur;
@@ -585,10 +622,21 @@ impl<'a> Search<'a> {
     }
 
     fn undo(&mut self, mv: Move) {
+        // La salle choisie est celle enregistrée au placement.
+        let mv = self.placed.last().copied().unwrap_or(mv);
         let (cls, teacher, c) = {
             let u = &self.units[mv.unit];
             (u.class, u.teacher, u.cands[mv.cand])
         };
+        if let Some(r) = mv.room {
+            for &w in mv.pat.weeks() {
+                self.rocc[r][w][c.day] &= !c.mask;
+            }
+            for i in 0..self.room_units[r].len() {
+                let x = self.room_units[r][i];
+                self.dirty[x] = true;
+            }
+        }
         for &w in mv.pat.weeks() {
             self.cocc[cls][w][c.day] &= !c.mask;
             self.cload[cls][w][c.day] -= c.dur;
@@ -673,7 +721,7 @@ impl<'a> Search<'a> {
         for ci in 0..self.units[u].cands.len() {
             for pat in PATS {
                 if self.feasible(u, ci, pat) {
-                    let mv = Move { unit: u, cand: ci, pat };
+                    let mv = Move { unit: u, cand: ci, pat, room: None };
                     let sc = self.score(&mv);
                     moves.push((sc, mv));
                 }
@@ -749,6 +797,39 @@ fn build_search<'a>(
             }
         }
     };
+
+    // Salles (mode avec salles) : salles actives, disponibilités, cours conservés.
+    let rooms_on = s.rooms.enabled;
+    let room_ids: Vec<u32> = if rooms_on { project.rooms.iter().filter(|r| r.active).map(|r| r.id).collect() } else { vec![] };
+    let ravail: Vec<Week2<u128>> = room_ids
+        .iter()
+        .map(|&rid| {
+            let r = project.room(rid).expect("salle");
+            let mut a = empty();
+            for w in Week::ALL {
+                for (di, d) in days.iter().enumerate() {
+                    let mut m = day_open[di];
+                    for sp in r.unavailable(w).iter().filter(|sp| sp.day == d.day) {
+                        m &= !(1u128 << slot(sp.start));
+                    }
+                    a[w.index()][di] = m;
+                }
+            }
+            a
+        })
+        .collect();
+    let mut rocc: Vec<Week2<u128>> = room_ids.iter().map(|_| empty()).collect();
+    for l in fixed {
+        if let (Some(ri), Some(di)) =
+            (l.room_id.and_then(|r| room_ids.iter().position(|&x| x == r)), day_ids.iter().position(|&d| d == l.day))
+        {
+            for w in Week::ALL {
+                if l.weeks.includes(w) {
+                    rocc[ri][w.index()][di] |= bits(slot(l.start), slot(l.end()));
+                }
+            }
+        }
+    }
 
     // Professeurs de la composante (mode avec professeurs).
     let mut teacher_ids: Vec<u32> = vec![];
@@ -842,7 +923,26 @@ fn build_search<'a>(
             for i in 1..=n {
                 reach[i] = coins.iter().any(|&c| c > 0 && c <= i && reach[i - c]);
             }
-            units.push(Unit { class: ci, subject_id: subject.id, teacher, remaining, cands, reach });
+            let rooms: Vec<usize> = if rooms_on {
+                let mut v: Vec<&Room> = project
+                    .compatible_rooms(class.id, subject.id)
+                    .into_iter()
+                    .filter(|r| !matches!((r.capacity, class.headcount), (Some(cap), Some(n)) if n > cap))
+                    .collect();
+                // Sans exigence de type, les salles ordinaires d'abord (les salles
+                // spécialisées restent libres pour les matières qui en ont besoin).
+                v.sort_by_key(|r| (subject.room_kinds.is_empty() && r.kind != RoomKind::Ordinary, r.capacity.unwrap_or(u32::MAX), r.id));
+                v.iter().filter_map(|r| room_ids.iter().position(|&x| x == r.id)).collect()
+            } else {
+                vec![]
+            };
+            units.push(Unit { class: ci, subject_id: subject.id, teacher, remaining, cands, reach, rooms });
+        }
+    }
+    let mut room_units = vec![vec![]; room_ids.len()];
+    for (i, u) in units.iter().enumerate() {
+        for &r in &u.rooms {
+            room_units[r].push(i);
         }
     }
     let mut class_units = vec![vec![]; classes.len()];
@@ -898,6 +998,11 @@ fn build_search<'a>(
         rng: 0x9E37_79B9_7F4A_7C15 ^ comp.first().copied().unwrap_or(0) as u64,
         noise: false,
         partial: false,
+        rooms_on,
+        room_ids,
+        rocc,
+        ravail,
+        room_units,
     }
 }
 
@@ -917,7 +1022,15 @@ fn to_lessons(search: &Search, moves: &[Move]) -> Vec<PlacedLesson> {
         .map(|mv| {
             let u = &search.units[mv.unit];
             let c = u.cands[mv.cand];
-            (search.class_ids[u.class], u.subject_id, search.day_ids[c.day], c.start, c.dur, mv.pat.to_pattern())
+            (
+                search.class_ids[u.class],
+                u.subject_id,
+                search.day_ids[c.day],
+                c.start,
+                c.dur,
+                mv.pat.to_pattern(),
+                mv.room.map(|r| search.room_ids[r]),
+            )
         })
         .collect()
 }
@@ -950,6 +1063,9 @@ fn solve(mut search: Search, deadline: Instant, ctrl: &GenerationControl) -> Com
                     break ClassStatus::Complete;
                 }
                 // Recherche complète terminée sans solution : impossibilité démontrée.
+                // Avec salles, la salle d'un placement est choisie sans retour arrière sur
+                // ce choix : l'épuisement n'est pas une preuve.
+                Status::Exhausted if search.rooms_on => break ClassStatus::Unproven,
                 Status::Exhausted => break ClassStatus::Infeasible,
                 Status::Deadline => break ClassStatus::TimeLimit,
                 Status::Cancelled => break ClassStatus::Cancelled,
@@ -961,7 +1077,7 @@ fn solve(mut search: Search, deadline: Instant, ctrl: &GenerationControl) -> Com
         }
     };
     // Proposition partielle maximale, après une preuve d'impossibilité.
-    if status == ClassStatus::Infeasible && !ctrl.is_cancelled() {
+    if matches!(status, ClassStatus::Infeasible | ClassStatus::Unproven) && !ctrl.is_cancelled() {
         search.partial = true;
         search.noise = false;
         search.reset_round();
@@ -1030,6 +1146,43 @@ fn components(project: &Project, scope: &[u32], mode: GenerationMode) -> Vec<Vec
     let mut out: Vec<Vec<u32>> = groups.into_values().collect();
     out.sort_by_key(|g| std::cmp::Reverse(g.len()));
     out
+}
+
+/// Regroupe les composantes dont les classes peuvent utiliser une même salle.
+fn merge_by_rooms(project: &Project, comps: Vec<Vec<u32>>) -> Vec<Vec<u32>> {
+    let rooms_of = |comp: &Vec<u32>| -> std::collections::BTreeSet<u32> {
+        let mut set = std::collections::BTreeSet::new();
+        for &cid in comp {
+            let Some(c) = project.class(cid) else { continue };
+            for s in &project.subjects {
+                if project.cycle_expected(c, s) > 0 {
+                    set.extend(project.compatible_rooms(cid, s.id).iter().map(|r| r.id));
+                }
+            }
+        }
+        set
+    };
+    let sets: Vec<_> = comps.iter().map(rooms_of).collect();
+    let mut group: Vec<usize> = (0..comps.len()).collect();
+    for i in 0..comps.len() {
+        for j in 0..i {
+            if !sets[i].is_disjoint(&sets[j]) {
+                let (gi, gj) = (group[i], group[j]);
+                for g in group.iter_mut() {
+                    if *g == gi {
+                        *g = gj;
+                    }
+                }
+            }
+        }
+    }
+    let mut out: BTreeMap<usize, Vec<u32>> = BTreeMap::new();
+    for (i, c) in comps.into_iter().enumerate() {
+        out.entry(group[i]).or_default().extend(c);
+    }
+    let mut v: Vec<Vec<u32>> = out.into_values().collect();
+    v.sort_by_key(|g| std::cmp::Reverse(g.len()));
+    v
 }
 
 /// Professeurs (existants) des enseignements des classes `comp`.
@@ -1101,6 +1254,24 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
         Some(ids) => project.classes.iter().filter(|c| ids.contains(&c.id)).map(|c| c.id).collect(),
         None => project.classes.iter().map(|c| c.id).collect(),
     };
+    let original = project;
+    // Mode avec salles : les cours verrouillés du périmètre sans salle en reçoivent une
+    // avant la recherche (leur position est fixe ; la salle n'est pas imposée).
+    let with_locked_rooms;
+    let project = if project.settings.rooms.enabled {
+        let ids: Vec<u32> =
+            project.lessons.iter().filter(|l| scope.contains(&l.class_id) && l.locked && l.room_id.is_none()).map(|l| l.id).collect();
+        if ids.is_empty() {
+            project
+        } else {
+            let mut p = project.clone();
+            crate::rooms::assign_rooms(&mut p, &ids);
+            with_locked_rooms = p;
+            &with_locked_rooms
+        }
+    } else {
+        project
+    };
     ctrl.progress.classes_total.store(scope.len() as u32, Ordering::Relaxed);
     let pre = precheck_mode(project, &scope, mode);
     let pre_issues = pre.all_issues();
@@ -1132,7 +1303,6 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
         return done(res, 0);
     }
 
-    let fixed = fixed_lessons(project, &scope);
     let comps = components(project, &scope, mode);
     let current_report = validate(project);
 
@@ -1218,6 +1388,18 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
     }
 
     // ---------------------------------------------------------------- phase 1 : recherche
+    // Cours conservés pour la recherche : autres classes, verrouillés, salles imposées et
+    // planning des classes exclues (leurs salles et professeurs restent occupés).
+    let kept_search: Vec<&Lesson> = project
+        .lessons
+        .iter()
+        .filter(|l| !scope.contains(&l.class_id) || l.locked || l.room_fixed || excluded_classes.contains(&l.class_id))
+        .collect();
+    // Mode avec salles : des classes sans professeur commun peuvent partager une salle ;
+    // elles sont alors recherchées ensemble.
+    if project.settings.rooms.enabled && searchable.len() > 1 {
+        searchable = merge_by_rooms(project, searchable);
+    }
     let search_total: u32 = searchable.iter().map(|c| c.len() as u32).sum();
     ctrl.progress.classes_total.store(search_total, Ordering::Relaxed);
     let mut results: Vec<(Vec<u32>, CompOutcome, u64)> = vec![];
@@ -1230,7 +1412,7 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
         let t0 = Instant::now();
         let left = deadline.saturating_duration_since(t0);
         let share = left.mul_f64(comp.len() as f64 / classes_left.max(1) as f64);
-        let search = build_search(project, comp, mode, &fixed, t0 + share, ctrl);
+        let search = build_search(project, comp, mode, &kept_search, t0 + share, ctrl);
         let o = solve(search, t0 + share, ctrl);
         if o.status == ClassStatus::TimeLimit {
             retry.push(results.len());
@@ -1246,7 +1428,7 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
         }
         let comp = results[idx].0.clone();
         let t0 = Instant::now();
-        let search = build_search(project, &comp, mode, &fixed, deadline, ctrl);
+        let search = build_search(project, &comp, mode, &kept_search, deadline, ctrl);
         let o = solve(search, deadline, ctrl);
         let prev_unplaced: Minutes = results[idx].1.unplaced.values().flatten().map(|u| u.minutes).sum();
         let new_unplaced: Minutes = o.unplaced.values().flatten().map(|u| u.minutes).sum();
@@ -1287,7 +1469,7 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
             let out = optimize(OptRequest {
                 project,
                 comp: &r.0,
-                fixed: &fixed,
+                fixed: &kept_search,
                 placed: r.1.lessons.clone(),
                 with_teachers: mode == GenerationMode::WithTeachers,
                 deadline: now + share,
@@ -1320,7 +1502,7 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
         let mut candidate = project.clone();
         candidate.lessons = kept.iter().map(|l| (*l).clone()).collect();
         for set in sets {
-            for &(class_id, subject_id, day, start, duration, weeks) in set {
+            for &(class_id, subject_id, day, start, duration, weeks, room_id) in set {
                 let id = candidate.alloc_id();
                 candidate.lessons.push(Lesson {
                     id,
@@ -1331,7 +1513,7 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
                     duration,
                     weeks,
                     locked: false,
-                    room_id: None,
+                    room_id,
                     room_fixed: false,
                 });
             }
@@ -1426,6 +1608,10 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
                     "Limite de temps atteinte sans solution complète{together} ({} non placées). Ce n'est pas une preuve d'impossibilité : augmentez la limite de temps ou assouplissez les contraintes.",
                     fmt_duration(unplaced_total)
                 ),
+                ClassStatus::Unproven => format!(
+                    "Aucune solution complète trouvée avec les salles{together} ({} non placées). Le choix des salles n'étant pas exhaustif, ce n'est pas une preuve d'impossibilité : ajoutez des salles compatibles, assouplissez les besoins ou augmentez la limite de temps.",
+                    fmt_duration(unplaced_total)
+                ),
                 ClassStatus::Cancelled => "Annulée.".to_string(),
                 ClassStatus::NotSearched | ClassStatus::Excluded => "Classe non traitée.".to_string(),
             };
@@ -1475,8 +1661,10 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
     let unplaced_total: Minutes = res.classes.iter().filter(|c| c.status != ClassStatus::Excluded).map(|c| c.unplaced_total).sum();
     let placed_new = candidate.lessons.len() > kept.len();
     let teacher_conflicts = report.issues.iter().filter(|i| i.severity == Severity::Error && is_teacher_code(&i.code)).count();
-    let searched_complete =
-        !any(&res, ClassStatus::Infeasible) && !any(&res, ClassStatus::TimeLimit) && !any(&res, ClassStatus::NotSearched);
+    let searched_complete = !any(&res, ClassStatus::Infeasible)
+        && !any(&res, ClassStatus::TimeLimit)
+        && !any(&res, ClassStatus::NotSearched)
+        && !any(&res, ClassStatus::Unproven);
     let rooms_missing = if project.settings.rooms.enabled {
         candidate
             .lessons
@@ -1488,7 +1676,7 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
     };
     res.rooms_missing = rooms_missing;
     res.proposal_complete = searched_complete && res.excluded.is_empty() && rooms_missing == 0;
-    res.comparison = Some(Comparison { current: plan_side(project, &current_report), proposed: plan_side(&candidate, &report) });
+    res.comparison = Some(Comparison { current: plan_side(original, &validate(original)), proposed: plan_side(&candidate, &report) });
     let opt_note = |s: &Option<OptimizationSummary>| -> String {
         match s {
             None => String::new(),
@@ -1570,6 +1758,24 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
         res.message = format!("{message}{note}");
         res.proposal = Some(proposal);
         res.report = Some(report);
+        return done(res, nodes);
+    }
+    if any(&res, ClassStatus::Unproven) && !any(&res, ClassStatus::TimeLimit) {
+        res.outcome = Outcome::NotFound;
+        res.title = "Aucune solution complète trouvée avec les salles".into();
+        res.message = format!(
+            "Pour : {}. La recherche avec salles choisit la salle de chaque séance sans revenir sur ce choix : ce n'est pas une preuve d'impossibilité. {}",
+            names(&res, ClassStatus::Unproven),
+            if placed_new {
+                format!("Une proposition partielle est disponible ({} non placées sur le cycle).", fmt_duration(unplaced_total))
+            } else {
+                String::new()
+            }
+        );
+        if placed_new {
+            res.proposal = Some(proposal);
+            res.report = Some(report);
+        }
         return done(res, nodes);
     }
     if any(&res, ClassStatus::TimeLimit) {

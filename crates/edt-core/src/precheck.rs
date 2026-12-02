@@ -243,6 +243,33 @@ pub fn class_checks(project: &Project, class: &Class) -> Vec<Issue> {
             continue;
         }
         total_needed += needed;
+        // Mode avec salles : au moins une salle compatible, active et assez grande.
+        if s.rooms.enabled {
+            let ok = project
+                .compatible_rooms(class.id, subject.id)
+                .iter()
+                .any(|r| !matches!((r.capacity, class.headcount), (Some(cap), Some(n)) if n > cap));
+            if !ok {
+                out.push(
+                    Issue::error(
+                        codes::SALLE_AUCUNE_COMPATIBLE,
+                        format!(
+                            "{} : aucune salle active, compatible ({}) et assez grande{} pour {}.",
+                            class.name,
+                            if subject.room_kinds.is_empty() {
+                                "tout type".to_string()
+                            } else {
+                                subject.room_kinds.iter().map(|k| k.label()).collect::<Vec<_>>().join(" ou ")
+                            },
+                            class.headcount.map(|n| format!(" ({n} élèves)")).unwrap_or_default(),
+                            subject.name
+                        ),
+                    )
+                    .class(class.id)
+                    .subject(subject.id),
+                );
+            }
+        }
         let rules: Vec<&DurationRule> = subject.enabled_rules().collect();
         if rules.is_empty() {
             out.push(

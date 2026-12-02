@@ -160,6 +160,7 @@ pub mod codes {
     pub const SALLE_NON_AUTORISEE: &str = "SALLE_NON_AUTORISEE";
     pub const SALLE_CAPACITE: &str = "SALLE_CAPACITE";
     pub const SALLE_MANQUANTE: &str = "SALLE_MANQUANTE";
+    pub const SALLE_AUCUNE_COMPATIBLE: &str = "SALLE_AUCUNE_COMPATIBLE";
     // Incomplétude
     pub const VOLUME_INCOMPLET: &str = "VOLUME_INCOMPLET";
     // Préférences
