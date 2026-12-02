@@ -166,6 +166,35 @@ pub struct GenerationSettings {
 pub struct PreferenceSettings {
     /// Écart de charge toléré entre semaine paire et impaire avant avertissement.
     pub week_balance_tolerance: Minutes,
+    /// Poids des préférences utilisés par l'optimisation et le score de qualité
+    /// (voir [`crate::metrics`]). Absent des projets antérieurs : valeurs par défaut.
+    #[serde(default)]
+    pub weights: PreferenceWeights,
+}
+
+/// Poids des préférences (entiers ≥ 0). Un poids nul désactive la préférence dans le
+/// score ; les contraintes obligatoires ne sont jamais concernées.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PreferenceWeights {
+    /// Par demi-heure de trou dans la journée d'une classe.
+    pub class_gaps: u32,
+    /// Par demi-heure de trou dans la journée d'un professeur.
+    pub teacher_gaps: u32,
+    /// Par demi-heure d'étalement d'une journée peu chargée (classes et professeurs).
+    pub spread_days: u32,
+    /// Par demi-heure d'écart à une répartition équilibrée des heures entre les jours.
+    pub day_balance: u32,
+    /// Par séance supplémentaire d'une même matière le même jour.
+    pub subject_spread: u32,
+    /// Par séance de plus que le minimum nécessaire (fractionnement, ex. EPS en 1h).
+    pub splits: u32,
+}
+
+impl Default for PreferenceWeights {
+    fn default() -> Self {
+        PreferenceWeights { class_gaps: 6, teacher_gaps: 3, spread_days: 2, day_balance: 1, subject_spread: 4, splits: 3 }
+    }
 }
 
 /// Paramètres de l'établissement.

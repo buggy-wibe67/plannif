@@ -1,0 +1,194 @@
+[
+  {
+    "errors": 0,
+    "first_complete_ms": 2,
+    "limit_ms": 30000,
+    "metrics": {
+      "class_amplitude": {
+        "average_minutes": 378,
+        "days": 40,
+        "max_minutes": 510,
+        "total_minutes": 15150
+      },
+      "class_gaps": {
+        "count": 5,
+        "minutes": 180
+      },
+      "day_imbalance_minutes": 1950,
+      "extra_sessions": 5,
+      "parts": {
+        "class_gaps": 36,
+        "day_balance": 65,
+        "splits": 15,
+        "spread_days": 330,
+        "subject_spread": 48,
+        "teacher_gaps": 306
+      },
+      "placed_minutes": 12360,
+      "remaining_minutes": 0,
+      "same_day_repeats": 12,
+      "score": 800,
+      "spread_days": 26,
+      "spread_minutes": 4950,
+      "teacher_amplitude": {
+        "average_minutes": 213,
+        "days": 94,
+        "max_minutes": 510,
+        "total_minutes": 20070
+      },
+      "teacher_gaps": {
+        "count": 44,
+        "minutes": 3060
+      },
+      "week_imbalance_minutes": 120
+    },
+    "outcome": "complete",
+    "set": "specialises-4",
+    "total_ms": 69,
+    "validator_penalty": 66
+  },
+  {
+    "errors": 0,
+    "first_complete_ms": 12,
+    "limit_ms": 30000,
+    "metrics": {
+      "class_amplitude": {
+        "average_minutes": 378,
+        "days": 160,
+        "max_minutes": 540,
+        "total_minutes": 60630
+      },
+      "class_gaps": {
+        "count": 29,
+        "minutes": 1770
+      },
+      "day_imbalance_minutes": 9870,
+      "extra_sessions": 32,
+      "parts": {
+        "class_gaps": 354,
+        "day_balance": 329,
+        "splits": 96,
+        "spread_days": 630,
+        "subject_spread": 320,
+        "teacher_gaps": 960
+      },
+      "placed_minutes": 49440,
+      "remaining_minutes": 0,
+      "same_day_repeats": 80,
+      "score": 2689,
+      "spread_days": 47,
+      "spread_minutes": 9450,
+      "teacher_amplitude": {
+        "average_minutes": 299,
+        "days": 242,
+        "max_minutes": 540,
+        "total_minutes": 72360
+      },
+      "teacher_gaps": {
+        "count": 128,
+        "minutes": 9600
+      },
+      "week_imbalance_minutes": 1980
+    },
+    "outcome": "complete",
+    "set": "specialises-16",
+    "total_ms": 359,
+    "validator_penalty": 577
+  },
+  {
+    "errors": 0,
+    "first_complete_ms": 31,
+    "limit_ms": 30000,
+    "metrics": {
+      "class_amplitude": {
+        "average_minutes": 375,
+        "days": 360,
+        "max_minutes": 540,
+        "total_minutes": 135120
+      },
+      "class_gaps": {
+        "count": 50,
+        "minutes": 2850
+      },
+      "day_imbalance_minutes": 22080,
+      "extra_sessions": 80,
+      "parts": {
+        "class_gaps": 570,
+        "day_balance": 736,
+        "splits": 240,
+        "spread_days": 1052,
+        "subject_spread": 724,
+        "teacher_gaps": 2082
+      },
+      "placed_minutes": 111240,
+      "remaining_minutes": 0,
+      "same_day_repeats": 181,
+      "score": 5404,
+      "spread_days": 103,
+      "spread_minutes": 15780,
+      "teacher_amplitude": {
+        "average_minutes": 298,
+        "days": 544,
+        "max_minutes": 540,
+        "total_minutes": 162120
+      },
+      "teacher_gaps": {
+        "count": 317,
+        "minutes": 20820
+      },
+      "week_imbalance_minutes": 4440
+    },
+    "outcome": "complete",
+    "set": "specialises-36",
+    "total_ms": 771,
+    "validator_penalty": 1209
+  },
+  {
+    "errors": 0,
+    "first_complete_ms": null,
+    "limit_ms": 30000,
+    "metrics": {
+      "class_amplitude": {
+        "average_minutes": 120,
+        "days": 8,
+        "max_minutes": 120,
+        "total_minutes": 960
+      },
+      "class_gaps": {
+        "count": 0,
+        "minutes": 0
+      },
+      "day_imbalance_minutes": 1440,
+      "extra_sessions": 0,
+      "parts": {
+        "class_gaps": 0,
+        "day_balance": 48,
+        "splits": 0,
+        "spread_days": 0,
+        "subject_spread": 0,
+        "teacher_gaps": 0
+      },
+      "placed_minutes": 960,
+      "remaining_minutes": 48480,
+      "same_day_repeats": 0,
+      "score": 48,
+      "spread_days": 0,
+      "spread_minutes": 0,
+      "teacher_amplitude": {
+        "average_minutes": 120,
+        "days": 8,
+        "max_minutes": 120,
+        "total_minutes": 960
+      },
+      "teacher_gaps": {
+        "count": 0,
+        "minutes": 0
+      },
+      "week_imbalance_minutes": 0
+    },
+    "outcome": "infeasible",
+    "set": "impossible-16",
+    "total_ms": 0,
+    "validator_penalty": 0
+  }
+]

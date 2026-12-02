@@ -5,11 +5,13 @@
 //! ni de l'interface, ni de SQLite : elle est réutilisable pour une future version
 //! web (compilation WebAssembly) ou mobile.
 
+pub mod benchsets;
 pub mod constraints;
 pub mod defaults;
 pub mod format;
 pub mod generator;
 pub mod issues;
+pub mod metrics;
 pub mod model;
 pub mod ops;
 pub mod precheck;

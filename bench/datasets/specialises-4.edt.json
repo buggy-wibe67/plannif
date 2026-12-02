@@ -1,0 +1,875 @@
+{
+  "format": "edt-college",
+  "format_version": 3,
+  "project": {
+    "id": "specialises-4",
+    "name": "Banc d'essai specialises-4",
+    "school_year": "2026-2027",
+    "settings": {
+      "grid_step": 30,
+      "days": [
+        {
+          "day": 0,
+          "enabled": true,
+          "start": 480,
+          "end": 1020,
+          "closed_slots": []
+        },
+        {
+          "day": 1,
+          "enabled": true,
+          "start": 480,
+          "end": 1020,
+          "closed_slots": []
+        },
+        {
+          "day": 2,
+          "enabled": true,
+          "start": 480,
+          "end": 1020,
+          "closed_slots": [
+            720,
+            750,
+            780,
+            810,
+            840,
+            870,
+            900,
+            930,
+            960,
+            990
+          ]
+        },
+        {
+          "day": 3,
+          "enabled": true,
+          "start": 480,
+          "end": 1020,
+          "closed_slots": []
+        },
+        {
+          "day": 4,
+          "enabled": true,
+          "start": 480,
+          "end": 1020,
+          "closed_slots": []
+        },
+        {
+          "day": 5,
+          "enabled": false,
+          "start": 480,
+          "end": 1020,
+          "closed_slots": []
+        }
+      ],
+      "lunch": {
+        "min_duration": 90,
+        "window_start": 660,
+        "window_end": 810
+      },
+      "generation": {
+        "time_limit_seconds": 20
+      },
+      "preferences": {
+        "week_balance_tolerance": 60,
+        "weights": {
+          "class_gaps": 6,
+          "teacher_gaps": 3,
+          "spread_days": 2,
+          "day_balance": 1,
+          "subject_spread": 4,
+          "splits": 3
+        }
+      },
+      "teacher_lunch": {
+        "enabled": false,
+        "min_duration": 60
+      }
+    },
+    "subjects": [
+      {
+        "id": 1,
+        "name": "Français",
+        "short_name": "FRA",
+        "color": "#e57373",
+        "volumes": {
+          "6e": 270,
+          "5e": 270,
+          "4e": 270,
+          "3e": 240
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 2,
+        "name": "Mathématiques",
+        "short_name": "MATH",
+        "color": "#64b5f6",
+        "volumes": {
+          "6e": 270,
+          "5e": 210,
+          "4e": 210,
+          "3e": 210
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 3,
+        "name": "Histoire-géographie et EMC",
+        "short_name": "HG",
+        "color": "#ffb74d",
+        "volumes": {
+          "6e": 180,
+          "5e": 180,
+          "4e": 180,
+          "3e": 210
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 4,
+        "name": "LV1",
+        "short_name": "LV1",
+        "color": "#ba68c8",
+        "volumes": {
+          "6e": 240,
+          "5e": 180,
+          "4e": 180,
+          "3e": 180
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 5,
+        "name": "LV2",
+        "short_name": "LV2",
+        "color": "#f06292",
+        "volumes": {
+          "5e": 150,
+          "4e": 150,
+          "3e": 150
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 6,
+        "name": "SVT et physique-chimie",
+        "short_name": "SCI",
+        "color": "#4db6ac",
+        "volumes": {
+          "6e": 180
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 7,
+        "name": "SVT",
+        "short_name": "SVT",
+        "color": "#81c784",
+        "volumes": {
+          "5e": 90,
+          "4e": 90,
+          "3e": 90
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 8,
+        "name": "Physique-chimie",
+        "short_name": "PC",
+        "color": "#4dd0e1",
+        "volumes": {
+          "5e": 90,
+          "4e": 90,
+          "3e": 90
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 9,
+        "name": "Technologie",
+        "short_name": "TECH",
+        "color": "#a1887f",
+        "volumes": {
+          "5e": 90,
+          "4e": 90,
+          "3e": 90
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 10,
+        "name": "Arts plastiques",
+        "short_name": "AP",
+        "color": "#fff176",
+        "volumes": {
+          "6e": 60,
+          "5e": 60,
+          "4e": 60,
+          "3e": 60
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 11,
+        "name": "Éducation musicale",
+        "short_name": "MUS",
+        "color": "#aed581",
+        "volumes": {
+          "6e": 60,
+          "5e": 60,
+          "4e": 60,
+          "3e": 60
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 12,
+        "name": "EPS",
+        "short_name": "EPS",
+        "color": "#90a4ae",
+        "volumes": {
+          "6e": 240,
+          "5e": 180,
+          "4e": 180,
+          "3e": 180
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": true,
+            "allowed_ends": []
+          }
+        ]
+      }
+    ],
+    "classes": [
+      {
+        "id": 13,
+        "name": "6A",
+        "level": "6e",
+        "overrides": {},
+        "assignments": {
+          "1": 17,
+          "2": 18,
+          "3": 19,
+          "4": 20,
+          "6": 22,
+          "10": 25,
+          "11": 26,
+          "12": 27
+        }
+      },
+      {
+        "id": 14,
+        "name": "5A",
+        "level": "5e",
+        "overrides": {},
+        "assignments": {
+          "1": 17,
+          "2": 18,
+          "3": 19,
+          "4": 20,
+          "5": 21,
+          "7": 22,
+          "8": 23,
+          "9": 24,
+          "10": 25,
+          "11": 26,
+          "12": 27
+        }
+      },
+      {
+        "id": 15,
+        "name": "4A",
+        "level": "4e",
+        "overrides": {},
+        "assignments": {
+          "1": 17,
+          "2": 18,
+          "3": 19,
+          "4": 20,
+          "5": 21,
+          "7": 22,
+          "8": 23,
+          "9": 24,
+          "10": 25,
+          "11": 26,
+          "12": 27
+        }
+      },
+      {
+        "id": 16,
+        "name": "3A",
+        "level": "3e",
+        "overrides": {},
+        "assignments": {
+          "1": 17,
+          "2": 18,
+          "3": 19,
+          "4": 20,
+          "5": 21,
+          "7": 22,
+          "8": 23,
+          "9": 24,
+          "10": 25,
+          "11": 26,
+          "12": 27
+        }
+      }
+    ],
+    "lessons": [
+      {
+        "id": 28,
+        "class_id": 13,
+        "subject_id": 12,
+        "day": 0,
+        "start": 810,
+        "duration": 120,
+        "weeks": "both",
+        "locked": true
+      },
+      {
+        "id": 29,
+        "class_id": 14,
+        "subject_id": 12,
+        "day": 1,
+        "start": 810,
+        "duration": 120,
+        "weeks": "both",
+        "locked": true
+      },
+      {
+        "id": 30,
+        "class_id": 15,
+        "subject_id": 12,
+        "day": 3,
+        "start": 810,
+        "duration": 120,
+        "weeks": "both",
+        "locked": true
+      },
+      {
+        "id": 31,
+        "class_id": 16,
+        "subject_id": 12,
+        "day": 4,
+        "start": 810,
+        "duration": 120,
+        "weeks": "both",
+        "locked": true
+      }
+    ],
+    "teachers": [
+      {
+        "id": 17,
+        "name": "Mme Martin",
+        "short_name": "MAR",
+        "subject_ids": [
+          1
+        ],
+        "service_target": 1080,
+        "unavailable_even": [
+          {
+            "day": 1,
+            "start": 480
+          },
+          {
+            "day": 1,
+            "start": 510
+          },
+          {
+            "day": 1,
+            "start": 540
+          },
+          {
+            "day": 1,
+            "start": 570
+          },
+          {
+            "day": 1,
+            "start": 600
+          },
+          {
+            "day": 1,
+            "start": 630
+          },
+          {
+            "day": 1,
+            "start": 660
+          },
+          {
+            "day": 1,
+            "start": 690
+          }
+        ],
+        "unavailable_odd": [
+          {
+            "day": 1,
+            "start": 480
+          },
+          {
+            "day": 1,
+            "start": 510
+          },
+          {
+            "day": 1,
+            "start": 540
+          },
+          {
+            "day": 1,
+            "start": 570
+          },
+          {
+            "day": 1,
+            "start": 600
+          },
+          {
+            "day": 1,
+            "start": 630
+          },
+          {
+            "day": 1,
+            "start": 660
+          },
+          {
+            "day": 1,
+            "start": 690
+          },
+          {
+            "day": 4,
+            "start": 480
+          },
+          {
+            "day": 4,
+            "start": 510
+          },
+          {
+            "day": 4,
+            "start": 540
+          },
+          {
+            "day": 4,
+            "start": 570
+          }
+        ]
+      },
+      {
+        "id": 18,
+        "name": "M. Bernard",
+        "short_name": "BER",
+        "subject_ids": [
+          2
+        ],
+        "service_target": 1080,
+        "unavailable_even": [],
+        "unavailable_odd": []
+      },
+      {
+        "id": 19,
+        "name": "Mme Dubois",
+        "short_name": "DUB",
+        "subject_ids": [
+          3
+        ],
+        "service_target": 1080,
+        "unavailable_even": [],
+        "unavailable_odd": []
+      },
+      {
+        "id": 20,
+        "name": "M. Thomas",
+        "short_name": "THO",
+        "subject_ids": [
+          4
+        ],
+        "service_target": 1080,
+        "unavailable_even": [
+          {
+            "day": 1,
+            "start": 480
+          },
+          {
+            "day": 1,
+            "start": 510
+          },
+          {
+            "day": 1,
+            "start": 540
+          },
+          {
+            "day": 1,
+            "start": 570
+          }
+        ],
+        "unavailable_odd": []
+      },
+      {
+        "id": 21,
+        "name": "Mme Robert",
+        "short_name": "ROB",
+        "subject_ids": [
+          5
+        ],
+        "service_target": 1080,
+        "unavailable_even": [],
+        "unavailable_odd": []
+      },
+      {
+        "id": 22,
+        "name": "M. Richard",
+        "short_name": "RIC",
+        "subject_ids": [
+          6,
+          7
+        ],
+        "service_target": 1080,
+        "unavailable_even": [],
+        "unavailable_odd": []
+      },
+      {
+        "id": 23,
+        "name": "Mme Petit",
+        "short_name": "PET",
+        "subject_ids": [
+          8
+        ],
+        "service_target": 1080,
+        "unavailable_even": [],
+        "unavailable_odd": []
+      },
+      {
+        "id": 24,
+        "name": "M. Durand",
+        "short_name": "DUR",
+        "subject_ids": [
+          9
+        ],
+        "service_target": 1080,
+        "unavailable_even": [],
+        "unavailable_odd": []
+      },
+      {
+        "id": 25,
+        "name": "Mme Leroy",
+        "short_name": "LER",
+        "subject_ids": [
+          10
+        ],
+        "service_target": 1080,
+        "unavailable_even": [],
+        "unavailable_odd": [
+          {
+            "day": 1,
+            "start": 840
+          },
+          {
+            "day": 1,
+            "start": 870
+          },
+          {
+            "day": 1,
+            "start": 900
+          },
+          {
+            "day": 1,
+            "start": 930
+          }
+        ]
+      },
+      {
+        "id": 26,
+        "name": "M. Moreau",
+        "short_name": "MOR",
+        "subject_ids": [
+          11
+        ],
+        "service_target": 1080,
+        "unavailable_even": [],
+        "unavailable_odd": []
+      },
+      {
+        "id": 27,
+        "name": "Mme Simon",
+        "short_name": "SIM",
+        "subject_ids": [
+          12
+        ],
+        "service_target": 1080,
+        "unavailable_even": [],
+        "unavailable_odd": []
+      }
+    ],
+    "next_id": 32
+  }
+}

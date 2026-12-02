@@ -19,7 +19,7 @@ pub fn default_settings() -> Settings {
         days,
         lunch: LunchSettings { min_duration: 90, window_start: 11 * 60, window_end: 13 * 60 + 30 },
         generation: GenerationSettings { time_limit_seconds: 20 },
-        preferences: PreferenceSettings { week_balance_tolerance: 60 },
+        preferences: PreferenceSettings { week_balance_tolerance: 60, weights: PreferenceWeights::default() },
         teacher_lunch: TeacherLunchSettings::default(),
     }
 }
@@ -205,6 +205,15 @@ mod tests {
 /// minutes de service hebdomadaire. Sert uniquement au projet de démonstration et aux
 /// mesures de performance : l'application ne crée jamais d'affectations d'elle-même.
 pub fn demo_staffing(project: &mut Project, max_weekly: Minutes) {
+    let ids: Vec<u32> = project.classes.iter().map(|c| c.id).collect();
+    staff_classes(project, &ids, max_weekly, 0);
+}
+
+/// Comme [`demo_staffing`], pour un sous-ensemble de classes : crée une équipe propre à ces
+/// classes (professeurs spécialisés par matière, partagés entre ces classes). `first_name`
+/// décale les noms attribués. Renvoie le nombre de professeurs créés. Réservé aux
+/// démonstrations et aux mesures.
+pub fn staff_classes(project: &mut Project, class_ids: &[u32], max_weekly: Minutes, first_name: usize) -> usize {
     const NAMES: [&str; 40] = [
         "Martin",
         "Bernard",
@@ -247,9 +256,9 @@ pub fn demo_staffing(project: &mut Project, max_weekly: Minutes) {
         "Roussel",
         "Nicolas",
     ];
-    let mut n = 0usize;
+    let mut n = first_name;
     let subjects = project.subjects.clone();
-    let classes = project.classes.clone();
+    let classes: Vec<Class> = project.classes.iter().filter(|c| class_ids.contains(&c.id)).cloned().collect();
     // Le bloc de sciences de 6e et la SVT sont assurés par les mêmes professeurs (SVT).
     let group_of = |s: &Subject| -> String {
         if s.short_name == "SCI" {
@@ -302,6 +311,7 @@ pub fn demo_staffing(project: &mut Project, max_weekly: Minutes) {
             }
         }
     }
+    n - first_name
 }
 
 /// Projet de démonstration V2 : une classe par niveau, professeurs partagés entre les

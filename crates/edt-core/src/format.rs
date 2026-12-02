@@ -16,8 +16,9 @@ use crate::model::Project;
 
 pub const FORMAT_NAME: &str = "edt-college";
 /// Historique : 1 = V1 (classes seules) ; 2 = V2 (professeurs, affectations,
-/// pause des professeurs, fenêtre déjeuner 11h00–13h30 par défaut).
-pub const FORMAT_VERSION: u32 = 2;
+/// pause des professeurs, fenêtre déjeuner 11h00–13h30 par défaut) ; 3 = V2.1 (poids des
+/// préférences dans `settings.preferences.weights`, valeurs par défaut si absents).
+pub const FORMAT_VERSION: u32 = 3;
 
 #[derive(Serialize, Deserialize)]
 pub struct ProjectFile {
@@ -42,6 +43,8 @@ fn migrate(mut doc: Value, from: u32) -> Result<Value, String> {
                 p.entry("teachers").or_insert_with(|| Value::Array(vec![]));
             }
         }
+        // V2 -> V3 : les poids des préférences absents prennent leurs valeurs par défaut
+        // (`#[serde(default)]`) ; aucune autre transformation.
         v += 1;
         doc["format_version"] = Value::from(v);
     }

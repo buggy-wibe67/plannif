@@ -1,0 +1,95 @@
+//! Mesure de la qualité des emplois du temps générés sur les jeux reproductibles
+//! (`edt_core::benchsets`), en mode « avec professeurs ».
+//!
+//! ```bash
+//! cargo run --release -p edt-core --example quality -- [limite_ms] [jeu…]
+//! cargo run --release -p edt-core --example quality -- --export bench/datasets
+//! ```
+//!
+//! Affiche un tableau Markdown et écrit le détail JSON sur la sortie d'erreur si
+//! `EDT_QUALITY_JSON` désigne un fichier.
+
+use std::time::Instant;
+
+use edt_core::benchsets::{bench_set, NAMES};
+use edt_core::format::export_json;
+use edt_core::generator::{generate, GenerationControl, GenerationMode, GenerationRequest};
+use edt_core::metrics::quality;
+use edt_core::validate::validate;
+use serde_json::json;
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("--export") {
+        let dir = std::path::PathBuf::from(args.get(1).cloned().unwrap_or_else(|| "bench/datasets".into()));
+        std::fs::create_dir_all(&dir).expect("dossier");
+        for name in NAMES {
+            let set = bench_set(name).expect("jeu");
+            let path = dir.join(format!("{name}.edt.json"));
+            std::fs::write(&path, export_json(&set.project)).expect("écriture");
+            println!("{}", path.display());
+        }
+        return;
+    }
+    let limit_ms: u64 = args.first().and_then(|a| a.parse().ok()).unwrap_or(30_000);
+    let only: Vec<&str> = args.iter().skip(1).map(String::as_str).collect();
+    println!("Limite de temps : {limit_ms} ms (recherche + optimisation)\n");
+    println!(
+        "| Jeu | Classes | Profs | Résultat | 1re solution (ms) | Total (ms) | Non placé | Trous classes (nb / min) | Trous profs (nb / min) | Amplitude classes moy. / max | Amplitude profs moy. | Écart jours (min) | Écart semaines (min) | Même matière même jour | Fractionnements | Journées étalées | Score | Pénalité validateur |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    let mut rows = vec![];
+    for name in NAMES {
+        if !only.is_empty() && !only.contains(&name) {
+            continue;
+        }
+        let set = bench_set(name).expect("jeu");
+        let p = set.project;
+        let t = Instant::now();
+        let r = generate(
+            &p,
+            &GenerationRequest { class_ids: None, time_limit_ms: limit_ms, mode: GenerationMode::WithTeachers, ..Default::default() },
+            &GenerationControl::default(),
+        );
+        let ms = t.elapsed().as_millis() as u64;
+        let q = match &r.proposal {
+            Some(prop) => {
+                let mut x = p.clone();
+                x.lessons = prop.lessons.clone();
+                x
+            }
+            None => p.clone(),
+        };
+        let m = quality(&q);
+        let rep = validate(&q);
+        println!(
+            "| {name} | {} | {} | {:?} | {} | {ms} | {} min | {} / {} | {} / {} | {} / {} | {} | {} | {} | {} | {} | {} | {} | {} |",
+            p.classes.len(),
+            p.teachers.len(),
+            r.outcome,
+            r.first_complete_ms.map(|x| x.to_string()).unwrap_or_else(|| "—".into()),
+            m.remaining_minutes,
+            m.class_gaps.count,
+            m.class_gaps.minutes,
+            m.teacher_gaps.count,
+            m.teacher_gaps.minutes,
+            m.class_amplitude.average_minutes,
+            m.class_amplitude.max_minutes,
+            m.teacher_amplitude.average_minutes,
+            m.day_imbalance_minutes,
+            m.week_imbalance_minutes,
+            m.same_day_repeats,
+            m.extra_sessions,
+            m.spread_days,
+            m.score,
+            rep.preference_penalty
+        );
+        rows.push(json!({
+            "set": name, "limit_ms": limit_ms, "outcome": r.outcome, "first_complete_ms": r.first_complete_ms,
+            "total_ms": ms, "errors": rep.error_count, "metrics": m, "validator_penalty": rep.preference_penalty,
+        }));
+    }
+    if let Ok(path) = std::env::var("EDT_QUALITY_JSON") {
+        std::fs::write(&path, serde_json::to_string_pretty(&rows).expect("json")).expect("écriture");
+    }
+}

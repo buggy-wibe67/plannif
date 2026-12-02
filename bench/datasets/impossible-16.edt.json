@@ -1,0 +1,2921 @@
+{
+  "format": "edt-college",
+  "format_version": 3,
+  "project": {
+    "id": "impossible-16",
+    "name": "Banc d'essai impossible-16",
+    "school_year": "2026-2027",
+    "settings": {
+      "grid_step": 30,
+      "days": [
+        {
+          "day": 0,
+          "enabled": true,
+          "start": 480,
+          "end": 1020,
+          "closed_slots": []
+        },
+        {
+          "day": 1,
+          "enabled": true,
+          "start": 480,
+          "end": 1020,
+          "closed_slots": []
+        },
+        {
+          "day": 2,
+          "enabled": true,
+          "start": 480,
+          "end": 1020,
+          "closed_slots": [
+            720,
+            750,
+            780,
+            810,
+            840,
+            870,
+            900,
+            930,
+            960,
+            990
+          ]
+        },
+        {
+          "day": 3,
+          "enabled": true,
+          "start": 480,
+          "end": 1020,
+          "closed_slots": []
+        },
+        {
+          "day": 4,
+          "enabled": true,
+          "start": 480,
+          "end": 1020,
+          "closed_slots": []
+        },
+        {
+          "day": 5,
+          "enabled": false,
+          "start": 480,
+          "end": 1020,
+          "closed_slots": []
+        }
+      ],
+      "lunch": {
+        "min_duration": 90,
+        "window_start": 660,
+        "window_end": 810
+      },
+      "generation": {
+        "time_limit_seconds": 20
+      },
+      "preferences": {
+        "week_balance_tolerance": 60,
+        "weights": {
+          "class_gaps": 6,
+          "teacher_gaps": 3,
+          "spread_days": 2,
+          "day_balance": 1,
+          "subject_spread": 4,
+          "splits": 3
+        }
+      },
+      "teacher_lunch": {
+        "enabled": false,
+        "min_duration": 60
+      }
+    },
+    "subjects": [
+      {
+        "id": 1,
+        "name": "Français",
+        "short_name": "FRA",
+        "color": "#e57373",
+        "volumes": {
+          "6e": 270,
+          "5e": 270,
+          "4e": 270,
+          "3e": 240
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 2,
+        "name": "Mathématiques",
+        "short_name": "MATH",
+        "color": "#64b5f6",
+        "volumes": {
+          "6e": 270,
+          "5e": 210,
+          "4e": 210,
+          "3e": 210
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 3,
+        "name": "Histoire-géographie et EMC",
+        "short_name": "HG",
+        "color": "#ffb74d",
+        "volumes": {
+          "6e": 180,
+          "5e": 180,
+          "4e": 180,
+          "3e": 210
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 4,
+        "name": "LV1",
+        "short_name": "LV1",
+        "color": "#ba68c8",
+        "volumes": {
+          "6e": 240,
+          "5e": 180,
+          "4e": 180,
+          "3e": 180
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 5,
+        "name": "LV2",
+        "short_name": "LV2",
+        "color": "#f06292",
+        "volumes": {
+          "5e": 150,
+          "4e": 150,
+          "3e": 150
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 6,
+        "name": "SVT et physique-chimie",
+        "short_name": "SCI",
+        "color": "#4db6ac",
+        "volumes": {
+          "6e": 180
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 7,
+        "name": "SVT",
+        "short_name": "SVT",
+        "color": "#81c784",
+        "volumes": {
+          "5e": 90,
+          "4e": 90,
+          "3e": 90
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 8,
+        "name": "Physique-chimie",
+        "short_name": "PC",
+        "color": "#4dd0e1",
+        "volumes": {
+          "5e": 90,
+          "4e": 90,
+          "3e": 90
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 9,
+        "name": "Technologie",
+        "short_name": "TECH",
+        "color": "#a1887f",
+        "volumes": {
+          "5e": 90,
+          "4e": 90,
+          "3e": 90
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 10,
+        "name": "Arts plastiques",
+        "short_name": "AP",
+        "color": "#fff176",
+        "volumes": {
+          "6e": 60,
+          "5e": 60,
+          "4e": 60,
+          "3e": 60
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 11,
+        "name": "Éducation musicale",
+        "short_name": "MUS",
+        "color": "#aed581",
+        "volumes": {
+          "6e": 60,
+          "5e": 60,
+          "4e": 60,
+          "3e": 60
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": false,
+            "allowed_ends": []
+          }
+        ]
+      },
+      {
+        "id": 12,
+        "name": "EPS",
+        "short_name": "EPS",
+        "color": "#90a4ae",
+        "volumes": {
+          "6e": 240,
+          "5e": 180,
+          "4e": 180,
+          "3e": 180
+        },
+        "durations": [
+          {
+            "minutes": 30,
+            "enabled": false,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 60,
+            "enabled": true,
+            "allowed_ends": []
+          },
+          {
+            "minutes": 90,
+            "enabled": true,
+            "allowed_ends": [
+              690
+            ]
+          },
+          {
+            "minutes": 120,
+            "enabled": true,
+            "allowed_ends": []
+          }
+        ]
+      }
+    ],
+    "classes": [
+      {
+        "id": 13,
+        "name": "6A",
+        "level": "6e",
+        "overrides": {},
+        "assignments": {
+          "1": 29,
+          "2": 31,
+          "3": 33,
+          "4": 35,
+          "6": 38,
+          "10": 41,
+          "11": 42,
+          "12": 43
+        }
+      },
+      {
+        "id": 14,
+        "name": "6B",
+        "level": "6e",
+        "overrides": {},
+        "assignments": {
+          "1": 29,
+          "2": 31,
+          "3": 33,
+          "4": 35,
+          "6": 38,
+          "10": 41,
+          "11": 42,
+          "12": 43
+        }
+      },
+      {
+        "id": 15,
+        "name": "6C",
+        "level": "6e",
+        "overrides": {},
+        "assignments": {
+          "1": 29,
+          "2": 31,
+          "3": 33,
+          "4": 35,
+          "6": 38,
+          "10": 41,
+          "11": 42,
+          "12": 43
+        }
+      },
+      {
+        "id": 16,
+        "name": "6D",
+        "level": "6e",
+        "overrides": {},
+        "assignments": {
+          "1": 29,
+          "2": 31,
+          "3": 33,
+          "4": 35,
+          "6": 38,
+          "10": 41,
+          "11": 42,
+          "12": 43
+        }
+      },
+      {
+        "id": 17,
+        "name": "5A",
+        "level": "5e",
+        "overrides": {},
+        "assignments": {
+          "1": 30,
+          "2": 32,
+          "3": 33,
+          "4": 36,
+          "5": 37,
+          "7": 38,
+          "8": 39,
+          "9": 40,
+          "10": 41,
+          "11": 42,
+          "12": 44
+        }
+      },
+      {
+        "id": 18,
+        "name": "5B",
+        "level": "5e",
+        "overrides": {},
+        "assignments": {
+          "1": 30,
+          "2": 32,
+          "3": 33,
+          "4": 36,
+          "5": 37,
+          "7": 38,
+          "8": 39,
+          "9": 40,
+          "10": 41,
+          "11": 42,
+          "12": 44
+        }
+      },
+      {
+        "id": 19,
+        "name": "5C",
+        "level": "5e",
+        "overrides": {},
+        "assignments": {
+          "1": 30,
+          "2": 32,
+          "3": 34,
+          "4": 36,
+          "5": 37,
+          "7": 38,
+          "8": 39,
+          "9": 40,
+          "10": 41,
+          "11": 42,
+          "12": 44
+        }
+      },
+      {
+        "id": 20,
+        "name": "5D",
+        "level": "5e",
+        "overrides": {},
+        "assignments": {
+          "1": 30,
+          "2": 32,
+          "3": 34,
+          "4": 36,
+          "5": 37,
+          "7": 38,
+          "8": 39,
+          "9": 40,
+          "10": 41,
+          "11": 42,
+          "12": 44
+        }
+      },
+      {
+        "id": 21,
+        "name": "4A",
+        "level": "4e",
+        "overrides": {},
+        "assignments": {
+          "1": 45,
+          "2": 47,
+          "3": 49,
+          "4": 51,
+          "5": 53,
+          "7": 55,
+          "8": 56,
+          "9": 57,
+          "10": 58,
+          "11": 59,
+          "12": 60
+        }
+      },
+      {
+        "id": 22,
+        "name": "4B",
+        "level": "4e",
+        "overrides": {},
+        "assignments": {
+          "1": 45,
+          "2": 47,
+          "3": 49,
+          "4": 51,
+          "5": 53,
+          "7": 55,
+          "8": 56,
+          "9": 57,
+          "10": 58,
+          "11": 59,
+          "12": 60
+        }
+      },
+      {
+        "id": 23,
+        "name": "4C",
+        "level": "4e",
+        "overrides": {},
+        "assignments": {
+          "1": 45,
+          "2": 47,
+          "3": 49,
+          "4": 51,
+          "5": 53,
+          "7": 55,
+          "8": 56,
+          "9": 57,
+          "10": 58,
+          "11": 59,
+          "12": 60
+        }
+      },
+      {
+        "id": 24,
+        "name": "4D",
+        "level": "4e",
+        "overrides": {},
+        "assignments": {
+          "1": 45,
+          "2": 47,
+          "3": 49,
+          "4": 51,
+          "5": 53,
+          "7": 55,
+          "8": 56,
+          "9": 57,
+          "10": 58,
+          "11": 59,
+          "12": 60
+        }
+      },
+      {
+        "id": 25,
+        "name": "3A",
+        "level": "3e",
+        "overrides": {},
+        "assignments": {
+          "1": 46,
+          "2": 47,
+          "3": 49,
+          "4": 51,
+          "5": 53,
+          "7": 55,
+          "8": 56,
+          "9": 57,
+          "10": 58,
+          "11": 59,
+          "12": 60
+        }
+      },
+      {
+        "id": 26,
+        "name": "3B",
+        "level": "3e",
+        "overrides": {},
+        "assignments": {
+          "1": 46,
+          "2": 48,
+          "3": 50,
+          "4": 51,
+          "5": 53,
+          "7": 55,
+          "8": 56,
+          "9": 57,
+          "10": 58,
+          "11": 59,
+          "12": 60
+        }
+      },
+      {
+        "id": 27,
+        "name": "3C",
+        "level": "3e",
+        "overrides": {},
+        "assignments": {
+          "1": 46,
+          "2": 48,
+          "3": 50,
+          "4": 52,
+          "5": 53,
+          "7": 55,
+          "8": 56,
+          "9": 57,
+          "10": 58,
+          "11": 59,
+          "12": 61
+        }
+      },
+      {
+        "id": 28,
+        "name": "3D",
+        "level": "3e",
+        "overrides": {},
+        "assignments": {
+          "1": 46,
+          "2": 48,
+          "3": 50,
+          "4": 52,
+          "5": 54,
+          "7": 55,
+          "8": 56,
+          "9": 57,
+          "10": 58,
+          "11": 59,
+          "12": 61
+        }
+      }
+    ],
+    "lessons": [
+      {
+        "id": 62,
+        "class_id": 13,
+        "subject_id": 12,
+        "day": 0,
+        "start": 810,
+        "duration": 120,
+        "weeks": "both",
+        "locked": true
+      },
+      {
+        "id": 63,
+        "class_id": 17,
+        "subject_id": 12,
+        "day": 1,
+        "start": 810,
+        "duration": 120,
+        "weeks": "both",
+        "locked": true
+      },
+      {
+        "id": 64,
+        "class_id": 21,
+        "subject_id": 12,
+        "day": 3,
+        "start": 810,
+        "duration": 120,
+        "weeks": "both",
+        "locked": true
+      },
+      {
+        "id": 65,
+        "class_id": 25,
+        "subject_id": 12,
+        "day": 4,
+        "start": 810,
+        "duration": 120,
+        "weeks": "both",
+        "locked": true
+      }
+    ],
+    "teachers": [
+      {
+        "id": 29,
+        "name": "Mme Martin",
+        "short_name": "MAR",
+        "subject_ids": [
+          1
+        ],
+        "service_target": 1080,
+        "unavailable_even": [
+          {
+            "day": 3,
+            "start": 810
+          },
+          {
+            "day": 3,
+            "start": 840
+          },
+          {
+            "day": 3,
+            "start": 870
+          },
+          {
+            "day": 3,
+            "start": 900
+          },
+          {
+            "day": 3,
+            "start": 930
+          },
+          {
+            "day": 3,
+            "start": 960
+          },
+          {
+            "day": 3,
+            "start": 990
+          }
+        ],
+        "unavailable_odd": [
+          {
+            "day": 3,
+            "start": 810
+          },
+          {
+            "day": 3,
+            "start": 840
+          },
+          {
+            "day": 3,
+            "start": 870
+          },
+          {
+            "day": 3,
+            "start": 900
+          },
+          {
+            "day": 3,
+            "start": 930
+          },
+          {
+            "day": 3,
+            "start": 960
+          },
+          {
+            "day": 3,
+            "start": 990
+          }
+        ]
+      },
+      {
+        "id": 30,
+        "name": "M. Bernard",
+        "short_name": "BER",
+        "subject_ids": [
+          1
+        ],
+        "service_target": 1080,
+        "unavailable_even": [
+          {
+            "day": 3,
+            "start": 810
+          },
+          {
+            "day": 3,
+            "start": 840
+          },
+          {
+            "day": 3,
+            "start": 870
+          },
+          {
+            "day": 3,
+            "start": 900
+          },
+          {
+            "day": 3,
+            "start": 930
+          },
+          {
+            "day": 3,
+            "start": 960
+          },
+          {
+            "day": 3,
+            "start": 990
+          }
+        ],
+        "unavailable_odd": [
+          {
+            "day": 3,
+            "start": 810
+          },
+          {
+            "day": 3,
+            "start": 840
+          },
+          {
+            "day": 3,
+            "start": 870
+          },
+          {
+            "day": 3,
+            "start": 900
+          },
+          {
+            "day": 3,
+            "start": 930
+          },
+          {
+            "day": 3,
+            "start": 960
+          },
+          {
+            "day": 3,
+            "start": 990
+          }
+        ]
+      },
+      {
+        "id": 31,
+        "name": "Mme Dubois",
+        "short_name": "DUB",
+        "subject_ids": [
+          2
+        ],
+        "service_target": 1080,
+        "unavailable_even": [],
+        "unavailable_odd": []
+      },
+      {
+        "id": 32,
+        "name": "M. Thomas",
+        "short_name": "THO",
+        "subject_ids": [
+          2
+        ],
+        "service_target": 1080,
+        "unavailable_even": [
+          {
+            "day": 4,
+            "start": 810
+          },
+          {
+            "day": 4,
+            "start": 840
+          },
+          {
+            "day": 4,
+            "start": 870
+          },
+          {
+            "day": 4,
+            "start": 900
+          },
+          {
+            "day": 4,
+            "start": 930
+          },
+          {
+            "day": 4,
+            "start": 960
+          },
+          {
+            "day": 4,
+            "start": 990
+          }
+        ],
+        "unavailable_odd": [
+          {
+            "day": 1,
+            "start": 900
+          },
+          {
+            "day": 1,
+            "start": 930
+          },
+          {
+            "day": 1,
+            "start": 960
+          },
+          {
+            "day": 1,
+            "start": 990
+          },
+          {
+            "day": 4,
+            "start": 810
+          },
+          {
+            "day": 4,
+            "start": 840
+          },
+          {
+            "day": 4,
+            "start": 870
+          },
+          {
+            "day": 4,
+            "start": 900
+          },
+          {
+            "day": 4,
+            "start": 930
+          },
+          {
+            "day": 4,
+            "start": 960
+          },
+          {
+            "day": 4,
+            "start": 990
+          }
+        ]
+      },
+      {
+        "id": 33,
+        "name": "Mme Robert",
+        "short_name": "ROB",
+        "subject_ids": [
+          3
+        ],
+        "service_target": 1080,
+        "unavailable_even": [
+          {
+            "day": 3,
+            "start": 480
+          },
+          {
+            "day": 3,
+            "start": 510
+          },
+          {
+            "day": 3,
+            "start": 540
+          },
+          {
+            "day": 3,
+            "start": 570
+          },
+          {
+            "day": 3,
+            "start": 600
+          },
+          {
+            "day": 3,
+            "start": 630
+          },
+          {
+            "day": 3,
+            "start": 660
+          },
+          {
+            "day": 3,
+            "start": 690
+          }
+        ],
+        "unavailable_odd": [
+          {
+            "day": 3,
+            "start": 480
+          },
+          {
+            "day": 3,
+            "start": 510
+          },
+          {
+            "day": 3,
+            "start": 540
+          },
+          {
+            "day": 3,
+            "start": 570
+          },
+          {
+            "day": 3,
+            "start": 600
+          },
+          {
+            "day": 3,
+            "start": 630
+          },
+          {
+            "day": 3,
+            "start": 660
+          },
+          {
+            "day": 3,
+            "start": 690
+          }
+        ]
+      },
+      {
+        "id": 34,
+        "name": "M. Richard",
+        "short_name": "RIC",
+        "subject_ids": [
+          3
+        ],
+        "service_target": 1080,
+        "unavailable_even": [],
+        "unavailable_odd": []
+      },
+      {
+        "id": 35,
+        "name": "Mme Petit",
+        "short_name": "PET",
+        "subject_ids": [
+          4
+        ],
+        "service_target": 1080,
+        "unavailable_even": [],
+        "unavailable_odd": []
+      },
+      {
+        "id": 36,
+        "name": "M. Durand",
+        "short_name": "DUR",
+        "subject_ids": [
+          4
+        ],
+        "service_target": 1080,
+        "unavailable_even": [],
+        "unavailable_odd": []
+      },
+      {
+        "id": 37,
+        "name": "Mme Leroy",
+        "short_name": "LER",
+        "subject_ids": [
+          5
+        ],
+        "service_target": 1080,
+        "unavailable_even": [
+          {
+            "day": 4,
+            "start": 810
+          },
+          {
+            "day": 4,
+            "start": 840
+          },
+          {
+            "day": 4,
+            "start": 870
+          },
+          {
+            "day": 4,
+            "start": 900
+          },
+          {
+            "day": 4,
+            "start": 930
+          },
+          {
+            "day": 4,
+            "start": 960
+          },
+          {
+            "day": 4,
+            "start": 990
+          }
+        ],
+        "unavailable_odd": [
+          {
+            "day": 4,
+            "start": 810
+          },
+          {
+            "day": 4,
+            "start": 840
+          },
+          {
+            "day": 4,
+            "start": 870
+          },
+          {
+            "day": 4,
+            "start": 900
+          },
+          {
+            "day": 4,
+            "start": 930
+          },
+          {
+            "day": 4,
+            "start": 960
+          },
+          {
+            "day": 4,
+            "start": 990
+          }
+        ]
+      },
+      {
+        "id": 38,
+        "name": "M. Moreau",
+        "short_name": "MOR",
+        "subject_ids": [
+          6,
+          7
+        ],
+        "service_target": 1080,
+        "unavailable_even": [
+          {
+            "day": 1,
+            "start": 810
+          },
+          {
+            "day": 1,
+            "start": 840
+          },
+          {
+            "day": 1,
+            "start": 870
+          },
+          {
+            "day": 1,
+            "start": 900
+          },
+          {
+            "day": 1,
+            "start": 930
+          },
+          {
+            "day": 1,
+            "start": 960
+          },
+          {
+            "day": 1,
+            "start": 990
+          }
+        ],
+        "unavailable_odd": [
+          {
+            "day": 1,
+            "start": 810
+          },
+          {
+            "day": 1,
+            "start": 840
+          },
+          {
+            "day": 1,
+            "start": 870
+          },
+          {
+            "day": 1,
+            "start": 900
+          },
+          {
+            "day": 1,
+            "start": 930
+          },
+          {
+            "day": 1,
+            "start": 960
+          },
+          {
+            "day": 1,
+            "start": 990
+          }
+        ]
+      },
+      {
+        "id": 39,
+        "name": "Mme Simon",
+        "short_name": "SIM",
+        "subject_ids": [
+          8
+        ],
+        "service_target": 1080,
+        "unavailable_even": [
+          {
+            "day": 1,
+            "start": 480
+          },
+          {
+            "day": 1,
+            "start": 510
+          },
+          {
+            "day": 1,
+            "start": 540
+          },
+          {
+            "day": 1,
+            "start": 570
+          },
+          {
+            "day": 1,
+            "start": 600
+          },
+          {
+            "day": 1,
+            "start": 630
+          },
+          {
+            "day": 1,
+            "start": 660
+          },
+          {
+            "day": 1,
+            "start": 690
+          }
+        ],
+        "unavailable_odd": [
+          {
+            "day": 1,
+            "start": 480
+          },
+          {
+            "day": 1,
+            "start": 510
+          },
+          {
+            "day": 1,
+            "start": 540
+          },
+          {
+            "day": 1,
+            "start": 570
+          },
+          {
+            "day": 1,
+            "start": 600
+          },
+          {
+            "day": 1,
+            "start": 630
+          },
+          {
+            "day": 1,
+            "start": 660
+          },
+          {
+            "day": 1,
+            "start": 690
+          }
+        ]
+      },
+      {
+        "id": 40,
+        "name": "M. Laurent",
+        "short_name": "LAU",
+        "subject_ids": [
+          9
+        ],
+        "service_target": 1080,
+        "unavailable_even": [],
+        "unavailable_odd": []
+      },
+      {
+        "id": 41,
+        "name": "Mme Lefebvre",
+        "short_name": "LEF",
+        "subject_ids": [
+          10
+        ],
+        "service_target": 1080,
+        "unavailable_even": [],
+        "unavailable_odd": []
+      },
+      {
+        "id": 42,
+        "name": "M. Michel",
+        "short_name": "MIC",
+        "subject_ids": [
+          11
+        ],
+        "service_target": 1080,
+        "unavailable_even": [
+          {
+            "day": 1,
+            "start": 480
+          },
+          {
+            "day": 1,
+            "start": 510
+          },
+          {
+            "day": 1,
+            "start": 540
+          },
+          {
+            "day": 1,
+            "start": 570
+          },
+          {
+            "day": 1,
+            "start": 600
+          },
+          {
+            "day": 1,
+            "start": 630
+          },
+          {
+            "day": 1,
+            "start": 660
+          },
+          {
+            "day": 1,
+            "start": 690
+          }
+        ],
+        "unavailable_odd": [
+          {
+            "day": 1,
+            "start": 480
+          },
+          {
+            "day": 1,
+            "start": 510
+          },
+          {
+            "day": 1,
+            "start": 540
+          },
+          {
+            "day": 1,
+            "start": 570
+          },
+          {
+            "day": 1,
+            "start": 600
+          },
+          {
+            "day": 1,
+            "start": 630
+          },
+          {
+            "day": 1,
+            "start": 660
+          },
+          {
+            "day": 1,
+            "start": 690
+          }
+        ]
+      },
+      {
+        "id": 43,
+        "name": "Mme Garcia",
+        "short_name": "GAR",
+        "subject_ids": [
+          12
+        ],
+        "service_target": 1080,
+        "unavailable_even": [],
+        "unavailable_odd": []
+      },
+      {
+        "id": 44,
+        "name": "M. David",
+        "short_name": "DAV",
+        "subject_ids": [
+          12
+        ],
+        "service_target": 1080,
+        "unavailable_even": [
+          {
+            "day": 0,
+            "start": 480
+          },
+          {
+            "day": 0,
+            "start": 510
+          },
+          {
+            "day": 0,
+            "start": 540
+          },
+          {
+            "day": 0,
+            "start": 570
+          },
+          {
+            "day": 0,
+            "start": 600
+          },
+          {
+            "day": 0,
+            "start": 630
+          },
+          {
+            "day": 0,
+            "start": 660
+          },
+          {
+            "day": 0,
+            "start": 690
+          }
+        ],
+        "unavailable_odd": [
+          {
+            "day": 0,
+            "start": 480
+          },
+          {
+            "day": 0,
+            "start": 510
+          },
+          {
+            "day": 0,
+            "start": 540
+          },
+          {
+            "day": 0,
+            "start": 570
+          },
+          {
+            "day": 0,
+            "start": 600
+          },
+          {
+            "day": 0,
+            "start": 630
+          },
+          {
+            "day": 0,
+            "start": 660
+          },
+          {
+            "day": 0,
+            "start": 690
+          },
+          {
+            "day": 4,
+            "start": 600
+          },
+          {
+            "day": 4,
+            "start": 630
+          },
+          {
+            "day": 4,
+            "start": 660
+          },
+          {
+            "day": 4,
+            "start": 690
+          }
+        ]
+      },
+      {
+        "id": 45,
+        "name": "Mme Bertrand",
+        "short_name": "BER",
+        "subject_ids": [
+          1
+        ],
+        "service_target": 1080,
+        "unavailable_even": [
+          {
+            "day": 0,
+            "start": 480
+          },
+          {
+            "day": 0,
+            "start": 510
+          },
+          {
+            "day": 0,
+            "start": 540
+          },
+          {
+            "day": 0,
+            "start": 570
+          },
+          {
+            "day": 0,
+            "start": 600
+          },
+          {
+            "day": 0,
+            "start": 630
+          },
+          {
+            "day": 0,
+            "start": 660
+          },
+          {
+            "day": 0,
+            "start": 690
+          }
+        ],
+        "unavailable_odd": [
+          {
+            "day": 0,
+            "start": 480
+          },
+          {
+            "day": 0,
+            "start": 510
+          },
+          {
+            "day": 0,
+            "start": 540
+          },
+          {
+            "day": 0,
+            "start": 570
+          },
+          {
+            "day": 0,
+            "start": 600
+          },
+          {
+            "day": 0,
+            "start": 630
+          },
+          {
+            "day": 0,
+            "start": 660
+          },
+          {
+            "day": 0,
+            "start": 690
+          }
+        ]
+      },
+      {
+        "id": 46,
+        "name": "M. Roux",
+        "short_name": "ROU",
+        "subject_ids": [
+          1
+        ],
+        "service_target": 1080,
+        "unavailable_even": [
+          {
+            "day": 1,
+            "start": 480
+          },
+          {
+            "day": 1,
+            "start": 510
+          },
+          {
+            "day": 1,
+            "start": 540
+          },
+          {
+            "day": 1,
+            "start": 570
+          },
+          {
+            "day": 1,
+            "start": 600
+          },
+          {
+            "day": 1,
+            "start": 630
+          },
+          {
+            "day": 1,
+            "start": 660
+          },
+          {
+            "day": 1,
+            "start": 690
+          }
+        ],
+        "unavailable_odd": [
+          {
+            "day": 1,
+            "start": 480
+          },
+          {
+            "day": 1,
+            "start": 510
+          },
+          {
+            "day": 1,
+            "start": 540
+          },
+          {
+            "day": 1,
+            "start": 570
+          },
+          {
+            "day": 1,
+            "start": 600
+          },
+          {
+            "day": 1,
+            "start": 630
+          },
+          {
+            "day": 1,
+            "start": 660
+          },
+          {
+            "day": 1,
+            "start": 690
+          }
+        ]
+      },
+      {
+        "id": 47,
+        "name": "Mme Vincent",
+        "short_name": "VIN",
+        "subject_ids": [
+          2
+        ],
+        "service_target": 1080,
+        "unavailable_even": [
+          {
+            "day": 0,
+            "start": 720
+          },
+          {
+            "day": 0,
+            "start": 750
+          },
+          {
+            "day": 0,
+            "start": 780
+          },
+          {
+            "day": 0,
+            "start": 810
+          },
+          {
+            "day": 0,
+            "start": 840
+          },
+          {
+            "day": 0,
+            "start": 870
+          },
+          {
+            "day": 0,
+            "start": 900
+          },
+          {
+            "day": 0,
+            "start": 930
+          },
+          {
+            "day": 0,
+            "start": 960
+          },
+          {
+            "day": 0,
+            "start": 990
+          },
+          {
+            "day": 1,
+            "start": 480
+          },
+          {
+            "day": 1,
+            "start": 510
+          },
+          {
+            "day": 1,
+            "start": 540
+          },
+          {
+            "day": 1,
+            "start": 570
+          },
+          {
+            "day": 1,
+            "start": 600
+          },
+          {
+            "day": 1,
+            "start": 630
+          },
+          {
+            "day": 1,
+            "start": 660
+          },
+          {
+            "day": 1,
+            "start": 690
+          },
+          {
+            "day": 1,
+            "start": 720
+          },
+          {
+            "day": 1,
+            "start": 750
+          },
+          {
+            "day": 1,
+            "start": 780
+          },
+          {
+            "day": 1,
+            "start": 810
+          },
+          {
+            "day": 1,
+            "start": 840
+          },
+          {
+            "day": 1,
+            "start": 870
+          },
+          {
+            "day": 1,
+            "start": 900
+          },
+          {
+            "day": 1,
+            "start": 930
+          },
+          {
+            "day": 1,
+            "start": 960
+          },
+          {
+            "day": 1,
+            "start": 990
+          },
+          {
+            "day": 2,
+            "start": 480
+          },
+          {
+            "day": 2,
+            "start": 510
+          },
+          {
+            "day": 2,
+            "start": 540
+          },
+          {
+            "day": 2,
+            "start": 570
+          },
+          {
+            "day": 2,
+            "start": 600
+          },
+          {
+            "day": 2,
+            "start": 630
+          },
+          {
+            "day": 2,
+            "start": 660
+          },
+          {
+            "day": 2,
+            "start": 690
+          },
+          {
+            "day": 2,
+            "start": 720
+          },
+          {
+            "day": 2,
+            "start": 750
+          },
+          {
+            "day": 2,
+            "start": 780
+          },
+          {
+            "day": 2,
+            "start": 810
+          },
+          {
+            "day": 2,
+            "start": 840
+          },
+          {
+            "day": 2,
+            "start": 870
+          },
+          {
+            "day": 2,
+            "start": 900
+          },
+          {
+            "day": 2,
+            "start": 930
+          },
+          {
+            "day": 2,
+            "start": 960
+          },
+          {
+            "day": 2,
+            "start": 990
+          },
+          {
+            "day": 3,
+            "start": 480
+          },
+          {
+            "day": 3,
+            "start": 510
+          },
+          {
+            "day": 3,
+            "start": 540
+          },
+          {
+            "day": 3,
+            "start": 570
+          },
+          {
+            "day": 3,
+            "start": 600
+          },
+          {
+            "day": 3,
+            "start": 630
+          },
+          {
+            "day": 3,
+            "start": 660
+          },
+          {
+            "day": 3,
+            "start": 690
+          },
+          {
+            "day": 3,
+            "start": 720
+          },
+          {
+            "day": 3,
+            "start": 750
+          },
+          {
+            "day": 3,
+            "start": 780
+          },
+          {
+            "day": 3,
+            "start": 810
+          },
+          {
+            "day": 3,
+            "start": 840
+          },
+          {
+            "day": 3,
+            "start": 870
+          },
+          {
+            "day": 3,
+            "start": 900
+          },
+          {
+            "day": 3,
+            "start": 930
+          },
+          {
+            "day": 3,
+            "start": 960
+          },
+          {
+            "day": 3,
+            "start": 990
+          },
+          {
+            "day": 4,
+            "start": 480
+          },
+          {
+            "day": 4,
+            "start": 510
+          },
+          {
+            "day": 4,
+            "start": 540
+          },
+          {
+            "day": 4,
+            "start": 570
+          },
+          {
+            "day": 4,
+            "start": 600
+          },
+          {
+            "day": 4,
+            "start": 630
+          },
+          {
+            "day": 4,
+            "start": 660
+          },
+          {
+            "day": 4,
+            "start": 690
+          },
+          {
+            "day": 4,
+            "start": 720
+          },
+          {
+            "day": 4,
+            "start": 750
+          },
+          {
+            "day": 4,
+            "start": 780
+          },
+          {
+            "day": 4,
+            "start": 810
+          },
+          {
+            "day": 4,
+            "start": 840
+          },
+          {
+            "day": 4,
+            "start": 870
+          },
+          {
+            "day": 4,
+            "start": 900
+          },
+          {
+            "day": 4,
+            "start": 930
+          },
+          {
+            "day": 4,
+            "start": 960
+          },
+          {
+            "day": 4,
+            "start": 990
+          }
+        ],
+        "unavailable_odd": [
+          {
+            "day": 0,
+            "start": 720
+          },
+          {
+            "day": 0,
+            "start": 750
+          },
+          {
+            "day": 0,
+            "start": 780
+          },
+          {
+            "day": 0,
+            "start": 810
+          },
+          {
+            "day": 0,
+            "start": 840
+          },
+          {
+            "day": 0,
+            "start": 870
+          },
+          {
+            "day": 0,
+            "start": 900
+          },
+          {
+            "day": 0,
+            "start": 930
+          },
+          {
+            "day": 0,
+            "start": 960
+          },
+          {
+            "day": 0,
+            "start": 990
+          },
+          {
+            "day": 1,
+            "start": 480
+          },
+          {
+            "day": 1,
+            "start": 510
+          },
+          {
+            "day": 1,
+            "start": 540
+          },
+          {
+            "day": 1,
+            "start": 570
+          },
+          {
+            "day": 1,
+            "start": 600
+          },
+          {
+            "day": 1,
+            "start": 630
+          },
+          {
+            "day": 1,
+            "start": 660
+          },
+          {
+            "day": 1,
+            "start": 690
+          },
+          {
+            "day": 1,
+            "start": 720
+          },
+          {
+            "day": 1,
+            "start": 750
+          },
+          {
+            "day": 1,
+            "start": 780
+          },
+          {
+            "day": 1,
+            "start": 810
+          },
+          {
+            "day": 1,
+            "start": 840
+          },
+          {
+            "day": 1,
+            "start": 870
+          },
+          {
+            "day": 1,
+            "start": 900
+          },
+          {
+            "day": 1,
+            "start": 930
+          },
+          {
+            "day": 1,
+            "start": 960
+          },
+          {
+            "day": 1,
+            "start": 990
+          },
+          {
+            "day": 2,
+            "start": 480
+          },
+          {
+            "day": 2,
+            "start": 510
+          },
+          {
+            "day": 2,
+            "start": 540
+          },
+          {
+            "day": 2,
+            "start": 570
+          },
+          {
+            "day": 2,
+            "start": 600
+          },
+          {
+            "day": 2,
+            "start": 630
+          },
+          {
+            "day": 2,
+            "start": 660
+          },
+          {
+            "day": 2,
+            "start": 690
+          },
+          {
+            "day": 2,
+            "start": 720
+          },
+          {
+            "day": 2,
+            "start": 750
+          },
+          {
+            "day": 2,
+            "start": 780
+          },
+          {
+            "day": 2,
+            "start": 810
+          },
+          {
+            "day": 2,
+            "start": 840
+          },
+          {
+            "day": 2,
+            "start": 870
+          },
+          {
+            "day": 2,
+            "start": 900
+          },
+          {
+            "day": 2,
+            "start": 930
+          },
+          {
+            "day": 2,
+            "start": 960
+          },
+          {
+            "day": 2,
+            "start": 990
+          },
+          {
+            "day": 3,
+            "start": 480
+          },
+          {
+            "day": 3,
+            "start": 510
+          },
+          {
+            "day": 3,
+            "start": 540
+          },
+          {
+            "day": 3,
+            "start": 570
+          },
+          {
+            "day": 3,
+            "start": 600
+          },
+          {
+            "day": 3,
+            "start": 630
+          },
+          {
+            "day": 3,
+            "start": 660
+          },
+          {
+            "day": 3,
+            "start": 690
+          },
+          {
+            "day": 3,
+            "start": 720
+          },
+          {
+            "day": 3,
+            "start": 750
+          },
+          {
+            "day": 3,
+            "start": 780
+          },
+          {
+            "day": 3,
+            "start": 810
+          },
+          {
+            "day": 3,
+            "start": 840
+          },
+          {
+            "day": 3,
+            "start": 870
+          },
+          {
+            "day": 3,
+            "start": 900
+          },
+          {
+            "day": 3,
+            "start": 930
+          },
+          {
+            "day": 3,
+            "start": 960
+          },
+          {
+            "day": 3,
+            "start": 990
+          },
+          {
+            "day": 4,
+            "start": 480
+          },
+          {
+            "day": 4,
+            "start": 510
+          },
+          {
+            "day": 4,
+            "start": 540
+          },
+          {
+            "day": 4,
+            "start": 570
+          },
+          {
+            "day": 4,
+            "start": 600
+          },
+          {
+            "day": 4,
+            "start": 630
+          },
+          {
+            "day": 4,
+            "start": 660
+          },
+          {
+            "day": 4,
+            "start": 690
+          },
+          {
+            "day": 4,
+            "start": 720
+          },
+          {
+            "day": 4,
+            "start": 750
+          },
+          {
+            "day": 4,
+            "start": 780
+          },
+          {
+            "day": 4,
+            "start": 810
+          },
+          {
+            "day": 4,
+            "start": 840
+          },
+          {
+            "day": 4,
+            "start": 870
+          },
+          {
+            "day": 4,
+            "start": 900
+          },
+          {
+            "day": 4,
+            "start": 930
+          },
+          {
+            "day": 4,
+            "start": 960
+          },
+          {
+            "day": 4,
+            "start": 990
+          }
+        ]
+      },
+      {
+        "id": 48,
+        "name": "M. Fournier",
+        "short_name": "FOU",
+        "subject_ids": [
+          2
+        ],
+        "service_target": 1080,
+        "unavailable_even": [],
+        "unavailable_odd": []
+      },
+      {
+        "id": 49,
+        "name": "Mme Morel",
+        "short_name": "MOR",
+        "subject_ids": [
+          3
+        ],
+        "service_target": 1080,
+        "unavailable_even": [],
+        "unavailable_odd": []
+      },
+      {
+        "id": 50,
+        "name": "M. Girard",
+        "short_name": "GIR",
+        "subject_ids": [
+          3
+        ],
+        "service_target": 1080,
+        "unavailable_even": [
+          {
+            "day": 0,
+            "start": 480
+          },
+          {
+            "day": 0,
+            "start": 510
+          },
+          {
+            "day": 0,
+            "start": 540
+          },
+          {
+            "day": 0,
+            "start": 570
+          },
+          {
+            "day": 0,
+            "start": 600
+          },
+          {
+            "day": 0,
+            "start": 630
+          },
+          {
+            "day": 0,
+            "start": 660
+          },
+          {
+            "day": 0,
+            "start": 690
+          }
+        ],
+        "unavailable_odd": [
+          {
+            "day": 0,
+            "start": 480
+          },
+          {
+            "day": 0,
+            "start": 510
+          },
+          {
+            "day": 0,
+            "start": 540
+          },
+          {
+            "day": 0,
+            "start": 570
+          },
+          {
+            "day": 0,
+            "start": 600
+          },
+          {
+            "day": 0,
+            "start": 630
+          },
+          {
+            "day": 0,
+            "start": 660
+          },
+          {
+            "day": 0,
+            "start": 690
+          }
+        ]
+      },
+      {
+        "id": 51,
+        "name": "Mme André",
+        "short_name": "AND",
+        "subject_ids": [
+          4
+        ],
+        "service_target": 1080,
+        "unavailable_even": [
+          {
+            "day": 0,
+            "start": 900
+          },
+          {
+            "day": 0,
+            "start": 930
+          },
+          {
+            "day": 0,
+            "start": 960
+          },
+          {
+            "day": 0,
+            "start": 990
+          }
+        ],
+        "unavailable_odd": []
+      },
+      {
+        "id": 52,
+        "name": "M. Lefèvre",
+        "short_name": "LEF",
+        "subject_ids": [
+          4
+        ],
+        "service_target": 1080,
+        "unavailable_even": [
+          {
+            "day": 3,
+            "start": 810
+          },
+          {
+            "day": 3,
+            "start": 840
+          },
+          {
+            "day": 3,
+            "start": 870
+          },
+          {
+            "day": 3,
+            "start": 900
+          },
+          {
+            "day": 3,
+            "start": 930
+          },
+          {
+            "day": 3,
+            "start": 960
+          },
+          {
+            "day": 3,
+            "start": 990
+          }
+        ],
+        "unavailable_odd": [
+          {
+            "day": 3,
+            "start": 810
+          },
+          {
+            "day": 3,
+            "start": 840
+          },
+          {
+            "day": 3,
+            "start": 870
+          },
+          {
+            "day": 3,
+            "start": 900
+          },
+          {
+            "day": 3,
+            "start": 930
+          },
+          {
+            "day": 3,
+            "start": 960
+          },
+          {
+            "day": 3,
+            "start": 990
+          }
+        ]
+      },
+      {
+        "id": 53,
+        "name": "Mme Mercier",
+        "short_name": "MER",
+        "subject_ids": [
+          5
+        ],
+        "service_target": 1080,
+        "unavailable_even": [
+          {
+            "day": 4,
+            "start": 840
+          },
+          {
+            "day": 4,
+            "start": 870
+          },
+          {
+            "day": 4,
+            "start": 900
+          },
+          {
+            "day": 4,
+            "start": 930
+          }
+        ],
+        "unavailable_odd": []
+      },
+      {
+        "id": 54,
+        "name": "M. Dupont",
+        "short_name": "DUP",
+        "subject_ids": [
+          5
+        ],
+        "service_target": 1080,
+        "unavailable_even": [],
+        "unavailable_odd": []
+      },
+      {
+        "id": 55,
+        "name": "Mme Lambert",
+        "short_name": "LAM",
+        "subject_ids": [
+          6,
+          7
+        ],
+        "service_target": 1080,
+        "unavailable_even": [
+          {
+            "day": 3,
+            "start": 810
+          },
+          {
+            "day": 3,
+            "start": 840
+          },
+          {
+            "day": 3,
+            "start": 870
+          },
+          {
+            "day": 3,
+            "start": 900
+          },
+          {
+            "day": 3,
+            "start": 930
+          },
+          {
+            "day": 3,
+            "start": 960
+          },
+          {
+            "day": 3,
+            "start": 990
+          }
+        ],
+        "unavailable_odd": [
+          {
+            "day": 3,
+            "start": 810
+          },
+          {
+            "day": 3,
+            "start": 840
+          },
+          {
+            "day": 3,
+            "start": 870
+          },
+          {
+            "day": 3,
+            "start": 900
+          },
+          {
+            "day": 3,
+            "start": 930
+          },
+          {
+            "day": 3,
+            "start": 960
+          },
+          {
+            "day": 3,
+            "start": 990
+          }
+        ]
+      },
+      {
+        "id": 56,
+        "name": "M. Bonnet",
+        "short_name": "BON",
+        "subject_ids": [
+          8
+        ],
+        "service_target": 1080,
+        "unavailable_even": [
+          {
+            "day": 3,
+            "start": 840
+          },
+          {
+            "day": 3,
+            "start": 870
+          },
+          {
+            "day": 3,
+            "start": 900
+          },
+          {
+            "day": 3,
+            "start": 930
+          }
+        ],
+        "unavailable_odd": []
+      },
+      {
+        "id": 57,
+        "name": "Mme François",
+        "short_name": "FRA",
+        "subject_ids": [
+          9
+        ],
+        "service_target": 1080,
+        "unavailable_even": [],
+        "unavailable_odd": []
+      },
+      {
+        "id": 58,
+        "name": "M. Martinez",
+        "short_name": "MAR",
+        "subject_ids": [
+          10
+        ],
+        "service_target": 1080,
+        "unavailable_even": [],
+        "unavailable_odd": []
+      },
+      {
+        "id": 59,
+        "name": "Mme Legrand",
+        "short_name": "LEG",
+        "subject_ids": [
+          11
+        ],
+        "service_target": 1080,
+        "unavailable_even": [
+          {
+            "day": 0,
+            "start": 810
+          },
+          {
+            "day": 0,
+            "start": 840
+          },
+          {
+            "day": 0,
+            "start": 870
+          },
+          {
+            "day": 0,
+            "start": 900
+          },
+          {
+            "day": 0,
+            "start": 930
+          },
+          {
+            "day": 0,
+            "start": 960
+          },
+          {
+            "day": 0,
+            "start": 990
+          },
+          {
+            "day": 3,
+            "start": 600
+          },
+          {
+            "day": 3,
+            "start": 630
+          },
+          {
+            "day": 3,
+            "start": 660
+          },
+          {
+            "day": 3,
+            "start": 690
+          }
+        ],
+        "unavailable_odd": [
+          {
+            "day": 0,
+            "start": 810
+          },
+          {
+            "day": 0,
+            "start": 840
+          },
+          {
+            "day": 0,
+            "start": 870
+          },
+          {
+            "day": 0,
+            "start": 900
+          },
+          {
+            "day": 0,
+            "start": 930
+          },
+          {
+            "day": 0,
+            "start": 960
+          },
+          {
+            "day": 0,
+            "start": 990
+          }
+        ]
+      },
+      {
+        "id": 60,
+        "name": "M. Garnier",
+        "short_name": "GAR",
+        "subject_ids": [
+          12
+        ],
+        "service_target": 1080,
+        "unavailable_even": [],
+        "unavailable_odd": []
+      },
+      {
+        "id": 61,
+        "name": "Mme Faure",
+        "short_name": "FAU",
+        "subject_ids": [
+          12
+        ],
+        "service_target": 1080,
+        "unavailable_even": [],
+        "unavailable_odd": [
+          {
+            "day": 1,
+            "start": 840
+          },
+          {
+            "day": 1,
+            "start": 870
+          },
+          {
+            "day": 1,
+            "start": 900
+          },
+          {
+            "day": 1,
+            "start": 930
+          }
+        ]
+      }
+    ],
+    "next_id": 66
+  }
+}

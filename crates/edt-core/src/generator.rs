@@ -58,7 +58,7 @@ use crate::validate::{check_locked_preserved, validate, PlanningStatus, Report};
 pub use crate::model::GenerationMode;
 
 /// Paramètres d'une génération.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct GenerationRequest {
     /// Classes à générer (`None` = toutes). Les autres classes sont conservées telles quelles.
     #[serde(default)]
@@ -168,6 +168,10 @@ pub struct GenerationResult {
     /// périmètre ont un professeur compatible : condition pour parler d'emploi du temps
     /// complet avec professeurs.
     pub teachers_complete: bool,
+    /// Temps écoulé jusqu'à la première solution complète (toutes les composantes), si
+    /// une solution complète a été trouvée.
+    #[serde(default)]
+    pub first_complete_ms: Option<u64>,
 }
 
 // ------------------------------------------------------------------ moteur
@@ -800,6 +804,8 @@ fn build_search<'a>(
 
 struct CompOutcome {
     status: ClassStatus,
+    /// Instant de la première solution complète de la composante.
+    found_at: Option<Instant>,
     lessons: Vec<PlacedLesson>,
     /// Reste non placé par (classe, matière).
     unplaced: BTreeMap<u32, Vec<Unplaced>>,
@@ -824,6 +830,7 @@ fn solve(mut search: Search, deadline: Instant, improve_budget: Duration, ctrl: 
     let mut total_nodes = 0u64;
     let mut limit = 4_000u64;
     let mut round = 0u64;
+    let mut found_at = None;
     let status = if !search.root_capacity_ok() {
         ClassStatus::Infeasible
     } else {
@@ -841,7 +848,10 @@ fn solve(mut search: Search, deadline: Instant, improve_budget: Duration, ctrl: 
             let r = search.dfs();
             total_nodes += search.nodes;
             match r {
-                Status::Found => break ClassStatus::Complete,
+                Status::Found => {
+                    found_at = Some(Instant::now());
+                    break ClassStatus::Complete;
+                }
                 // Recherche complète terminée sans solution : impossibilité démontrée.
                 Status::Exhausted => break ClassStatus::Infeasible,
                 Status::Deadline => break ClassStatus::TimeLimit,
@@ -901,7 +911,7 @@ fn solve(mut search: Search, deadline: Instant, improve_budget: Duration, ctrl: 
             unplaced.entry(cid).or_default().push(Unplaced { subject_id: u.subject_id, minutes: missing });
         }
     }
-    CompOutcome { status, lessons, unplaced, nodes: total_nodes }
+    CompOutcome { status, found_at, lessons, unplaced, nodes: total_nodes }
 }
 
 /// Composantes de classes liées par un professeur commun (mode avec professeurs) ;
@@ -1000,6 +1010,7 @@ fn finish(
         elapsed_ms: started.elapsed().as_millis() as u64,
         nodes,
         teachers_complete,
+        first_complete_ms: None,
     }
 }
 
@@ -1274,7 +1285,10 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
                 },
             ),
         };
-        return fin(Outcome::Complete, title, message, class_results, Some(proposal), Some(report), nodes);
+        let mut r = fin(Outcome::Complete, title, message, class_results, Some(proposal), Some(report), nodes);
+        r.first_complete_ms =
+            results.iter().filter_map(|x| x.1.found_at).max().map(|t| t.saturating_duration_since(started).as_millis() as u64);
+        return r;
     }
     if any(ClassStatus::TimeLimit) {
         return fin(
