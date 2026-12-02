@@ -87,7 +87,16 @@ enregistrement → réouverture → nombre de classes).
 
 ### Livraison
 
-Voir le commit de livraison (statut du push et bundle).
+- Branche locale `simplification-configuration` ; `main` non modifiée ; aucun push forcé.
+- **Push impossible depuis ServeurIA** (`could not read Username for
+  'https://github.com'`) : bundle complet vérifié
+  `/home/ia/Musique/plannif-simplification-configuration.bundle` (historique de
+  `simplification-configuration`, `v2.3.1-finitions`, `v2.3-groupes`, `v2.2-salles`).
+
+```bash
+git fetch /chemin/plannif-simplification-configuration.bundle simplification-configuration:simplification-configuration
+git push -u origin simplification-configuration
+```
 
 ## V2.3.1 — finitions des groupes
 
