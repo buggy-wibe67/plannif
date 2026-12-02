@@ -186,7 +186,7 @@ export function LessonForm({ project, classId, report, lesson, initial, onClose 
                 disabled={draft.room_id === null}
                 onChange={(e) => setDraft({ ...draft, room_fixed: e.target.checked })}
               />
-              Salle imposée (conservée par la génération, avec la position du cours)
+              Salle imposée (la génération garde cette salle ; elle peut déplacer le cours sauf si sa position est verrouillée)
             </label>
           </div>
         )}

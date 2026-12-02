@@ -32,8 +32,8 @@ use crate::model::*;
 use crate::time::Minutes;
 
 /// (classe, matière, jour, début, durée, occurrence)
-/// (classe, matière, jour, début, durée, occurrence, salle)
-pub(crate) type PlacedLesson = (u32, u32, u8, Minutes, Minutes, WeekPattern, Option<u32>);
+/// (classe, matière, jour, début, durée, occurrence, salle, cours existant replacé)
+pub(crate) type PlacedLesson = (u32, u32, u8, Minutes, Minutes, WeekPattern, Option<u32>, Option<u32>);
 
 /// Raison de fin de l'amélioration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -82,9 +82,12 @@ struct Mv {
     class: usize,
     subj: usize,
     teacher: Option<usize>,
-    /// Salle (indice) et salles compatibles (mode avec salles).
+    /// Salle (indice) et salles compatibles (mode avec salles, ou salle imposée seule).
     room: Option<usize>,
     rooms: std::rc::Rc<Vec<usize>>,
+    /// Cours existant replacé (identité conservée) ; position verrouillée : non déplaçable.
+    origin: Option<u32>,
+    pos_fixed: bool,
     dur: u32,
     di: usize,
     start: u32,
@@ -261,7 +264,7 @@ impl State<'_> {
         if !self.fits_position(i) {
             return false;
         }
-        if !self.rooms_on {
+        if !self.rooms_on || (self.lessons[i].rooms.is_empty() && self.lessons[i].room.is_none()) {
             return true;
         }
         let (weeks, di, m) = (self.lessons[i].weeks, self.lessons[i].di, self.mask(i));
@@ -372,7 +375,7 @@ pub(crate) fn optimize(req: OptRequest) -> OptOutput {
     };
     let tidx: HashMap<u32, usize> = teacher_ids.iter().enumerate().map(|(i, &t)| (t, i)).collect();
     let empty = || [vec![0u128; nd], vec![0u128; nd]];
-    let rooms_on = s.rooms.enabled;
+    let rooms_on = s.rooms.enabled || req.placed.iter().any(|x| x.7.and_then(|o| p.lesson(o)).is_some_and(|l| l.room_fixed));
     let room_ids: Vec<u32> = if rooms_on { p.rooms.iter().filter(|r| r.active).map(|r| r.id).collect() } else { vec![] };
     let mut room_lists: HashMap<(usize, usize), std::rc::Rc<Vec<usize>>> = HashMap::new();
     let window = bits(s.lunch.window_start / step, s.lunch.window_end / step);
@@ -484,28 +487,40 @@ pub(crate) fn optimize(req: OptRequest) -> OptOutput {
             cands.insert((sx, dur), v);
         }
     }
-    for &(cid, sid, day, start, dur, weeks, room) in &req.placed {
+    for &(cid, sid, day, start, dur, weeks, room, origin) in &req.placed {
         let (Some(&c), Some(di), Some(&sx)) = (class_idx.get(&cid), day_index(day), subj_idx.get(&sid)) else {
             // Séance hors de la composante ou jour fermé : rien n'est modifié.
             return unchanged(OptStop::Nothing);
         };
         let teacher = p.assigned_teacher(cid, sid).and_then(|t| tidx.get(&t).copied());
-        let rooms = room_lists
-            .entry((c, sx))
-            .or_insert_with(|| {
-                let class = p.class(cid).expect("classe");
-                let subject = p.subject(sid).expect("matière");
-                let mut v: Vec<&Room> = p
-                    .compatible_rooms(cid, sid)
-                    .into_iter()
-                    .filter(|r| !matches!((r.capacity, class.headcount), (Some(cap), Some(n)) if n > cap))
-                    .collect();
-                v.sort_by_key(|r| (subject.room_kinds.is_empty() && r.kind != RoomKind::Ordinary, r.capacity.unwrap_or(u32::MAX), r.id));
-                std::rc::Rc::new(v.iter().filter_map(|r| room_ids.iter().position(|&x| x == r.id)).collect())
-            })
-            .clone();
+        let rooms = if !s.rooms.enabled {
+            std::rc::Rc::new(vec![])
+        } else {
+            room_lists
+                .entry((c, sx))
+                .or_insert_with(|| {
+                    let class = p.class(cid).expect("classe");
+                    let subject = p.subject(sid).expect("matière");
+                    let mut v: Vec<&Room> = p
+                        .compatible_rooms(cid, sid)
+                        .into_iter()
+                        .filter(|r| !matches!((r.capacity, class.headcount), (Some(cap), Some(n)) if n > cap))
+                        .collect();
+                    v.sort_by_key(|r| {
+                        (subject.room_kinds.is_empty() && r.kind != RoomKind::Ordinary, r.capacity.unwrap_or(u32::MAX), r.id)
+                    });
+                    std::rc::Rc::new(v.iter().filter_map(|r| room_ids.iter().position(|&x| x == r.id)).collect())
+                })
+                .clone()
+        };
         let room = room.and_then(|r| room_ids.iter().position(|&x| x == r));
+        let orig = origin.and_then(|o| p.lesson(o));
+        // Salle imposée : seule cette salle ; position verrouillée : non déplaçable.
+        let rooms = if orig.is_some_and(|l| l.room_fixed) { std::rc::Rc::new(room.into_iter().collect()) } else { rooms };
+        let pos_fixed = orig.is_some_and(|l| l.locked);
         st.lessons.push(Mv {
+            origin,
+            pos_fixed,
             class_id: cid,
             subject_id: sid,
             active: true,
@@ -623,7 +638,7 @@ pub(crate) fn optimize(req: OptRequest) -> OptOutput {
             let frac = (iterations as f64 / budget as f64).max(time_frac).min(1.0);
             let temp = t0 * (t1 / t0).powf(frac);
             let i = rng.below(n);
-            if !st.lessons[i].active {
+            if !st.lessons[i].active || st.lessons[i].pos_fixed {
                 continue;
             }
             // Mouvement : 60 % déplacement, 30 % échange, 10 % fusion de deux séances.
@@ -638,12 +653,19 @@ pub(crate) fn optimize(req: OptRequest) -> OptOutput {
                 let list = &by_class[c];
                 let j = list[rng.below(list.len())];
                 let b = &st.lessons[j];
-                (j != i && b.active && b.dur == dur && b.weeks == weeks && b.subj != sx).then_some(j)
+                (j != i && b.active && !b.pos_fixed && b.dur == dur && b.weeks == weeks && b.subj != sx).then_some(j)
             } else {
                 let list = &by_teaching[&(c, sx)];
                 let j = list[rng.below(list.len())];
                 let b = &st.lessons[j];
-                (j != i && b.active && b.weeks == weeks && cands.contains_key(&(sx, dur + b.dur))).then_some(j)
+                (j != i
+                    && b.active
+                    && !b.pos_fixed
+                    && b.origin.is_none()
+                    && st.lessons[i].origin.is_none()
+                    && b.weeks == weeks
+                    && cands.contains_key(&(sx, dur + b.dur)))
+                .then_some(j)
             };
             let merge = kind >= 9;
             if kind >= 6 && partner.is_none() {
@@ -674,10 +696,9 @@ pub(crate) fn optimize(req: OptRequest) -> OptOutput {
                 (None, _) => {
                     // Une séance d'une seule semaine peut changer de semaine (paire ↔
                     // impaire) : le volume du cycle est inchangé.
-                    let list = &cands[&(sx, dur)];
-                    if list.is_empty() {
+                    let Some(list) = cands.get(&(sx, dur)).filter(|l| !l.is_empty()) else {
                         continue;
-                    }
+                    };
                     let (d, s0) = list[rng.below(list.len())];
                     let flip = weeks != WeekPattern::Both && rng.below(4) == 0;
                     let nw = match (flip, weeks) {
@@ -777,7 +798,7 @@ pub(crate) fn optimize(req: OptRequest) -> OptOutput {
         .zip(best_rooms)
         .filter(|((_, pos), _)| pos.0)
         .map(|((l, (_, di, start, dur, weeks)), room)| {
-            (l.class_id, l.subject_id, days[di].0, start * step, dur * step, weeks, room.map(|r| room_ids[r]))
+            (l.class_id, l.subject_id, days[di].0, start * step, dur * step, weeks, room.map(|r| room_ids[r]), l.origin)
         })
         .collect();
     OptOutput { placed, initial, best, iterations, improvements, stop }

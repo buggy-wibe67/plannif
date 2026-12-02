@@ -347,12 +347,19 @@ pub fn demo_project(id: String) -> Project {
 /// partagées** : salles ordinaires, laboratoires de sciences, technologie, arts,
 /// musique, informatique, gymnase et plateau sportif. Mode « avec salles » activé.
 pub fn demo_rooms_project(id: String) -> Project {
+    rooms_project(id, 2)
+}
+
+/// Collège avec salles partagées : `per_level` classes par niveau, salles ordinaires
+/// (une par classe) et salles spécialisées en nombre proportionnel. Démonstration et
+/// mesures uniquement.
+pub fn rooms_project(id: String, per_level: u32) -> Project {
     let mut p = new_project(
         id,
         &NewProjectInput {
             name: "Collège de démonstration (salles)".into(),
             school_year: "2026-2027".into(),
-            class_counts: [2, 2, 2, 2],
+            class_counts: [per_level; 4],
             wednesday_afternoon_off: true,
         },
     );
@@ -384,11 +391,18 @@ pub fn demo_rooms_project(id: String) -> Project {
         unavailable_odd: vec![],
     };
     let mut rooms = vec![];
-    for n in 1..=8 {
+    for n in 1..=(4 * per_level) {
         rooms.push(room(&format!("Salle {n}"), &format!("S{n}"), RoomKind::Ordinary, Some(30)));
     }
     rooms.push(room("Laboratoire 1", "LAB1", RoomKind::Science, Some(30)));
     rooms.push(room("Laboratoire 2", "LAB2", RoomKind::Science, Some(28)));
+    for n in 3..=per_level {
+        rooms.push(room(&format!("Laboratoire {n}"), &format!("LAB{n}"), RoomKind::Science, Some(30)));
+    }
+    if per_level >= 4 {
+        rooms.push(room("Atelier technologie 2", "TECH2", RoomKind::Technology, Some(30)));
+        rooms.push(room("Gymnase 2", "GYM2", RoomKind::Sports, None));
+    }
     rooms.push(room("Atelier technologie", "TECH", RoomKind::Technology, Some(30)));
     rooms.push(room("Salle informatique", "INFO", RoomKind::Computer, Some(30)));
     rooms.push(room("Salle d'arts plastiques", "ARTS", RoomKind::Arts, Some(30)));

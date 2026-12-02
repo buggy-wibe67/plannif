@@ -310,15 +310,16 @@ pub fn validate(project: &Project) -> Report {
 }
 
 /// Vérifie que tous les cours verrouillés de `base` sont présents à l'identique dans `result`
-/// (position, matière, occurrence) et que les salles imposées sont conservées. Un cours
-/// verrouillé **sans salle** peut recevoir une salle (V2.2) ; une salle déjà affectée à un
-/// cours verrouillé est conservée.
+/// (position, matière, occurrence) et que les salles imposées sont conservées (V2.2 : un
+/// cours verrouillé sans salle imposée peut changer de salle ; un cours à salle imposée non
+/// verrouillé peut changer d'horaire).
 pub fn check_locked_preserved(base: &Project, result: &Project) -> Vec<Issue> {
+    // Position verrouillée : position, matière, occurrence et verrou conservés ; la salle
+    // peut changer sauf si elle est imposée.
     let same = |a: &Lesson, b: &Lesson| {
         let mut x = b.clone();
-        if a.room_id.is_none() {
-            x.room_id = None;
-            x.room_fixed = false;
+        if !a.room_fixed {
+            x.room_id = a.room_id;
         }
         *a == x
     };

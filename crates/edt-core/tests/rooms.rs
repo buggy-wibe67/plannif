@@ -273,27 +273,63 @@ fn salle_imposee_et_verrou_conserves_par_la_generation() {
 }
 
 #[test]
-fn salle_imposee_sans_verrou_conservee() {
-    let mut p = demo_rooms_project("d".into());
-    let c = p.classes[0].id;
-    let music = p.rooms.iter().find(|r| r.kind == RoomKind::Music).unwrap().id;
-    let mut d = draft(c, sid(&p, "MUS"), 3, 10 * 60, WeekPattern::Both, Some(music));
-    d.room_fixed = true;
-    let id = ops::add_lesson(&mut p, &d).unwrap();
-    let r = generate(
-        &p,
-        &GenerationRequest {
-            class_ids: Some(vec![c]),
-            time_limit_ms: 20_000,
-            mode: GenerationMode::WithTeachers,
-            optimization_effort: Some(500),
-            ..Default::default()
-        },
-        &GenerationControl::default(),
-    );
-    let lessons = r.proposal.unwrap_or_else(|| panic!("{} : {}", r.title, r.message)).lessons;
-    let l = lessons.iter().find(|l| l.id == id).expect("cours à salle imposée conservé");
-    assert_eq!((l.room_id, l.room_fixed, l.day, l.start), (Some(music), true, 3, 10 * 60));
+fn quatre_combinaisons_verrou_et_salle_imposee() {
+    for effort in [0u64, 3_000] {
+        let mut p = demo_rooms_project("d".into());
+        let c = p.classes[0].id;
+        let room_of = |p: &Project, k: RoomKind| p.rooms.iter().find(|r| r.kind == k).unwrap().id;
+        let (music, lab, s8, s3) = (room_of(&p, RoomKind::Music), room_of(&p, RoomKind::Science), p.rooms[7].id, p.rooms[2].id);
+        let add = |p: &mut Project, short: &str, day: u8, start: u32, room: Option<u32>, locked: bool, fixed: bool| {
+            let mut d = draft(c, sid(p, short), day, start, WeekPattern::Both, room);
+            d.locked = locked;
+            d.room_fixed = fixed;
+            ops::add_lesson(p, &d).unwrap()
+        };
+        let a = add(&mut p, "MUS", 3, 10 * 60, Some(music), false, true); // salle imposée seule
+        let b = add(&mut p, "FRA", 1, 8 * 60, Some(s8), true, false); // position verrouillée seule
+        let cc = add(&mut p, "SCI", 0, 8 * 60, Some(lab), true, true); // les deux
+        let dd = add(&mut p, "HG", 2, 8 * 60, Some(s3), false, false); // aucun
+                                                                       // La salle de musique devient indisponible à l'horaire actuel de A : la seule
+                                                                       // solution est de déplacer A en gardant sa salle.
+        let mut m = p.room(music).unwrap().clone();
+        m.unavailable_even = (10 * 60..11 * 60).step_by(30).map(|start| SlotPos { day: 3, start }).collect();
+        m.unavailable_odd = m.unavailable_even.clone();
+        ops::upsert_room(&mut p, m).unwrap();
+        let before: Vec<Lesson> = p.lessons.clone();
+        let r = generate(
+            &p,
+            &GenerationRequest {
+                class_ids: Some(vec![c]),
+                time_limit_ms: 30_000,
+                mode: GenerationMode::WithTeachers,
+                optimization_effort: Some(effort),
+                ..Default::default()
+            },
+            &GenerationControl::default(),
+        );
+        let lessons = r.proposal.clone().unwrap_or_else(|| panic!("{} : {}", r.title, r.message)).lessons;
+        let get = |id: u32| lessons.iter().find(|l| l.id == id).cloned();
+        let orig = |id: u32| before.iter().find(|l| l.id == id).cloned().unwrap();
+        // A : identité et salle conservées, horaire déplacé (indispensable).
+        let la = get(a).expect("A conservé");
+        assert_eq!((la.room_id, la.room_fixed, la.locked), (Some(music), true, false));
+        assert!(!(la.day == 3 && la.start == 10 * 60), "A doit être déplacé");
+        // B : horaire conservé, salle choisie (compatible).
+        let lb = get(b).expect("B conservé");
+        let ob = orig(b);
+        assert_eq!((lb.day, lb.start, lb.weeks, lb.locked, lb.room_fixed), (ob.day, ob.start, ob.weeks, true, false));
+        assert!(lb.room_id.is_some());
+        // C : identique.
+        assert_eq!(get(cc).unwrap(), orig(cc));
+        // D : remplacé par les séances générées.
+        assert!(get(dd).is_none());
+        let mut q = p.clone();
+        q.lessons = lessons;
+        let rep = validate(&q);
+        assert_eq!(rep.error_count, 0, "{:?}", rep.errors().collect::<Vec<_>>());
+        assert!(edt_core::validate::check_locked_preserved(&p, &q).is_empty());
+        assert_eq!(r.outcome, Outcome::Complete, "{}", r.message);
+    }
 }
 
 /// Deux classes sans professeur commun mais une seule salle de sciences : elles sont
@@ -416,4 +452,22 @@ fn mode_sans_salles_inchange() {
     assert_eq!(r.outcome, Outcome::Complete, "{}", r.message);
     assert!(r.proposal.unwrap().lessons.iter().all(|l| l.room_id.is_none()), "aucune salle en mode sans salles");
     assert!(r.classes.iter().all(|c| c.component_size == 1), "composantes par professeurs seulement");
+}
+
+#[test]
+fn salle_imposee_en_mode_sans_salles() {
+    let mut p = project(1);
+    let r = ops::upsert_room(&mut p, room("S1", RoomKind::Ordinary, None)).unwrap();
+    let c = p.classes[0].id;
+    let fra = sid(&p, "FRA");
+    let mut d = draft(c, fra, 0, 8 * 60, WeekPattern::Both, Some(r));
+    d.room_fixed = true;
+    let id = ops::add_lesson(&mut p, &d).unwrap();
+    let res =
+        generate(&p, &GenerationRequest { class_ids: None, time_limit_ms: 20_000, ..Default::default() }, &GenerationControl::default());
+    assert_eq!(res.outcome, Outcome::Complete, "{}", res.message);
+    let lessons = res.proposal.unwrap().lessons;
+    let l = lessons.iter().find(|l| l.id == id).expect("identité conservée");
+    assert_eq!((l.room_id, l.room_fixed), (Some(r), true));
+    assert_eq!(lessons.iter().filter(|l| l.room_id.is_some()).count(), 1, "mode sans salles : pas d'autre salle");
 }

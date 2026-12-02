@@ -299,8 +299,15 @@ struct Unit {
     cands: Vec<Cand>,
     /// reach[k] : un reste de k pas est atteignable avec les durées autorisées.
     reach: Vec<bool>,
-    /// Mode avec salles : salles compatibles (indices), par ordre de préférence.
+    /// Salles compatibles (indices), par ordre de préférence.
     rooms: Vec<usize>,
+    /// La séance doit recevoir une salle (mode avec salles, ou salle imposée).
+    needs_room: bool,
+    /// Cours existant replacé (salle imposée seule, ou position verrouillée seule en mode
+    /// avec salles) : son identifiant est conservé.
+    origin: Option<u32>,
+    /// Occurrence imposée (cours existant replacé).
+    only_pat: Option<Pat>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -446,6 +453,9 @@ impl<'a> Search<'a> {
 
     fn feasible(&self, u: usize, ci: usize, pat: Pat) -> bool {
         let unit = &self.units[u];
+        if unit.only_pat.is_some_and(|p| p != pat) {
+            return false;
+        }
         let c = &unit.cands[ci];
         let contrib = c.dur * pat.mult();
         if contrib > unit.remaining {
@@ -476,7 +486,7 @@ impl<'a> Search<'a> {
                 }
             }
         }
-        !self.rooms_on || self.pick_room(u, ci, pat).is_some()
+        !self.units[u].needs_room || self.pick_room(u, ci, pat).is_some()
     }
 
     fn count_moves(&self, u: usize) -> usize {
@@ -587,7 +597,7 @@ impl<'a> Search<'a> {
             let u = &self.units[mv.unit];
             (u.class, u.teacher, u.cands[mv.cand])
         };
-        if self.rooms_on {
+        if self.units[mv.unit].needs_room {
             mv.room = self.pick_room(mv.unit, mv.cand, mv.pat);
             if let Some(r) = mv.room {
                 for &w in mv.pat.weeks() {
@@ -799,7 +809,9 @@ fn build_search<'a>(
     };
 
     // Salles (mode avec salles) : salles actives, disponibilités, cours conservés.
-    let rooms_on = s.rooms.enabled;
+    // Cours existants replacés par la recherche (voir `is_replaced`).
+    let replaced: Vec<&Lesson> = project.lessons.iter().filter(|l| comp.contains(&l.class_id) && is_replaced(project, l)).collect();
+    let rooms_on = s.rooms.enabled || replaced.iter().any(|l| l.room_fixed);
     let room_ids: Vec<u32> = if rooms_on { project.rooms.iter().filter(|r| r.active).map(|r| r.id).collect() } else { vec![] };
     let ravail: Vec<Week2<u128>> = room_ids
         .iter()
@@ -887,7 +899,13 @@ fn build_search<'a>(
         cload.push(load);
         for subject in &project.subjects {
             let expected = project.cycle_expected(class, subject);
-            let locked: Minutes = mine.iter().filter(|l| l.subject_id == subject.id).map(|l| l.duration * l.weeks.multiplicity()).sum();
+            let locked: Minutes = mine
+                .iter()
+                .map(|l| **l)
+                .chain(replaced.iter().copied().filter(|l| l.class_id == class.id))
+                .filter(|l| l.subject_id == subject.id)
+                .map(|l| l.duration * l.weeks.multiplicity())
+                .sum();
             let remaining = expected.saturating_sub(locked);
             if remaining == 0 {
                 continue;
@@ -936,7 +954,77 @@ fn build_search<'a>(
             } else {
                 vec![]
             };
-            units.push(Unit { class: ci, subject_id: subject.id, teacher, remaining, cands, reach, rooms });
+            units.push(Unit {
+                class: ci,
+                subject_id: subject.id,
+                teacher,
+                remaining,
+                cands,
+                reach,
+                rooms,
+                needs_room: s.rooms.enabled,
+                origin: None,
+                only_pat: None,
+            });
+        }
+        // Cours existants replacés : une unité par cours, même durée et même occurrence.
+        for l in replaced.iter().filter(|l| l.class_id == class.id) {
+            let Some(subject) = project.subject(l.subject_id) else { continue };
+            let teacher = if mode == GenerationMode::WithTeachers {
+                class.assignments.get(&subject.id).and_then(|tid| teacher_ids.iter().position(|x| x == tid))
+            } else {
+                None
+            };
+            let mut cands = vec![];
+            if l.locked {
+                // Position verrouillée : seule la salle est à choisir.
+                if let Some(di) = days.iter().position(|d| d.day == l.day) {
+                    cands.push(Cand { dur: l.duration, day: di, start: l.start, mask: bits(slot(l.start), slot(l.end())) });
+                }
+            } else {
+                let rule = subject.rule(l.duration);
+                for (di, d) in days.iter().enumerate() {
+                    let mut t = d.start;
+                    while t + l.duration <= d.end {
+                        let mask = bits(slot(t), slot(t + l.duration));
+                        if day_open[di] & mask == mask && rule.is_none_or(|r| r.allows_end(t + l.duration)) {
+                            cands.push(Cand { dur: l.duration, day: di, start: t, mask });
+                        }
+                        t += step;
+                    }
+                }
+            }
+            let remaining = l.duration * l.weeks.multiplicity();
+            let mut reach = vec![false; (remaining / step) as usize + 1];
+            reach[0] = true;
+            let rooms: Vec<usize> = if l.room_fixed {
+                l.room_id.and_then(|r| room_ids.iter().position(|&x| x == r)).into_iter().collect()
+            } else {
+                let mut v: Vec<&Room> = project
+                    .compatible_rooms(class.id, subject.id)
+                    .into_iter()
+                    .filter(|r| !matches!((r.capacity, class.headcount), (Some(cap), Some(n)) if n > cap))
+                    .collect();
+                v.sort_by_key(|r| (subject.room_kinds.is_empty() && r.kind != RoomKind::Ordinary, r.capacity.unwrap_or(u32::MAX), r.id));
+                v.iter().filter_map(|r| room_ids.iter().position(|&x| x == r.id)).collect()
+            };
+            let only_pat = Some(match l.weeks {
+                WeekPattern::Both => Pat::Both,
+                WeekPattern::Even => Pat::Even,
+                WeekPattern::Odd => Pat::Odd,
+            });
+            units.push(Unit {
+                class: ci,
+                subject_id: subject.id,
+                teacher,
+                remaining,
+                cands,
+                reach,
+                rooms,
+                needs_room: s.rooms.enabled || l.room_fixed,
+                origin: Some(l.id),
+                only_pat,
+            });
         }
     }
     let mut room_units = vec![vec![]; room_ids.len()];
@@ -1030,6 +1118,7 @@ fn to_lessons(search: &Search, moves: &[Move]) -> Vec<PlacedLesson> {
                 c.dur,
                 mv.pat.to_pattern(),
                 mv.room.map(|r| search.room_ids[r]),
+                u.origin,
             )
         })
         .collect()
@@ -1090,7 +1179,8 @@ fn solve(mut search: Search, deadline: Instant, ctrl: &GenerationControl) -> Com
     let mut unplaced: BTreeMap<u32, Vec<Unplaced>> = BTreeMap::new();
     for u in &search.units {
         let cid = search.class_ids[u.class];
-        let placed: Minutes = lessons.iter().filter(|l| l.0 == cid && l.1 == u.subject_id).map(|l| l.4 * l.5.multiplicity()).sum();
+        let placed: Minutes =
+            lessons.iter().filter(|l| l.0 == cid && l.1 == u.subject_id && l.7 == u.origin).map(|l| l.4 * l.5.multiplicity()).sum();
         let missing = u.remaining.saturating_sub(placed);
         if missing > 0 {
             unplaced.entry(cid).or_default().push(Unplaced { subject_id: u.subject_id, minutes: missing });
@@ -1146,6 +1236,17 @@ fn components(project: &Project, scope: &[u32], mode: GenerationMode) -> Vec<Vec
     let mut out: Vec<Vec<u32>> = groups.into_values().collect();
     out.sort_by_key(|g| std::cmp::Reverse(g.len()));
     out
+}
+
+/// Cours existant que la recherche replace en conservant son identité :
+/// - salle imposée sans position verrouillée : jour et horaire libres, salle conservée ;
+/// - position verrouillée sans salle imposée, en mode avec salles : horaire conservé,
+///   salle choisie par la recherche.
+///
+/// Position verrouillée + salle imposée : cours conservé tel quel. Ni l'un ni l'autre :
+/// cours remplacé par les séances générées.
+pub(crate) fn is_replaced(project: &Project, l: &Lesson) -> bool {
+    (l.room_fixed && !l.locked) || (l.locked && !l.room_fixed && project.settings.rooms.enabled)
 }
 
 /// Regroupe les composantes dont les classes peuvent utiliser une même salle.
@@ -1255,23 +1356,6 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
         None => project.classes.iter().map(|c| c.id).collect(),
     };
     let original = project;
-    // Mode avec salles : les cours verrouillés du périmètre sans salle en reçoivent une
-    // avant la recherche (leur position est fixe ; la salle n'est pas imposée).
-    let with_locked_rooms;
-    let project = if project.settings.rooms.enabled {
-        let ids: Vec<u32> =
-            project.lessons.iter().filter(|l| scope.contains(&l.class_id) && l.locked && l.room_id.is_none()).map(|l| l.id).collect();
-        if ids.is_empty() {
-            project
-        } else {
-            let mut p = project.clone();
-            crate::rooms::assign_rooms(&mut p, &ids);
-            with_locked_rooms = p;
-            &with_locked_rooms
-        }
-    } else {
-        project
-    };
     ctrl.progress.classes_total.store(scope.len() as u32, Ordering::Relaxed);
     let pre = precheck_mode(project, &scope, mode);
     let pre_issues = pre.all_issues();
@@ -1393,7 +1477,7 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
     let kept_search: Vec<&Lesson> = project
         .lessons
         .iter()
-        .filter(|l| !scope.contains(&l.class_id) || l.locked || l.room_fixed || excluded_classes.contains(&l.class_id))
+        .filter(|l| !scope.contains(&l.class_id) || excluded_classes.contains(&l.class_id) || (l.locked && !is_replaced(project, l)))
         .collect();
     // Mode avec salles : des classes sans professeur commun peuvent partager une salle ;
     // elles sont alors recherchées ensemble.
@@ -1496,13 +1580,18 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
     let kept: Vec<&Lesson> = project
         .lessons
         .iter()
-        .filter(|l| !scope.contains(&l.class_id) || l.locked || l.room_fixed || excluded_classes.contains(&l.class_id))
+        .filter(|l| !scope.contains(&l.class_id) || excluded_classes.contains(&l.class_id) || (l.locked && !is_replaced(project, l)))
         .collect();
     let assemble = |sets: &[Vec<PlacedLesson>]| -> Project {
         let mut candidate = project.clone();
         candidate.lessons = kept.iter().map(|l| (*l).clone()).collect();
         for set in sets {
-            for &(class_id, subject_id, day, start, duration, weeks, room_id) in set {
+            for &(class_id, subject_id, day, start, duration, weeks, room_id, origin) in set {
+                // Cours existant replacé : même identifiant, verrou et imposition conservés.
+                if let Some(orig) = origin.and_then(|o| project.lesson(o)) {
+                    candidate.lessons.push(Lesson { day, start, room_id, ..orig.clone() });
+                    continue;
+                }
                 let id = candidate.alloc_id();
                 candidate.lessons.push(Lesson {
                     id,
