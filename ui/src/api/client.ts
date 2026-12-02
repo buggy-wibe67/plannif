@@ -21,6 +21,9 @@ import type {
   Alignment,
   GroupDraft,
   GroupTeaching,
+  Audience,
+  TeachingRoomOption,
+  AlignedPreview,
 } from "./types";
 
 export type ExportViewKind = "class" | "teacher" | "room" | "group";
@@ -48,7 +51,13 @@ export const api = {
   upsertAlignment: (alignment: Alignment) => call<StateView>("upsert_alignment", { alignment }),
   deleteAlignment: (id: number) => call<StateView>("delete_alignment", { id }),
   alignmentProblems: (alignment: Alignment) => call<string[]>("alignment_problems", { alignment }),
-  addAlignedSession: (align_id: number, day: number, start: number) => call<StateView>("add_aligned_session", { align_id, day, start }),
+  addAlignedSession: (align_id: number, day: number, start: number, rooms: (number | null)[] = []) =>
+    call<StateView>("add_aligned_session", { align_id, day, start, rooms }),
+  previewAlignedSession: (align_id: number, day: number, start: number, rooms: (number | null)[] = []) =>
+    call<AlignedPreview>("preview_aligned_session", { align_id, day, start, rooms }),
+  teachingRoomOptions: (audience: Audience, subject_id: number) => call<TeachingRoomOption[]>("teaching_room_options", { audience, subject_id }),
+  setGroupAllowedRooms: (group_id: number, subject_id: number, rooms: number[]) =>
+    call<StateView>("set_group_allowed_rooms", { group_id, subject_id, rooms }),
   upsertRoom: (room: Room) => call<StateView>("upsert_room", { room }),
   addRooms: (template: Room, prefix: string, first: number, count: number) => call<StateView>("add_rooms", { template, prefix, first, count }),
   deleteRoom: (id: number, confirm: boolean) => call<StateView>("delete_room", { id, confirm }),

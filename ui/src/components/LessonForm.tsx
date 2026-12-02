@@ -16,9 +16,11 @@ interface Props {
   lesson: Lesson | null;
   initial: { day: number; start: number; weeks: WeekPattern } | null;
   onClose: () => void;
+  /** Ouvre le placement d'une séance alignée à cette position (V2.3.1). */
+  onAligned?: (at: { day: number; start: number }) => void;
 }
 
-export function LessonForm({ project, classId, groupId = null, report: classReport, lesson, initial, onClose }: Props) {
+export function LessonForm({ project, classId, groupId = null, report: classReport, lesson, initial, onClose, onAligned }: Props) {
   const { run, confirm, state } = useStore();
   const step = project.settings.grid_step;
   const cls = project.classes.find((c) => c.id === classId)!;
@@ -106,6 +108,14 @@ export function LessonForm({ project, classId, groupId = null, report: classRepo
         <h2 id="lesson-title">
           {lesson ? "Modifier le cours" : "Ajouter un cours"} – {cls.name}
         </h2>
+        {!lesson && onAligned && (
+          <p className="small">
+            <button className="link" onClick={() => onAligned({ day: draft.day, start: draft.start })}>
+              Placer plutôt une séance alignée à ce créneau…
+            </button>{" "}
+            <span className="muted">(tous les cours d'un alignement ensemble)</span>
+          </p>
+        )}
         {(classGroups.length > 0 || audienceGroup !== null) && (
           <label>
             Public

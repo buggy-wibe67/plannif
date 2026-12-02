@@ -7,6 +7,7 @@ import { ComparisonTable } from "../components/ComparisonTable";
 import { kindLabel } from "./RoomsScreen";
 import { ExportDialog } from "../components/ExportDialog";
 import { LessonForm } from "../components/LessonForm";
+import { AlignedSessionDialog } from "../components/AlignedSessionDialog";
 import { TimetableGrid } from "../components/TimetableGrid";
 import { VolumePanel } from "../components/VolumePanel";
 import { useStore } from "../store";
@@ -65,6 +66,7 @@ export function TimetableScreen() {
   const [week, setWeek] = useState<Week>("even");
   const [form, setForm] = useState<{ lesson: Lesson | null; initial: { day: number; start: number; weeks: WeekPattern } | null } | null>(null);
   const [genOpen, setGenOpen] = useState(false);
+  const [alignedAt, setAlignedAt] = useState<{ day: number; start: number } | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [preview, setPreview] = useState(false);
   const [highlightIds, setHighlightIds] = useState<Set<number>>(new Set());
@@ -310,6 +312,11 @@ export function TimetableScreen() {
                 <button className="btn" onClick={() => setForm({ lesson: null, initial: null })}>
                   Ajouter un cours
                 </button>
+                {(project.alignments ?? []).length > 0 && (
+                  <button className="btn" onClick={() => setAlignedAt({ day: project.settings.days.find((d) => d.enabled)?.day ?? 0, start: 8 * 60 })}>
+                    Séance alignée…
+                  </button>
+                )}
                 <button className="btn" onClick={() => run(() => api.setLockedAll(selectedClassId, true), `Tous les cours de ${cls?.name} sont verrouillés.`)}>
                   Tout verrouiller
                 </button>
@@ -523,8 +530,13 @@ export function TimetableScreen() {
           lesson={form.lesson}
           initial={form.initial ?? { day: project.settings.days.find((d) => d.enabled)?.day ?? 0, start: 8 * 60, weeks: "both" }}
           onClose={() => setForm(null)}
+          onAligned={(project.alignments ?? []).length > 0 ? (at) => {
+            setForm(null);
+            setAlignedAt(at);
+          } : undefined}
         />
       )}
+      {alignedAt && <AlignedSessionDialog project={project} classId={selectedClassId} initial={alignedAt} onClose={() => setAlignedAt(null)} />}
       {exportOpen && <ExportDialog initialView={roomView ? "room" : teacherView ? "teacher" : groupView ? "group" : "class"} onClose={() => setExportOpen(false)} />}
       {genOpen && <GenerationDialog classId={otherView ? null : selectedClassId} onClose={() => setGenOpen(false)} onPreview={() => setPreview(true)} />}
     </div>

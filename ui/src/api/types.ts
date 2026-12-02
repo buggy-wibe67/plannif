@@ -481,3 +481,35 @@ export interface AppInfo {
   schema_version: number;
   constraints: { id: string; label: string; kind: "hard" | "soft" }[];
 }
+
+/** Salle envisagée comme salle autorisée d'un enseignement (règles du moteur). */
+export interface TeachingRoomOption {
+  room_id: number;
+  ok: boolean;
+  reasons: string[];
+  notes: string[];
+}
+
+export interface AlignedPreviewMember {
+  audience: Audience;
+  audience_name: string;
+  class_names: string[];
+  subject_id: number;
+  subject_name: string;
+  teacher_name: string | null;
+  room_options: RoomOption[];
+}
+
+/** Aperçu d'une séance alignée à une position (essai réel de la commande). */
+export interface AlignedPreview {
+  align_id: number;
+  name: string;
+  duration: number;
+  weeks: WeekPattern;
+  day: number;
+  start: number;
+  placed: number;
+  sessions: number;
+  members: AlignedPreviewMember[];
+  refusal: string | null;
+}

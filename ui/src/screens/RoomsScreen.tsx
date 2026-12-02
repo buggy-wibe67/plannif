@@ -7,6 +7,7 @@ import { BackendError } from "../api/backend";
 import { api } from "../api/client";
 import { ROOM_KINDS, type Room, type RoomKind } from "../api/types";
 import { AvailabilityEditor } from "../components/AvailabilityEditor";
+import { AllowedRoomsPicker } from "../components/AllowedRoomsPicker";
 import { useStore } from "../store";
 
 const EMPTY: Room = {
@@ -325,8 +326,8 @@ function AllowedRooms() {
     <section className="card">
       <h2>Salles autorisées pour un enseignement</h2>
       <p className="muted small">
-        Facultatif : restreint les salles d'une matière pour une classe (en plus
-        des types). Aucune coche : pas de restriction.
+        Facultatif : restreint les salles d'une matière pour une classe entière
+        (en plus des types). Les incompatibilités sont expliquées pour chaque salle.
       </p>
       <div className="inline-form">
         <select
@@ -352,31 +353,15 @@ function AllowedRooms() {
           ))}
         </select>
       </div>
-      <div className="chips">
-        {project.rooms.map((r) => (
-          <label
-            key={r.id}
-            className={`chip ${current.includes(r.id) ? "on" : ""}`}
-          >
-            <input
-              type="checkbox"
-              checked={current.includes(r.id)}
-              onChange={(e) =>
-                run(() =>
-                  api.setAllowedRooms(
-                    classId,
-                    subjectId,
-                    e.target.checked
-                      ? [...current, r.id]
-                      : current.filter((x) => x !== r.id),
-                  ),
-                )
-              }
-            />
-            {r.name}
-          </label>
-        ))}
-      </div>
+      <AllowedRoomsPicker
+        project={project}
+        audience={{ kind: "class", id: classId }}
+        subjectId={subjectId}
+        current={current}
+        label={`Salles ${cls.name}`}
+        onChange={(rooms) => run(() => api.setAllowedRooms(classId, subjectId, rooms))}
+      />
+      <p className="muted small">Pour un enseignement de groupe : écran Groupes, enseignements du groupe.</p>
     </section>
   );
 }

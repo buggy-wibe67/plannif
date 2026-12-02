@@ -3,11 +3,12 @@
 // alignements de séances et heures reçues par population.
 // Les règles (conflits, volumes, contradictions) sont vérifiées par le moteur.
 
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { BackendError } from "../api/backend";
 import { api } from "../api/client";
 import type { Alignment, Audience, Group, GroupDraft, Project, StateView, TeachingRef, WeekPattern } from "../api/types";
 import { useStore } from "../store";
+import { AllowedRoomsPicker } from "../components/AllowedRoomsPicker";
 import { DAY_NAMES, fmtDuration, fmtTime, parseDuration, timeOptions, weekPatternLabel } from "../util/time";
 import {
   audienceName,
@@ -308,7 +309,10 @@ function TeachingsEditor({ project, group }: { project: Project; group: Group })
   const confirmed = useConfirmed();
   const [subjectId, setSubjectId] = useState<number>(project.subjects[0]?.id ?? 0);
   const [weekly, setWeekly] = useState("1h");
+  const [roomsFor, setRoomsFor] = useState<number | null>(null);
   const entries = Object.entries(group.teachings).map(([sid, t]) => ({ sid: Number(sid), t }));
+  const roomSummary = (ids: number[]) =>
+    ids.length === 0 ? "toutes les salles compatibles" : ids.map((id) => project.rooms.find((r) => r.id === id)?.short_name ?? "?").join(", ");
   const teacherSelect = (sid: number, value: number | null, onChange: (v: number | null) => void, label: string) => {
     const list = [...project.teachers].sort((a, b) => Number(b.subject_ids.includes(sid)) - Number(a.subject_ids.includes(sid)));
     return (
@@ -331,6 +335,7 @@ function TeachingsEditor({ project, group }: { project: Project; group: Group })
             <th>Matière</th>
             <th>Volume / semaine (moyenne)</th>
             <th>Professeur</th>
+            {project.rooms.length > 0 && <th>Salles autorisées</th>}
             <th></th>
           </tr>
         </thead>
@@ -338,7 +343,8 @@ function TeachingsEditor({ project, group }: { project: Project; group: Group })
           {entries.map(({ sid, t }) => {
             const s = project.subjects.find((x) => x.id === sid);
             return (
-              <tr key={sid}>
+              <Fragment key={sid}>
+              <tr>
                 <td>{s?.name ?? "?"}</td>
                 <td>
                   <input
@@ -352,6 +358,14 @@ function TeachingsEditor({ project, group }: { project: Project; group: Group })
                   />
                 </td>
                 <td>{teacherSelect(sid, t.teacher_id, (v) => run(() => api.setGroupTeaching(group.id, sid, { ...t, teacher_id: v }), "Professeur affecté."), `Professeur ${s?.short_name} ${group.name}`)}</td>
+                {project.rooms.length > 0 && (
+                  <td>
+                    <span className="small">{roomSummary(t.allowed_rooms)}</span>{" "}
+                    <button className="link" onClick={() => setRoomsFor(roomsFor === sid ? null : sid)}>
+                      {roomsFor === sid ? "fermer" : "modifier"}
+                    </button>
+                  </td>
+                )}
                 <td>
                   <button
                     className="link danger"
@@ -361,6 +375,25 @@ function TeachingsEditor({ project, group }: { project: Project; group: Group })
                   </button>
                 </td>
               </tr>
+              {roomsFor === sid && (
+                <tr>
+                  <td colSpan={5}>
+                    <AllowedRoomsPicker
+                      project={project}
+                      audience={{ kind: "group", id: group.id }}
+                      subjectId={sid}
+                      current={t.allowed_rooms}
+                      label={`Salles ${s?.short_name} ${group.name}`}
+                      onChange={(rooms) => run(() => api.setGroupAllowedRooms(group.id, sid, rooms), rooms.length === 0 ? "Aucune restriction de salle." : "Salles autorisées enregistrées.")}
+                    />
+                    <p className="muted small">
+                      Les types de salles exigés par la matière, la capacité face à l'effectif du groupe et les disponibilités restent vérifiés pour chaque
+                      cours ; une restriction contredite par un cours déjà placé est refusée avec l'explication.
+                    </p>
+                  </td>
+                </tr>
+              )}
+              </Fragment>
             );
           })}
         </tbody>

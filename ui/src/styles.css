@@ -1123,3 +1123,12 @@ caption.caption-bottom {
   gap: 4px;
   align-items: center;
 }
+.allowed-rooms {
+  margin: 4px 0 8px;
+}
+.room-choices li.incompatible label {
+  opacity: 0.6;
+}
+.aligned-preview select {
+  max-width: 14em;
+}
