@@ -1,8 +1,83 @@
 # HANDOFF — état vérifié et reprise
 
-Dernière mise à jour : 2026-12-02 en soirée (session Claude, **V2.3 : groupes,
-dédoublements et alignements**, branche `v2.3-groupes`, créée depuis `v2.2-salles` à
-`8368d80`).
+Dernière mise à jour : 2026-12-02 en soirée (session Claude, **V2.3.1 : finitions des
+groupes**, branche `v2.3.1-finitions`, créée depuis `v2.3-groupes` à `3097065`, présent
+localement et sur `origin/v2.3-groupes`).
+
+## V2.3.1 — finitions des groupes
+
+### Environnement
+
+Machine ServeurIA (Debian 13), compte `ia`, `/home/ia/Musique/plannif`, Rust 1.99.0
+(surcharge `stable` du dossier), Node 22.23.2, Chromium Debian 156. `Cargo.lock` et
+`package-lock.json` inchangés.
+
+### Fait
+
+1. **Salles autorisées des enseignements de groupe** dans l'écran Groupes (et même
+   composant pour les classes entières dans l'écran Salles) : « aucune restriction » ou
+   « salles choisies », incompatibilités expliquées par le moteur
+   (`rooms::teaching_room_options` : désactivée, type, capacité face au public réel,
+   jamais disponible ; disponibilités partielles et valeurs inconnues signalées),
+   salles incompatibles non sélectionnables, refus expliqué si un cours placé est
+   contredit (`group_ops::set_group_allowed_rooms`), annuler / rétablir, enregistrement.
+2. **Séance alignée depuis la grille** (`AlignedSessionDialog`) : alignement, jour,
+   heure, salle de chaque cours ; aperçu (groupes, classes, matières, professeurs,
+   salles possibles, durée, semaines) et essai réel de la commande
+   (`preview_aligned_session`, qui exécute `add_aligned_session` sur une copie) ;
+   création atomique, une seule action annulable. Commande métier réutilisée
+   (`add_aligned_session`, désormais avec les salles).
+3. **Capacité des salles** (`precheck::room_capacity_checks`) : condition de Hall sur le
+   cycle (voir SPEC), `SALLE_CAPACITE_INSUFFISANTE` bloquante / `SALLE_CAPACITE_TENDUE`
+   avertissement, détail `Precheck::room_capacity` ; alignements : salles distinctes
+   simultanées (Hall sur les membres) dans `alignment_problems`.
+
+### Tests réellement exécutés (ServeurIA, 2026-12-02)
+
+| Vérification | Commande | Résultat |
+|---|---|---|
+| Formatage | `cargo fmt --all --check` | OK |
+| Tests Rust | `cargo test --locked --workspace --exclude edt-college` | **142 réussis** (133 avant) |
+| Clippy edt-core | `cargo clippy -p edt-core` | 15 avertissements (inchangé) |
+| Interface | `npm run build` | OK |
+| Tests d'interface | `RUSTUP_TOOLCHAIN=stable EDT_E2E_EXECUTABLE=/usr/bin/chromium npm run test:e2e` | **19 réussis** (16 + 3 `e2e/finitions.spec.ts`) |
+| Application de bureau | `cargo build --locked -p edt-college` | OK (compilation ; fenêtre non relancée pour cette étape) |
+| Navigateur (serveur de développement, base temporaire) | démonstration avec groupes | dialogue « Séance alignée » (aperçu, refus expliqué) et choix des salles d'un groupe (explications) vérifiés à l'écran ; largeur du menu des salles corrigée |
+
+Tests ajoutés : `tests/room_capacity.rs` (manque de gymnase : 96h pour 80h, arrêt
+immédiat par preuve ; types alternatifs réalisables puis pénurie avec un seul type ;
+cours commun compté une fois ; séances alignées et salles simultanées ; aucune fausse
+pénurie sur la démonstration avec groupes, `groups_project` 1/2/4/8 et `rooms_project`
+2/4/6) ; `tests/rooms.rs` : deux tests adaptés (pénurie désormais démontrée dès les
+contrôles préalables) et un nouveau cas d'impossibilité que seule la recherche
+démontre ; `tests/groups.rs` (+2 : salles d'un groupe expliquées et appliquées ;
+séance alignée avec salles atomique, cours verrouillé, aperçu) ; `edt-app` (+1 : salles
+d'un groupe et séance alignée par le répartiteur, une action, annuler, réouverture) ;
+`e2e/finitions.spec.ts` (3).
+
+Vérifications demandées, couvertes par les suites exécutées : ancien projet sans
+groupes (`compat_v1`, `json_aller_retour_et_ancien_format`, base V1, `e2e/app.spec.ts`,
+`e2e/salles.spec.ts`) ; démonstration avec groupes (génération complète, réouverture,
+`e2e/finitions.spec.ts`) ; volumes reçus par population (`groups_generation`,
+`e2e/groupes.spec.ts`) ; services des professeurs (`volumes_eleves_et_service_professeur`,
+`demonstration_groupes_generee_complete`) ; exports (`exports_avec_groupes`,
+`e2e/salles.spec.ts`) ; sauvegarde et réouverture (SQLite, répartiteur, e2e).
+
+### Restant / limites
+
+- Fenêtre Tauri : seulement compilée pour cette étape ; son contenu n'a jamais été vu sur
+  ce poste (capture impossible sous Wayland). À faire devant la fenêtre native : ouvrir
+  la démonstration avec groupes, écran Groupes → enseignements → salles autorisées,
+  Emplois du temps → « Séance alignée… », génération, export JSON par la boîte native,
+  fermeture et réouverture.
+- Capacité des salles : condition globale sur le cycle ; les pénuries liées aux
+  horaires (même jour, déjeuner, professeurs) ne sont pas démontrées à l'avance.
+- Pas de contrôle analogue pour les professeurs au-delà de la charge totale.
+
+### Livraison
+
+Voir le bas de cette section après le push (statut renseigné dans le commit de
+livraison).
 
 ## V2.3 — groupes, dédoublements et alignements
 

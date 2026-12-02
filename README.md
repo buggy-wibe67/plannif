@@ -1,4 +1,4 @@
-# EDT Collège — emplois du temps de collège (V2.3)
+# EDT Collège — emplois du temps de collège (V2.3.1)
 
 Application de bureau hors ligne pour créer et gérer les emplois du temps des classes d'un
 collège français : assistant de création, matières et volumes horaires, horaires et pause
@@ -18,18 +18,18 @@ et HTML imprimable, sauvegarde locale et échange JSON.
 
 Sans compte, sans service en ligne, sans dépendance payante.
 
-## Limites (V2.3)
+## Limites (V2.3.1)
 
 - Un seul professeur et au plus une salle par enseignement ; pas de co-intervention.
 - Groupes : les élèves ne sont jamais nommés ; les découpages différents selon les
   matières doivent être décrits par des populations d'intersection (l'application
-  n'invente pas qui est avec qui). Les salles autorisées d'un enseignement de groupe
-  existent dans le modèle et sont contrôlées, mais ne sont pas encore modifiables dans
-  l'interface. Une séance alignée se place depuis l'écran Groupes (ou par la génération),
-  pas en cliquant dans la grille.
-- Contrôles préalables : la capacité totale d'une salle face aux enseignements qui ne
-  peuvent utiliser qu'elle n'est pas estimée ; un manque de salle se traduit par une
-  limite de temps (annoncée comme telle), pas par une preuve rapide.
+  n'invente pas qui est avec qui).
+- Capacité des salles (contrôles préalables) : condition nécessaire sur le cycle
+  (créneaux ouverts, disponibles et libres face aux heures qui ne peuvent utiliser que
+  ces salles). Elle démontre les pénuries évidentes (ex. un gymnase pour trop de
+  classes) mais pas celles qui tiennent aux horaires (même jour, pause déjeuner,
+  professeurs) : celles-là restent détectées par la recherche, ou par la limite de temps
+  annoncée comme telle.
 - Génération : recherche exacte avec retour arrière (salles comprises) ; une limite de
   temps n'est jamais présentée comme une impossibilité. Les calculs par population
   coûtent environ 10 à 30 % de temps en plus que la V2.2 sur les jeux sans groupes
@@ -146,8 +146,9 @@ cargo run --release -p edt-core --example groups_bench       # groupes et aligne
    partagées).
 6. **Groupes** (facultatif) : découper une classe (assistant « dédoubler »), créer des
    groupes d'une ou plusieurs classes (ex. langues), leur donner des enseignements
-   (volume, professeur), « Répartir une matière » entre classe entière et groupes sans
-   doubler les heures, créer des **alignements** (dédoublement, barrette). Projets →
+   (volume, professeur, salles autorisées), « Répartir une matière » entre classe
+   entière et groupes sans doubler les heures, créer des **alignements** (dédoublement,
+   barrette) et placer leurs séances depuis la grille (« Séance alignée… »). Projets →
    « Démonstration avec groupes » pour un exemple complet. Dans **Emplois du temps**,
    vue par groupe et filtre par population.
 7. **Validation** : erreurs, conflits de professeurs et de salles (cliquables), heures restantes,

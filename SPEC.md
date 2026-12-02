@@ -1,4 +1,4 @@
-# Spécification fonctionnelle (V2.3)
+# Spécification fonctionnelle (V2.3.1)
 
 Logiciel de création et de gestion des emplois du temps d'un collège français. Hors ligne,
 sans compte, interface en français.
@@ -363,6 +363,41 @@ enregistré comme **« Complet (classes seules) »**, jamais comme complet avec 
   génération partielle et validation indépendante : inchangés.
 - L'amélioration déplace une séance alignée en entier (jamais échangée ni fusionnée) et
   conserve les volumes par enseignement et par population.
+
+### Finitions (V2.3.1)
+
+- **Salles autorisées d'un enseignement de groupe** (écran Groupes, enseignements du
+  groupe ; même composant pour une classe entière dans l'écran Salles) : choix explicite
+  entre « aucune restriction » (toutes les salles compatibles) et « salles choisies »
+  (au moins une ; tant qu'aucune n'est cochée, il n'y a pas de restriction). Pour chaque
+  salle, le moteur indique les incompatibilités (désactivée, type exigé par la matière,
+  capacité face à l'effectif du public réel, jamais disponible) et des informations
+  (disponibilités partielles, capacité ou effectif inconnus) ; une salle incompatible
+  n'est pas sélectionnable. Une restriction contredite par un cours déjà placé est
+  refusée avec l'explication. Annulable, enregistrée.
+- **Séance alignée depuis la grille** (« Séance alignée… » ou lien depuis une case libre
+  de la vue classe) : choix de l'alignement, du jour, de l'heure et de la salle de chaque
+  cours ; aperçu des groupes, classes, matières, professeurs, salles possibles, durée et
+  semaines, et **essai réel** de la commande (l'explication d'un refus est affichée avant
+  validation). Création atomique (tous les cours ou aucun) en une seule action
+  annulable ; conflits de populations, professeurs, salles et cours verrouillés
+  respectés.
+- **Capacité des salles** (contrôles préalables, mode avec salles) : condition nécessaire
+  démontrable (lemme de Hall). Pour chaque ensemble de salles examiné — les salles
+  possibles d'un enseignement, toutes les salles actives d'un même type — les
+  enseignements qui ne peuvent utiliser **que** ces salles doivent tenir dans leurs
+  créneaux ouverts, disponibles et libres (cours conservés déduits) sur le cycle pair /
+  impair. Les types autorisés sont des alternatives (un enseignement n'est compté que si
+  toutes ses salles possibles sont dans l'ensemble), une salle n'est comptée qu'une fois,
+  un cours commun qu'une fois. Demande sous-estimée (tous les cours conservés de
+  l'enseignement déduits) et capacité surestimée (pause déjeuner comprise) : le
+  contrôle peut laisser passer un cas impossible, jamais refuser un cas soluble.
+  - insuffisance démontrée : `SALLE_CAPACITE_INSUFFISANTE`, bloquante pour les classes
+    concernées, avec salles, demande, capacité et enseignements ;
+  - demande ≥ 90 % de la capacité : `SALLE_CAPACITE_TENDUE`, avertissement non bloquant.
+- **Séances alignées et salles simultanées** : en mode avec salles, tout sous-ensemble de
+  k cours d'un alignement doit disposer d'au moins k salles possibles distinctes (Hall),
+  sinon `ALIGNEMENT_CONTRADICTOIRE` explique le manque.
 
 ### Interface
 

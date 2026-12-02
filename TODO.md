@@ -31,13 +31,14 @@
 
 ## Groupes : suite
 
-- [ ] Modifier dans l'interface les salles autorisées d'un enseignement de groupe
-      (modèle, validation et génération prêts).
-- [ ] Placer une séance alignée directement depuis la grille (aujourd'hui : écran
-      Groupes ou génération) ; glisser-déposer d'une séance alignée déjà possible.
-- [ ] Contrôle préalable de capacité des salles (heures exigées d'une salle unique ou
-      d'un type rare face à ses créneaux), pour transformer certaines limites de temps en
-      preuves rapides.
+- [x] Salles autorisées d'un enseignement de groupe dans l'interface (V2.3.1).
+- [x] Séance alignée placée depuis la grille, avec aperçu et salles (V2.3.1).
+- [x] Contrôle préalable de capacité des salles sur le cycle (V2.3.1).
+- [ ] Capacité des salles plus fine (par jour, demi-journée ou créneau ; pause
+      déjeuner ; séances alignées simultanées au-delà de Hall par séance) — à n'ajouter
+      que sous forme de conditions démontrées.
+- [ ] Même contrôle de capacité pour les professeurs partagés entre groupes alignés
+      (aujourd'hui : charge totale par professeur seulement).
 - [ ] Réduire le surcoût des calculs par population (+10 à +30 % de temps sur les jeux
       sans groupes) : chemins rapides dans l'amélioration.
 - [ ] Mesurer des établissements réels avec options multiples (langues, latin, options
