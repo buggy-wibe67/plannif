@@ -1159,10 +1159,51 @@ impl AppService {
                     start: u32,
                     #[serde(default)]
                     locked: bool,
+                    /// Salle de chaque cours (dans l'ordre des membres), facultative.
+                    #[serde(default)]
+                    rooms: Vec<Option<u32>>,
                 }
                 let p: P = param(params)?;
+                // Une seule action annulable pour toute la séance.
                 self.state_json("Ajout d'une séance alignée", |pr| {
-                    group_ops::add_aligned_session(pr, p.align_id, p.day, p.start, p.locked).map(|_| ())
+                    group_ops::add_aligned_session(pr, p.align_id, p.day, p.start, p.locked, &p.rooms).map(|_| ())
+                })
+            }
+            "preview_aligned_session" => {
+                #[derive(Deserialize)]
+                struct P {
+                    align_id: u32,
+                    day: u8,
+                    start: u32,
+                    #[serde(default)]
+                    rooms: Vec<Option<u32>>,
+                }
+                let p: P = param(params)?;
+                let guard = lock(&self.open);
+                let o = guard.as_ref().ok_or_else(no_project)?;
+                Ok(json!(group_ops::preview_aligned_session(&o.project, p.align_id, p.day, p.start, &p.rooms)?))
+            }
+            "teaching_room_options" => {
+                #[derive(Deserialize)]
+                struct P {
+                    audience: Audience,
+                    subject_id: u32,
+                }
+                let p: P = param(params)?;
+                let guard = lock(&self.open);
+                let o = guard.as_ref().ok_or_else(no_project)?;
+                Ok(json!(edt_core::rooms::teaching_room_options(&o.project, p.audience, p.subject_id)))
+            }
+            "set_group_allowed_rooms" => {
+                #[derive(Deserialize)]
+                struct P {
+                    group_id: u32,
+                    subject_id: u32,
+                    rooms: Vec<u32>,
+                }
+                let p: P = param(params)?;
+                self.state_json("Salles autorisées d'un enseignement de groupe", |pr| {
+                    group_ops::set_group_allowed_rooms(pr, p.group_id, p.subject_id, p.rooms)
                 })
             }
             // Validation et génération
@@ -1323,6 +1364,63 @@ mod tests {
         // Suppression expliquée avant confirmation.
         let err = svc.dispatch("delete_group", json!({"id": g})).unwrap_err();
         assert!(err.to_string().contains("1 cours"), "{err}");
+    }
+
+    #[test]
+    fn finitions_salles_de_groupe_et_seance_alignee_annulables() {
+        let svc = AppService::in_memory().unwrap();
+        let st = svc.create_demo_groups_project().unwrap();
+        let pid = st.project.id.clone();
+        svc.save().unwrap();
+        let p0 = svc.state().unwrap().project;
+        let g = p0.groups.iter().find(|g| g.name.starts_with("LV2 espagnol")).unwrap().clone();
+        let (&sid, _) = g.teachings.iter().next().unwrap();
+        // Salles autorisées d'un enseignement de groupe : choix d'une salle déjà utilisée
+        // par ses cours (sinon le moteur refuserait), annulable et enregistrée.
+        let used = p0.lessons.iter().find(|l| l.group_id == Some(g.id)).and_then(|l| l.room_id);
+        let rooms: Vec<u32> = p0
+            .lessons
+            .iter()
+            .filter(|l| l.group_id == Some(g.id))
+            .filter_map(|l| l.room_id)
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        assert!(used.is_some());
+        let opts = svc.dispatch("teaching_room_options", json!({"audience": {"kind": "group", "id": g.id}, "subject_id": sid})).unwrap();
+        assert_eq!(opts.as_array().unwrap().len(), p0.rooms.len());
+        svc.dispatch("set_group_allowed_rooms", json!({"group_id": g.id, "subject_id": sid, "rooms": rooms})).unwrap();
+        let s1 = svc.state().unwrap();
+        assert_eq!(s1.history.undo_label.as_deref(), Some("Salles autorisées d'un enseignement de groupe"));
+        assert_eq!(s1.project.group(g.id).unwrap().teachings[&sid].allowed_rooms, rooms);
+        svc.undo().unwrap();
+        assert!(svc.state().unwrap().project.group(g.id).unwrap().teachings[&sid].allowed_rooms.is_empty());
+        svc.redo().unwrap();
+        svc.save().unwrap();
+        svc.dispatch("close_project", Value::Null).unwrap();
+        let reopened = svc.open_project(&pid).unwrap();
+        assert_eq!(reopened.project.group(g.id).unwrap().teachings[&sid].allowed_rooms, rooms);
+        // Séance alignée : on retire une séance de la barrette puis on la replace depuis
+        // la grille (une seule action annulable).
+        let a = reopened.project.alignments.iter().find(|a| a.name.starts_with("Barrette")).unwrap().clone();
+        let inst: Vec<Lesson> = reopened.project.alignment_instances(a.id)[0].iter().map(|l| (*l).clone()).collect();
+        svc.dispatch("delete_lesson", json!({"id": inst[0].id})).unwrap();
+        let n = svc.state().unwrap().project.lessons.len();
+        let room_list: Vec<Option<u32>> = inst.iter().map(|l| l.room_id).collect();
+        let pv = svc
+            .dispatch("preview_aligned_session", json!({"align_id": a.id, "day": inst[0].day, "start": inst[0].start, "rooms": room_list}))
+            .unwrap();
+        assert!(pv["refusal"].is_null(), "{pv}");
+        assert_eq!(pv["members"].as_array().unwrap().len(), 2);
+        let depth = svc.state().unwrap().history.undo_depth;
+        svc.dispatch("add_aligned_session", json!({"align_id": a.id, "day": inst[0].day, "start": inst[0].start, "rooms": room_list}))
+            .unwrap();
+        let s2 = svc.state().unwrap();
+        assert_eq!(s2.project.lessons.len(), n + 2);
+        assert_eq!(s2.history.undo_depth, depth + 1, "une seule action");
+        assert_eq!(s2.report.error_count, 0);
+        svc.undo().unwrap();
+        assert_eq!(svc.state().unwrap().project.lessons.len(), n);
     }
 
     #[test]

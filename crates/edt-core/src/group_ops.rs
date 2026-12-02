@@ -608,17 +608,29 @@ pub fn delete_alignment(project: &mut Project, id: u32) -> OpResult<usize> {
 }
 
 /// Place une séance alignée complète (un cours par enseignement membre) au jour et à
-/// l'heure donnés, de façon atomique : refusée avec l'explication si l'un des cours viole
-/// une contrainte (élèves, professeurs, salles, durée, déjeuner, volume…).
-pub fn add_aligned_session(project: &mut Project, align_id: u32, day: u8, start: Minutes, locked: bool) -> OpResult<Vec<u32>> {
+/// l'heure donnés, avec la salle choisie pour chaque cours (`rooms[i]` pour le membre i,
+/// absente = sans salle), de façon atomique : refusée avec l'explication si l'un des
+/// cours viole une contrainte (élèves, professeurs, salles, durée, déjeuner, volume…) ;
+/// dans ce cas aucun cours n'est créé.
+pub fn add_aligned_session(
+    project: &mut Project,
+    align_id: u32,
+    day: u8,
+    start: Minutes,
+    locked: bool,
+    rooms: &[Option<u32>],
+) -> OpResult<Vec<u32>> {
     let a = project.alignment(align_id).cloned().ok_or_else(|| not_found("Alignement"))?;
     let problems = alignment_problems(project, &a);
     if !problems.is_empty() {
         return Err(Refusal::new(codes::ALIGNEMENT_CONTRADICTOIRE, format!("Alignement contradictoire : {}.", problems.join(" ; "))));
     }
+    if let Some(r) = rooms.iter().flatten().find(|&&r| project.room(r).is_none()) {
+        return Err(Refusal::new(codes::INTROUVABLE, format!("Salle #{r} introuvable.")));
+    }
     guarded(project, |p| {
         let mut ids = vec![];
-        for m in &a.members {
+        for (i, m) in a.members.iter().enumerate() {
             let id = p.alloc_id();
             let class_id = p.audience_main_class(m.audience).ok_or_else(|| not_found("Classe"))?;
             p.lessons.push(Lesson {
@@ -635,12 +647,125 @@ pub fn add_aligned_session(project: &mut Project, align_id: u32, day: u8, start:
                 duration: a.duration,
                 weeks: a.weeks,
                 locked,
-                room_id: None,
+                room_id: rooms.get(i).copied().flatten(),
                 room_fixed: false,
             });
             ids.push(id);
         }
         Ok(ids)
+    })
+}
+
+/// Un cours d'une séance alignée envisagée (aperçu avant validation).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AlignedPreviewMember {
+    pub audience: Audience,
+    pub audience_name: String,
+    /// Classes d'origine.
+    pub class_names: Vec<String>,
+    pub subject_id: u32,
+    pub subject_name: String,
+    pub teacher_name: Option<String>,
+    /// Salles et raisons d'un refus à cette position (règles du moteur).
+    pub room_options: Vec<crate::rooms::RoomOption>,
+}
+
+/// Aperçu d'une séance alignée à une position donnée : cours, professeurs, salles
+/// possibles, durée, semaines, et résultat de l'essai (`refusal` = explication si la
+/// séance serait refusée avec ces salles).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AlignedPreview {
+    pub align_id: u32,
+    pub name: String,
+    pub duration: Minutes,
+    pub weeks: WeekPattern,
+    pub day: u8,
+    pub start: Minutes,
+    pub placed: u32,
+    pub sessions: u32,
+    pub members: Vec<AlignedPreviewMember>,
+    pub refusal: Option<String>,
+}
+
+pub fn preview_aligned_session(
+    project: &Project,
+    align_id: u32,
+    day: u8,
+    start: Minutes,
+    rooms: &[Option<u32>],
+) -> OpResult<AlignedPreview> {
+    let a = project.alignment(align_id).cloned().ok_or_else(|| not_found("Alignement"))?;
+    let members = a
+        .members
+        .iter()
+        .map(|m| {
+            let class_id = project.audience_main_class(m.audience).unwrap_or(0);
+            let draft = crate::ops::LessonDraft {
+                class_id,
+                subject_id: m.subject_id,
+                day,
+                start,
+                duration: a.duration,
+                weeks: a.weeks,
+                locked: false,
+                room_id: None,
+                room_fixed: false,
+                group_id: match m.audience {
+                    Audience::Group(g) => Some(g),
+                    Audience::Class(_) => None,
+                },
+            };
+            AlignedPreviewMember {
+                audience: m.audience,
+                audience_name: project.audience_name(m.audience),
+                class_names: project
+                    .audience_classes(m.audience)
+                    .iter()
+                    .filter_map(|&c| project.class(c))
+                    .map(|c| c.name.clone())
+                    .collect(),
+                subject_id: m.subject_id,
+                subject_name: project.subject(m.subject_id).map(|s| s.name.clone()).unwrap_or_default(),
+                teacher_name: project.teaching_teacher(m.audience, m.subject_id).and_then(|t| project.teacher(t)).map(|t| t.name.clone()),
+                room_options: if project.rooms.is_empty() { vec![] } else { crate::rooms::room_options(project, &draft, None) },
+            }
+        })
+        .collect();
+    // Essai sur une copie : exactement la commande qui sera exécutée.
+    let mut trial = project.clone();
+    let refusal = add_aligned_session(&mut trial, align_id, day, start, false, rooms).err().map(|r| r.message);
+    Ok(AlignedPreview {
+        align_id,
+        name: a.name.clone(),
+        duration: a.duration,
+        weeks: a.weeks,
+        day,
+        start,
+        placed: project.alignment_instances(align_id).len() as u32,
+        sessions: a.sessions,
+        members,
+        refusal,
+    })
+}
+
+/// Salles autorisées d'un enseignement de groupe (vide = pas de restriction). Une
+/// restriction qui rendrait des cours placés invalides est refusée avec l'explication.
+pub fn set_group_allowed_rooms(project: &mut Project, group_id: u32, subject_id: u32, mut rooms: Vec<u32>) -> OpResult<()> {
+    let g = project.group(group_id).cloned().ok_or_else(|| not_found("Groupe"))?;
+    let t = g
+        .teachings
+        .get(&subject_id)
+        .cloned()
+        .ok_or_else(|| Refusal::new(codes::INTROUVABLE, format!("{} n'a pas d'enseignement de cette matière.", g.name)))?;
+    if let Some(r) = rooms.iter().find(|&&r| project.room(r).is_none()) {
+        return Err(Refusal::new(codes::INTROUVABLE, format!("Salle #{r} introuvable.")));
+    }
+    rooms.sort_unstable();
+    rooms.dedup();
+    guarded(project, |p| {
+        let gm = p.groups.iter_mut().find(|x| x.id == group_id).expect("vérifié");
+        gm.teachings.insert(subject_id, GroupTeaching { allowed_rooms: rooms, ..t });
+        Ok(())
     })
 }
 

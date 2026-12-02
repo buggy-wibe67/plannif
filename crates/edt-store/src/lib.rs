@@ -830,7 +830,7 @@ mod tests {
         let mut store = Store::open_in_memory().unwrap();
         let mut p = edt_core::defaults::demo_groups_project("g1".into());
         let a = p.alignments[0].id;
-        edt_core::group_ops::add_aligned_session(&mut p, a, 0, 8 * 60, true).unwrap();
+        edt_core::group_ops::add_aligned_session(&mut p, a, 0, 8 * 60, true, &[]).unwrap();
         let g = p.groups.iter().find(|g| g.name.starts_with("LV2")).unwrap().id;
         let sid = *p.group(g).unwrap().teachings.keys().next().unwrap();
         let room = p.rooms[0].id;

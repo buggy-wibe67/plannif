@@ -350,7 +350,7 @@ fn alignement_valide_et_contradictions_expliquees() {
     let id = group_ops::upsert_alignment(&mut p, al).unwrap();
     // Séance alignée incomplète : signalée comme incomplétude, pas comme erreur.
     assert!(validate(&p).issues.iter().any(|i| i.code == codes::ALIGNEMENT_INCOMPLET && i.severity == Severity::Incomplete));
-    let ids = group_ops::add_aligned_session(&mut p, id, 0, h(8, 0), false).unwrap();
+    let ids = group_ops::add_aligned_session(&mut p, id, 0, h(8, 0), false, &[]).unwrap();
     assert_eq!(ids.len(), 2);
     assert!(errors(&p).is_empty(), "{:?}", errors(&p));
     assert!(!validate(&p).issues.iter().any(|i| i.code.starts_with("ALIGNEMENT_")));
@@ -384,7 +384,7 @@ fn deplacement_atomique_d_un_alignement() {
         },
     )
     .unwrap();
-    let ids = group_ops::add_aligned_session(&mut p, id, 0, h(8, 0), false).unwrap();
+    let ids = group_ops::add_aligned_session(&mut p, id, 0, h(8, 0), false, &[]).unwrap();
     // Déplacer un cours déplace toute la séance.
     ops::move_lesson(&mut p, ids[0], 1, h(9, 0), None).unwrap();
     for &i in &ids {
@@ -457,4 +457,105 @@ fn decoupage_sans_perte_de_cours() {
     let [x, y] = group_ops::split_population(&mut p, pops[0], ["5A-1a".into(), "5A-1b".into()], [None, None]).unwrap();
     let after = p.audience_pops(Audience::Group(g1));
     assert!(after.contains(&x) && after.contains(&y), "le groupe garde les mêmes élèves");
+}
+
+// ---------------------------------------------------------------- V2.3.1
+
+fn room_k(p: &mut Project, name: &str, kind: RoomKind, capacity: Option<u32>) -> u32 {
+    ops::upsert_room(
+        p,
+        Room {
+            id: 0,
+            name: name.into(),
+            short_name: name.into(),
+            kind,
+            capacity,
+            active: true,
+            unavailable_even: vec![],
+            unavailable_odd: vec![],
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn salles_autorisees_d_un_groupe_expliquees_et_appliquees() {
+    let Fx { mut p, a, a1, .. } = fixture();
+    let svt = sid(&p, "SVT");
+    ops::set_subject_room_kinds(&mut p, svt, vec![RoomKind::Science]).unwrap();
+    group_ops::update_population(&mut p, a1, "5A-1", Some(14)).unwrap();
+    let g = group(&mut p, "5A gr1", &[a1]);
+    teach(&mut p, g, svt, 60, None);
+    let lab = room_k(&mut p, "Labo", RoomKind::Science, Some(16));
+    let small = room_k(&mut p, "Petit labo", RoomKind::Science, Some(10));
+    let ordinary = room_k(&mut p, "S1", RoomKind::Ordinary, Some(30));
+    let opts = edt_core::rooms::teaching_room_options(&p, Audience::Group(g), svt);
+    let of = |id: u32| opts.iter().find(|o| o.room_id == id).unwrap().clone();
+    assert!(of(lab).ok);
+    assert!(of(small).reasons.iter().any(|r| r.contains("10 places pour 14 élèves")), "{:?}", of(small));
+    assert!(of(ordinary).reasons.iter().any(|r| r.contains("ordinaire")), "{:?}", of(ordinary));
+    // Restriction au labo ; un cours placé ailleurs serait refusé ; vide = aucune restriction.
+    group_ops::set_group_allowed_rooms(&mut p, g, svt, vec![lab]).unwrap();
+    assert_eq!(p.group(g).unwrap().teachings[&svt].allowed_rooms, vec![lab]);
+    let mut d = lesson(a, Some(g), svt, 0, h(8, 0), 60);
+    d.room_id = Some(small);
+    assert!(ops::add_lesson(&mut p, &d).is_err());
+    d.room_id = Some(lab);
+    ops::add_lesson(&mut p, &d).unwrap();
+    // Restreindre à une autre salle alors qu'un cours occupe le labo : refusé, expliqué.
+    let other = room_k(&mut p, "Labo 2", RoomKind::Science, Some(20));
+    let err = group_ops::set_group_allowed_rooms(&mut p, g, svt, vec![other]).unwrap_err();
+    assert_eq!(err.code, codes::SALLE_NON_AUTORISEE, "{}", err.message);
+    group_ops::set_group_allowed_rooms(&mut p, g, svt, vec![]).unwrap();
+    assert!(p.group(g).unwrap().teachings[&svt].allowed_rooms.is_empty());
+}
+
+#[test]
+fn seance_alignee_avec_salles_atomique_et_apercue() {
+    let Fx { mut p, a, a1, a2, .. } = fixture();
+    let (svt, tech, fra) = (sid(&p, "SVT"), sid(&p, "TECH"), sid(&p, "FRA"));
+    let g1 = group(&mut p, "5A gr1", &[a1]);
+    let g2 = group(&mut p, "5A gr2", &[a2]);
+    teach(&mut p, g1, svt, 90, None);
+    teach(&mut p, g2, tech, 90, None);
+    let r1 = room_k(&mut p, "R1", RoomKind::Ordinary, None);
+    let r2 = room_k(&mut p, "R2", RoomKind::Ordinary, None);
+    let id = group_ops::upsert_alignment(
+        &mut p,
+        Alignment {
+            id: 0,
+            name: "Dédoublement".into(),
+            members: vec![
+                TeachingRef { audience: Audience::Group(g1), subject_id: svt },
+                TeachingRef { audience: Audience::Group(g2), subject_id: tech },
+            ],
+            duration: 60,
+            weeks: WeekPattern::Both,
+            sessions: 1,
+        },
+    )
+    .unwrap();
+    // Aperçu : groupes, matières, salles possibles, durée, semaines ; essai réel.
+    let pv = group_ops::preview_aligned_session(&p, id, 0, h(9, 0), &[Some(r1), Some(r1)]).unwrap();
+    assert_eq!(pv.members.len(), 2);
+    assert_eq!((pv.members[0].audience_name.as_str(), pv.members[1].subject_name.as_str()), ("5A gr1", "Technologie"));
+    assert_eq!((pv.duration, pv.weeks), (60, WeekPattern::Both));
+    assert!(pv.members[0].room_options.iter().any(|o| o.room_id == r1 && o.ok));
+    let refusal = pv.refusal.expect("même salle pour deux cours simultanés");
+    assert!(refusal.contains("R1"), "{refusal}");
+    // Atomique : refusée, aucun cours créé.
+    let before = p.lessons.len();
+    assert!(group_ops::add_aligned_session(&mut p, id, 0, h(9, 0), false, &[Some(r1), Some(r1)]).is_err());
+    assert_eq!(p.lessons.len(), before);
+    // Un cours verrouillé de la classe entière occupe le créneau : refusée aussi.
+    let l = ops::add_lesson(&mut p, &lesson(a, None, fra, 0, h(10, 0), 60)).unwrap();
+    ops::set_locked(&mut p, l, true).unwrap();
+    assert!(group_ops::preview_aligned_session(&p, id, 0, h(10, 0), &[]).unwrap().refusal.is_some());
+    assert!(group_ops::add_aligned_session(&mut p, id, 0, h(10, 0), false, &[]).is_err());
+    assert_eq!(p.lessons.len(), before + 1);
+    // Salles distinctes : acceptée, chaque cours a sa salle.
+    assert!(group_ops::preview_aligned_session(&p, id, 0, h(9, 0), &[Some(r1), Some(r2)]).unwrap().refusal.is_none());
+    let ids = group_ops::add_aligned_session(&mut p, id, 0, h(9, 0), false, &[Some(r1), Some(r2)]).unwrap();
+    let rooms: Vec<Option<u32>> = ids.iter().map(|&i| p.lesson(i).unwrap().room_id).collect();
+    assert_eq!(rooms, vec![Some(r1), Some(r2)]);
 }

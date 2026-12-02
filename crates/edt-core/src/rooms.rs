@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::*;
 use crate::ops::LessonDraft;
-use crate::time::{fmt_range, fmt_time};
+use crate::time::{fmt_range, fmt_time, Minutes};
 
 /// Salle envisageable pour un cours, avec les raisons d'un refus.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -171,4 +171,76 @@ pub fn assign_rooms(p: &mut Project, targets: &[u32]) -> RoomAssignOutcome {
         }
     }
     out
+}
+
+/// Salle envisageable comme salle autorisée d'un enseignement (V2.3.1), indépendamment
+/// de tout horaire : `reasons` = incompatibilités (le cours ne pourrait jamais y avoir
+/// lieu), `notes` = informations (disponibilités partielles, capacité ou effectif
+/// inconnus). Mêmes règles que la validation (`RoomAssignment`).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TeachingRoomOption {
+    pub room_id: u32,
+    pub ok: bool,
+    pub reasons: Vec<String>,
+    pub notes: Vec<String>,
+}
+
+pub fn teaching_room_options(p: &Project, audience: Audience, subject_id: u32) -> Vec<TeachingRoomOption> {
+    let step = p.settings.grid_step.max(1);
+    let headcount = p.audience_headcount(audience);
+    let subject = p.subject(subject_id);
+    let open: Minutes = Week::ALL
+        .iter()
+        .map(|_| {
+            p.settings
+                .enabled_days()
+                .map(|d| (d.start..d.end).step_by(step as usize).filter(|&t| d.slot_open(t, step)).count() as Minutes * step)
+                .sum::<Minutes>()
+        })
+        .sum();
+    p.rooms
+        .iter()
+        .map(|r| {
+            let mut reasons = vec![];
+            let mut notes = vec![];
+            if !r.active {
+                reasons.push("salle désactivée".to_string());
+            }
+            if let Some(s) = subject {
+                if !s.room_kinds.is_empty() && !s.room_kinds.contains(&r.kind) {
+                    let kinds: Vec<&str> = s.room_kinds.iter().map(|k| k.label()).collect();
+                    reasons.push(format!("type « {} » alors que {} exige : {}", r.kind.label(), s.name, kinds.join(" ou ")));
+                }
+            }
+            match (r.capacity, headcount) {
+                (Some(cap), Some(n)) if n > cap => reasons.push(format!("{cap} places pour {n} élèves")),
+                (None, Some(_)) => notes.push("capacité inconnue (non bloquante)".to_string()),
+                (Some(_), None) => notes.push("effectif inconnu (capacité non vérifiée)".to_string()),
+                _ => {}
+            }
+            let available: Minutes = Week::ALL
+                .iter()
+                .map(|&w| {
+                    p.settings
+                        .enabled_days()
+                        .map(|d| {
+                            (d.start..d.end).step_by(step as usize).filter(|&t| d.slot_open(t, step) && r.is_available(w, d.day, t)).count()
+                                as Minutes
+                                * step
+                        })
+                        .sum::<Minutes>()
+                })
+                .sum();
+            if available == 0 {
+                reasons.push("jamais disponible sur les créneaux ouverts".to_string());
+            } else if available < open {
+                notes.push(format!(
+                    "disponible {} sur {} ouvertes (cycle)",
+                    crate::time::fmt_duration(available),
+                    crate::time::fmt_duration(open)
+                ));
+            }
+            TeachingRoomOption { room_id: r.id, ok: reasons.is_empty(), reasons, notes }
+        })
+        .collect()
 }
