@@ -4,6 +4,7 @@ import type { PlanningStatus, Report } from "./api/types";
 import { type Screen, useStore } from "./store";
 import { ProjectsScreen } from "./screens/ProjectsScreen";
 import { ClassesScreen } from "./screens/ClassesScreen";
+import { GroupsScreen } from "./screens/GroupsScreen";
 import { SubjectsScreen } from "./screens/SubjectsScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { TeachersScreen } from "./screens/TeachersScreen";
@@ -16,6 +17,7 @@ import { HelpScreen } from "./screens/HelpScreen";
 const NAV: { id: Screen; label: string; needsProject: boolean }[] = [
   { id: "projects", label: "Projets", needsProject: false },
   { id: "classes", label: "Classes", needsProject: true },
+  { id: "groups", label: "Groupes", needsProject: true },
   { id: "subjects", label: "Matières et volumes", needsProject: true },
   { id: "teachers", label: "Professeurs", needsProject: true },
   { id: "rooms", label: "Salles", needsProject: true },
@@ -144,6 +146,7 @@ export function App() {
       <main className="content">
         {current === "projects" && <ProjectsScreen />}
         {current === "classes" && <ClassesScreen />}
+        {current === "groups" && <GroupsScreen />}
         {current === "subjects" && <SubjectsScreen />}
         {current === "teachers" && <TeachersScreen />}
         {current === "rooms" && <RoomsScreen />}

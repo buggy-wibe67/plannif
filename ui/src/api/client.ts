@@ -18,7 +18,12 @@ import type {
   Room,
   RoomKind,
   RoomOption,
+  Alignment,
+  GroupDraft,
+  GroupTeaching,
 } from "./types";
+
+export type ExportViewKind = "class" | "teacher" | "room" | "group";
 
 export const api = {
   appInfo: () => call<AppInfo>("app_info"),
@@ -26,6 +31,24 @@ export const api = {
   createProject: (input: NewProjectInput) => call<StateView>("create_project", { input }),
   createDemoProject: () => call<StateView>("create_demo_project"),
   createDemoRoomsProject: () => call<StateView>("create_demo_rooms_project"),
+  createDemoGroupsProject: () => call<StateView>("create_demo_groups_project"),
+  // Groupes et alignements (V2.3)
+  splitPopulation: (key: number, names: [string, string], headcounts: [number | null, number | null]) =>
+    call<StateView>("split_population", { key, names, headcounts }),
+  updatePopulation: (id: number, name: string, headcount: number | null) => call<StateView>("update_population", { id, name, headcount }),
+  undivideClass: (class_id: number) => call<StateView>("undivide_class", { class_id }),
+  splitClassInTwo: (class_id: number, names: [string, string], short_names: [string, string], headcounts: [number | null, number | null]) =>
+    call<StateView>("split_class_in_two", { class_id, names, short_names, headcounts }),
+  upsertGroup: (group: GroupDraft) => call<StateView>("upsert_group", { group }),
+  deleteGroup: (id: number, confirm: boolean) => call<StateView>("delete_group", { id, confirm }),
+  setGroupTeaching: (group_id: number, subject_id: number, teaching: GroupTeaching | null, confirm = false) =>
+    call<StateView>("set_group_teaching", { group_id, subject_id, teaching, confirm }),
+  splitTeaching: (class_id: number, subject_id: number, class_weekly: number, parts: { group_id: number; weekly: number; teacher_id: number | null }[]) =>
+    call<StateView>("split_teaching", { class_id, subject_id, class_weekly, parts }),
+  upsertAlignment: (alignment: Alignment) => call<StateView>("upsert_alignment", { alignment }),
+  deleteAlignment: (id: number) => call<StateView>("delete_alignment", { id }),
+  alignmentProblems: (alignment: Alignment) => call<string[]>("alignment_problems", { alignment }),
+  addAlignedSession: (align_id: number, day: number, start: number) => call<StateView>("add_aligned_session", { align_id, day, start }),
   upsertRoom: (room: Room) => call<StateView>("upsert_room", { room }),
   addRooms: (template: Room, prefix: string, first: number, count: number) => call<StateView>("add_rooms", { template, prefix, first, count }),
   deleteRoom: (id: number, confirm: boolean) => call<StateView>("delete_room", { id, confirm }),
@@ -35,9 +58,9 @@ export const api = {
   setAllowedRooms: (class_id: number, subject_id: number, rooms: number[]) => call<StateView>("set_allowed_rooms", { class_id, subject_id, rooms }),
   setRoomsMode: (enabled: boolean) => call<StateView>("set_rooms_mode", { enabled }),
   assignRooms: (class_id: number | null) => call<{ state: StateView; assigned: number; unassigned: number[] }>("assign_rooms", { class_id }),
-  exportTimetable: (format: "csv" | "html", view: "class" | "teacher" | "room", weeks: "even" | "odd" | "both", date: string) =>
+  exportTimetable: (format: "csv" | "html", view: ExportViewKind, weeks: "even" | "odd" | "both", date: string) =>
     call<{ filename: string; content: string }>("export_timetable", { format, view, weeks, date }),
-  exportTimetableFile: (path: string, format: "csv" | "html", view: "class" | "teacher" | "room", weeks: "even" | "odd" | "both", date: string) =>
+  exportTimetableFile: (path: string, format: "csv" | "html", view: ExportViewKind, weeks: "even" | "odd" | "both", date: string) =>
     call<null>("export_timetable_file", { path, format, view, weeks, date }),
   roomOptions: (draft: LessonDraft, lesson_id: number | null) => call<RoomOption[]>("room_options", { draft, lesson_id }),
   openProject: (id: string) => call<StateView>("open_project", { id }),

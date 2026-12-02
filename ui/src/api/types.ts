@@ -129,6 +129,57 @@ export interface Lesson {
   locked: boolean;
   room_id: number | null;
   room_fixed: boolean;
+  /** Groupe (V2.3) ; absent = classe entière. */
+  group_id?: number | null;
+  /** Alignement (V2.3) : séance alignée. */
+  align_id?: number | null;
+}
+
+/** Population élémentaire d'une classe découpée (V2.3), sans données nominatives. */
+export interface Population {
+  id: number;
+  class_id: number;
+  name: string;
+  headcount: number | null;
+}
+
+export interface GroupTeaching {
+  weekly: number;
+  teacher_id: number | null;
+  allowed_rooms: number[];
+}
+
+/** Groupe : réunion de populations (clés : population, ou classe non découpée). */
+export interface Group {
+  id: number;
+  name: string;
+  short_name: string;
+  population_ids: number[];
+  /** matière -> enseignement */
+  teachings: Record<string, GroupTeaching>;
+}
+
+export type Audience = { kind: "class"; id: number } | { kind: "group"; id: number };
+
+export interface TeachingRef {
+  audience: Audience;
+  subject_id: number;
+}
+
+export interface Alignment {
+  id: number;
+  name: string;
+  members: TeachingRef[];
+  duration: number;
+  weeks: WeekPattern;
+  sessions: number;
+}
+
+export interface GroupDraft {
+  id: number;
+  name: string;
+  short_name: string;
+  population_ids: number[];
 }
 
 export interface LessonDraft {
@@ -141,6 +192,7 @@ export interface LessonDraft {
   locked: boolean;
   room_id: number | null;
   room_fixed: boolean;
+  group_id?: number | null;
 }
 
 export interface Project {
@@ -153,6 +205,10 @@ export interface Project {
   lessons: Lesson[];
   teachers: Teacher[];
   rooms: Room[];
+  /** V2.3 (absents si vides) */
+  populations?: Population[];
+  groups?: Group[];
+  alignments?: Alignment[];
   next_id: number;
 }
 
@@ -200,10 +256,29 @@ export interface ClassReport {
   total_even: number;
   total_odd: number;
   total_remaining: number;
+  groups_remaining?: number;
+}
+
+export interface GroupReport {
+  group_id: number;
+  subjects: SubjectVolume[];
+  total_remaining: number;
+}
+
+export interface PopulationReport {
+  pop: number;
+  class_id: number;
+  name: string;
+  headcount: number | null;
+  subjects: { subject_id: number; weekly_expected: number; programme: number; even: number; odd: number; cycle_placed: number }[];
+  total_weekly_expected: number;
+  total_even: number;
+  total_odd: number;
 }
 
 export interface LunchBlock {
   class_id: number;
+  pop?: number;
   week: Week;
   day: number;
   start: number;
@@ -214,19 +289,21 @@ export interface Report {
   status: PlanningStatus;
   issues: Issue[];
   classes: ClassReport[];
+  groups?: GroupReport[];
+  populations?: PopulationReport[];
   lunches: LunchBlock[];
   preference_penalty: number;
   error_count: number;
   incomplete_count: number;
   warning_count: number;
   teachers: TeacherReport[];
-  unassigned: { class_id: number; subject_id: number; weekly: number }[];
+  unassigned: { class_id: number; group_id?: number | null; subject_id: number; weekly: number }[];
   teachers_ready: boolean;
 }
 
 export interface TeacherReport {
   teacher_id: number;
-  assignments: { class_id: number; subject_id: number; weekly: number }[];
+  assignments: { class_id: number; group_id?: number | null; subject_id: number; weekly: number }[];
   assigned_weekly: number;
   assigned_cycle: number;
   placed_even: number;
@@ -278,7 +355,7 @@ export interface ClassResult {
   class_id: number;
   class_name: string;
   status: ClassStatus;
-  unplaced: { subject_id: number; minutes: number }[];
+  unplaced: { subject_id: number; minutes: number; group_id?: number | null }[];
   unplaced_total: number;
   nodes: number;
   elapsed_ms: number;

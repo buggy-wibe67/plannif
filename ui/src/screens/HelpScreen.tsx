@@ -19,12 +19,11 @@ export function HelpScreen() {
       </header>
 
       <section className="card warning-card">
-        <h2>Limites de cette version (V1)</h2>
+        <h2>Limites de cette version (V2.3)</h2>
         <ul>
           <li>
-            Les <strong>professeurs</strong> sont pris en charge (matières, disponibilités par semaine, affectations, services) : un seul professeur
-            par enseignement d'une classe. Les <strong>salles</strong>, les <strong>groupes</strong>, les enseignements partagés entre plusieurs
-            professeurs et les cours communs à plusieurs classes ne sont pas encore pris en charge.
+            Professeurs, salles, <strong>groupes</strong> et cours communs à plusieurs classes sont pris en charge, avec un seul professeur et au
+            plus une salle par enseignement. Les enseignements partagés entre plusieurs professeurs (co-intervention) ne le sont pas encore.
           </li>
           <li>L'objectif de service d'un professeur est informatif : les écarts sont affichés, sans bloquer la génération.</li>
           <li>
@@ -34,6 +33,35 @@ export function HelpScreen() {
           <li>Pas de récréations obligatoires dans cette version.</li>
           <li>Le pas de la grille est de 30 minutes.</li>
           <li>Application hors ligne, sans compte utilisateur : les projets sont enregistrés sur cet ordinateur.</li>
+        </ul>
+      </section>
+
+      <section className="card">
+        <h2>Groupes, dédoublements et alignements (V2.3)</h2>
+        <ul>
+          <li>
+            Les élèves ne sont pas nommés : chaque classe peut être découpée en <strong>populations</strong> disjointes (6A-1, 6A-2). Une classe non
+            découpée forme une seule population. Les effectifs sont facultatifs (vide = inconnu).
+          </li>
+          <li>
+            Un <strong>groupe</strong> réunit des populations d'une ou de plusieurs classes (ex. LV2 espagnol = 6A-1 + 6B-1). Deux cours simultanés
+            sont permis seulement si leurs populations sont disjointes ; la classe entière contient toutes ses populations. Deux groupes ne sont
+            jamais supposés disjoints à cause de leurs noms.
+          </li>
+          <li>
+            Un enseignement concerne la classe entière ou un groupe, avec sa matière, son professeur, ses salles et son volume. « Répartir une
+            matière » remplace le volume de la classe entière au lieu de l'ajouter (pas de doublement). Un cours commun compte pour chaque élève
+            concerné, une fois pour le professeur et une fois pour la salle ; deux cours de demi-groupes sont deux séances distinctes.
+          </li>
+          <li>
+            Un <strong>alignement</strong> impose le même jour, la même heure, la même durée et les mêmes semaines à des séances (dédoublement
+            sciences / technologie, barrette de langues). Ses séances sont déplacées, verrouillées et supprimées ensemble ; une contradiction (élèves
+            ou professeur communs, durée, volume) est expliquée.
+          </li>
+          <li>
+            Déjeuner, trous, charge et volumes sont calculés pour chaque population, sur les cours qu'elle suit réellement. La vue classe affiche les
+            cours parallèles côte à côte, avec un filtre par population ou groupe ; une vue par groupe est disponible.
+          </li>
         </ul>
       </section>
 

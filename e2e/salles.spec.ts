@@ -169,6 +169,6 @@ test("exports CSV et HTML imprimable", async () => {
   await page.getByRole("dialog").getByLabel(/CSV pour tableur/).check();
   const [csv] = await Promise.all([page.waitForEvent("download"), page.getByRole("dialog").getByRole("button", { name: "Exporter" }).click()]);
   const csvText = await (await csv.createReadStream()).toArray().then((chunks) => Buffer.concat(chunks).toString("utf8"));
-  expect(csvText.replace(/^﻿/, "").split("\r\n")[0]).toBe("Classe;Professeur;Salle;Jour;Début;Fin;Matière;Occurrence");
+  expect(csvText.replace(/^﻿/, "").split("\r\n")[0]).toBe("Classe;Professeur;Salle;Jour;Début;Fin;Matière;Occurrence;Public;Groupe;Alignement");
   expect(csvText).toContain(";Labo;");
 });

@@ -1057,3 +1057,69 @@ caption.caption-bottom {
   text-align: left;
   padding-top: 4px;
 }
+
+/* ---- Groupes (V2.3) ---- */
+.card.info {
+  background: var(--accent-soft);
+}
+.link.danger {
+  color: var(--danger);
+}
+.nowrap {
+  white-space: nowrap;
+}
+.inline-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 8px 0;
+}
+.screen .inline-form {
+  border: 1px solid var(--border, #ddd);
+  border-radius: 6px;
+  padding: 10px;
+  margin: 10px 0;
+  flex-direction: column;
+  align-items: stretch;
+}
+.pop-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pop-chip {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  border: 1px solid var(--border, #ddd);
+  border-radius: 4px;
+  padding: 2px 4px;
+}
+.pop-picker {
+  border: 1px solid var(--border, #ddd);
+  border-radius: 6px;
+  padding: 6px 10px;
+}
+.pop-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  align-items: center;
+}
+.tt-group-tag {
+  font-size: 0.72em;
+  font-weight: 600;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.55);
+  color: #1a1a1a;
+}
+.tt-lesson.aligned {
+  box-shadow: inset 3px 0 0 rgba(0, 0, 0, 0.45);
+}
+.pop-filter {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}

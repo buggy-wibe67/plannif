@@ -11,6 +11,7 @@ import { TimetableGrid } from "../components/TimetableGrid";
 import { VolumePanel } from "../components/VolumePanel";
 import { useStore } from "../store";
 import { fmtDuration } from "../util/time";
+import { classPops, groupPops, groupsOfClass, isDivided, lessonAudienceName, lessonPops, lessonTeacher, popName } from "../util/groups";
 
 const SEVERITY_LABEL: Record<string, string> = { error: "Erreur", incomplete: "À placer", warning: "Préférence" };
 
@@ -53,6 +54,8 @@ export function TimetableScreen() {
     setSelectedTeacherId,
     ttView: view,
     setTtView: setView,
+    selectedGroupId,
+    setSelectedGroupId,
     focusIssue,
     highlight,
     job,
@@ -66,6 +69,9 @@ export function TimetableScreen() {
   const [preview, setPreview] = useState(false);
   const [highlightIds, setHighlightIds] = useState<Set<number>>(new Set());
   const [selectedRoomId, setSelectedRoomId] = useState<number | null>(null);
+  /** Filtre de la vue classe (V2.3) : toute la classe, une population ou un groupe. */
+  const [popFilter, setPopFilter] = useState<string>("all");
+  useEffect(() => setPopFilter("all"), [selectedClassId]);
 
   // Accès depuis une liste de problèmes : bonne semaine + cours mis en évidence.
   useEffect(() => {
@@ -82,11 +88,7 @@ export function TimetableScreen() {
   }, [teachers, selectedTeacherId, setSelectedTeacherId]);
 
   const project = state?.project;
-  const teacherOf = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const c of project?.classes ?? []) for (const [sid, tid] of Object.entries(c.assignments)) map.set(`${c.id}-${sid}`, tid);
-    return (l: Lesson) => map.get(`${l.class_id}-${l.subject_id}`);
-  }, [project?.classes]);
+  const teacherOf = useMemo(() => (project ? (l: Lesson) => lessonTeacher(project, l) : () => undefined), [project]);
 
   if (!state || !project) return null;
   const cls = project.classes.find((c) => c.id === selectedClassId);
@@ -94,7 +96,21 @@ export function TimetableScreen() {
   const room = project.rooms.find((r) => r.id === selectedRoomId) ?? project.rooms[0];
   const roomView = view === "room" && !!room;
   const teacherView = view === "teacher" && !!teacher;
-  const otherView = teacherView || roomView;
+  const groups = project.groups ?? [];
+  const group = groups.find((g) => g.id === selectedGroupId) ?? groups[0];
+  const groupView = view === "group" && !!group;
+  const otherView = teacherView || roomView || groupView;
+  // Populations suivies dans la vue classe (filtre) ou la vue groupe.
+  const classGroups = cls ? groupsOfClass(project, cls.id) : [];
+  const filterPops: number[] = groupView
+    ? groupPops(project, group!)
+    : popFilter.startsWith("pop-")
+      ? [Number(popFilter.slice(4))]
+      : popFilter.startsWith("group-")
+        ? groupPops(project, groups.find((g) => g.id === Number(popFilter.slice(6)))!).filter((k) => cls && classPops(project, cls.id).includes(k))
+        : cls
+          ? classPops(project, cls.id)
+          : [];
 
   const proposal = preview ? job?.result?.proposal : null;
   const report = (preview ? job?.result?.report : null) ?? state.report;
@@ -103,13 +119,24 @@ export function TimetableScreen() {
     ? allLessons.filter((l) => l.room_id === room!.id)
     : teacherView
       ? allLessons.filter((l) => teacherOf(l) === teacher!.id)
-      : allLessons.filter((l) => l.class_id === selectedClassId);
+      : allLessons.filter((l) => lessonPops(project, l).some((k) => filterPops.includes(k)));
   const weekLessons = viewLessons.filter((l) => l.weeks === "both" || l.weeks === week);
-  const lunches = otherView ? [] : report.lunches.filter((l) => l.class_id === selectedClassId && l.week === week);
+  // Pause affichée : celle de la population filtrée, ou celle commune à toutes les populations suivies.
+  const lunches = (teacherView || roomView)
+    ? []
+    : report.lunches.filter(
+        (l) =>
+          l.week === week &&
+          filterPops.includes(l.pop ?? l.class_id) &&
+          filterPops.every((k) => report.lunches.some((x) => (x.pop ?? x.class_id) === k && x.week === week && x.day === l.day && x.start === l.start && x.end === l.end)) &&
+          (l.pop ?? l.class_id) === filterPops[0],
+      );
   const classReport = report.classes.find((c) => c.class_id === selectedClassId);
   const teacherReport = teacher ? report.teachers.find((t) => t.teacher_id === teacher.id) : undefined;
   const viewIssues = roomView
     ? report.issues.filter((i) => i.room_ids.includes(room!.id))
+    : groupView
+    ? report.issues.filter((i) => i.lesson_ids.some((id) => viewLessons.some((l) => l.id === id)) || (i.lesson_ids.length === 0 && i.message.startsWith(group!.name)))
     : teacherView
     ? report.issues.filter((i) => i.teacher_ids.includes(teacher!.id))
     : report.issues.filter((i) => selectedClassId !== null && i.class_ids.includes(selectedClassId));
@@ -132,11 +159,14 @@ export function TimetableScreen() {
     const r = roomShort(l) || (project.settings.rooms.enabled ? "sans salle" : "");
     return [text, r].filter(Boolean).join(" · ");
   };
+  const audience = (l: Lesson) => (l.group_id ? lessonAudienceName(project, l) : className(l.class_id));
   const secondary = roomView
-    ? (l: Lesson) => [className(l.class_id), teacherShort(l)].filter(Boolean).join(" · ")
+    ? (l: Lesson) => [audience(l), teacherShort(l)].filter(Boolean).join(" · ")
     : teacherView
-      ? (l: Lesson) => withRoom(className(l.class_id), l)
+      ? (l: Lesson) => withRoom(audience(l), l)
       : (l: Lesson) => withRoom(teacherShort(l), l);
+  // Étiquette du groupe d'un cours (vues classe et groupe) : identifie le public des cours parallèles.
+  const tag = (l: Lesson) => (l.group_id && !teacherView && !roomView ? groups.find((g) => g.id === l.group_id)?.short_name : undefined);
 
   const drop = (l: Lesson, day: number, start: number) => {
     // Le moteur vérifie les contraintes de la classe ET du professeur ; en cas de refus,
@@ -191,8 +221,24 @@ export function TimetableScreen() {
             >
               Salle
             </button>
+            <button
+              className={groupView ? "active" : ""}
+              disabled={groups.length === 0}
+              title={groups.length === 0 ? "Aucun groupe" : undefined}
+              onClick={() => setView("group")}
+            >
+              Groupe
+            </button>
           </div>
-          {roomView ? (
+          {groupView ? (
+            <select value={group!.id} onChange={(e) => setSelectedGroupId(Number(e.target.value))} aria-label="Groupe">
+              {groups.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
+            </select>
+          ) : roomView ? (
             <select value={room!.id} onChange={(e) => setSelectedRoomId(Number(e.target.value))} aria-label="Salle">
               {project.rooms.map((r) => {
                 const conflicts = report.issues.some((i) => i.severity === "error" && i.room_ids.includes(r.id));
@@ -227,6 +273,25 @@ export function TimetableScreen() {
                 );
               })}
             </select>
+          )}
+          {!otherView && cls && (isDivided(project, cls.id) || classGroups.length > 0) && (
+            <label className="pop-filter small">
+              Élèves
+              <select aria-label="Filtrer par population ou groupe" value={popFilter} onChange={(e) => setPopFilter(e.target.value)}>
+                <option value="all">toute la classe</option>
+                {isDivided(project, cls.id) &&
+                  classPops(project, cls.id).map((k) => (
+                    <option key={k} value={`pop-${k}`}>
+                      population {popName(project, k)}
+                    </option>
+                  ))}
+                {classGroups.map((g) => (
+                  <option key={g.id} value={`group-${g.id}`}>
+                    groupe {g.name}
+                  </option>
+                ))}
+              </select>
+            </label>
           )}
           <div className="segmented" role="group" aria-label="Semaine">
             <button className={week === "even" ? "active" : ""} onClick={() => setWeek("even")}>
@@ -310,6 +375,18 @@ export function TimetableScreen() {
           Planning incomplet : {fmtDuration(classReport.total_remaining)} restent à placer sur le cycle. Il peut être enregistré tel quel.
         </p>
       )}
+      {!otherView && cls && classGroups.length > 0 && (
+        <p className="muted small">
+          Vue de la classe : cours de la classe entière, de ses groupes et des groupes communs avec d'autres classes. Les cours de groupes différents
+          placés au même moment sont affichés côte à côte : ce n'est un conflit que s'ils ont des élèves en commun (signalé en rouge). ⇄ = séance
+          alignée (déplacée d'un seul tenant).
+        </p>
+      )}
+      {groupView && (
+        <p className="muted small">
+          Vue du groupe {group!.name} : tous les cours suivis par au moins un de ses élèves (classe entière, groupes qui le recoupent).
+        </p>
+      )}
       {teacherView && (
         <p className="muted small">
           Vue du professeur : cours de toutes ses classes (classe indiquée dans chaque cours). Les créneaux hachurés en rouge sont ses
@@ -329,6 +406,7 @@ export function TimetableScreen() {
             highlightIds={highlightIds}
             unavailable={unavailable}
             secondary={project.teachers.length > 0 || project.rooms.length > 0 || otherView ? secondary : undefined}
+            tag={tag}
             readOnly={!!proposal}
             onLessonClick={(l) => !proposal && setForm({ lesson: l, initial: null })}
             onEmptyClick={(day, start) => !otherView && setForm({ lesson: null, initial: { day, start, weeks: "both" } })}
@@ -383,11 +461,54 @@ export function TimetableScreen() {
                 )}
               </p>
             </section>
-          ) : (
+          ) : groupView && group ? (
             <section className="card">
-              <h2>Volumes {cls?.name}</h2>
-              <VolumePanel report={classReport} subjects={project.subjects} />
+              <h2>{group.name}</h2>
+              <p className="small">Élèves : {groupPops(project, group).map((k) => popName(project, k)).join(", ")}</p>
+              <VolumePanel
+                report={(() => {
+                  const g = report.groups?.find((x) => x.group_id === group.id);
+                  return g
+                    ? { class_id: 0, status: "complete" as const, subjects: g.subjects, total_weekly_expected: g.subjects.reduce((a, x) => a + x.weekly_expected, 0), total_even: g.subjects.reduce((a, x) => a + x.even, 0), total_odd: g.subjects.reduce((a, x) => a + x.odd, 0), total_remaining: g.total_remaining }
+                    : undefined;
+                })()}
+                subjects={project.subjects}
+              />
             </section>
+          ) : (
+            <>
+              <section className="card">
+                <h2>Volumes {cls?.name}{classGroups.length > 0 ? " (classe entière)" : ""}</h2>
+                <VolumePanel report={classReport} subjects={project.subjects} />
+              </section>
+              {cls && isDivided(project, cls.id) && (
+                <section className="card">
+                  <h2>Heures reçues par population</h2>
+                  <table className="table compact">
+                    <thead>
+                      <tr>
+                        <th>Population</th>
+                        <th>Prévu / sem.</th>
+                        <th>Paire</th>
+                        <th>Impaire</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(report.populations ?? [])
+                        .filter((p) => p.class_id === cls.id)
+                        .map((p) => (
+                          <tr key={p.pop}>
+                            <td>{p.name}</td>
+                            <td>{fmtDuration(p.total_weekly_expected)}</td>
+                            <td>{fmtDuration(p.total_even)}</td>
+                            <td>{fmtDuration(p.total_odd)}</td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </section>
+              )}
+            </>
           )}
           <IssuesPanel issues={viewIssues} onOpen={focusIssue} />
         </aside>
@@ -397,13 +518,14 @@ export function TimetableScreen() {
         <LessonForm
           project={project}
           classId={form.lesson?.class_id ?? selectedClassId!}
+          groupId={form.lesson ? (form.lesson.group_id ?? null) : popFilter.startsWith("group-") ? Number(popFilter.slice(6)) : null}
           report={state.report.classes.find((c) => c.class_id === (form.lesson?.class_id ?? selectedClassId))}
           lesson={form.lesson}
           initial={form.initial ?? { day: project.settings.days.find((d) => d.enabled)?.day ?? 0, start: 8 * 60, weeks: "both" }}
           onClose={() => setForm(null)}
         />
       )}
-      {exportOpen && <ExportDialog initialView={roomView ? "room" : teacherView ? "teacher" : "class"} onClose={() => setExportOpen(false)} />}
+      {exportOpen && <ExportDialog initialView={roomView ? "room" : teacherView ? "teacher" : groupView ? "group" : "class"} onClose={() => setExportOpen(false)} />}
       {genOpen && <GenerationDialog classId={otherView ? null : selectedClassId} onClose={() => setGenOpen(false)} onPreview={() => setPreview(true)} />}
     </div>
   );

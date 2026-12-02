@@ -6,7 +6,7 @@ import { saveTextFile } from "../api/backend";
 import { api } from "../api/client";
 import { useStore } from "../store";
 
-type View = "class" | "teacher" | "room";
+type View = "class" | "teacher" | "room" | "group";
 type Weeks = "even" | "odd" | "both";
 
 export function ExportDialog({
@@ -117,6 +117,15 @@ export function ExportDialog({
                   onChange={() => setView("room")}
                 />
                 Par salle ({project.rooms.length})
+              </label>
+              <label className="check">
+                <input
+                  type="radio"
+                  checked={view === "group"}
+                  disabled={(project.groups ?? []).length === 0}
+                  onChange={() => setView("group")}
+                />
+                Par groupe ({(project.groups ?? []).length})
               </label>
             </fieldset>
             <fieldset className="radio-group">

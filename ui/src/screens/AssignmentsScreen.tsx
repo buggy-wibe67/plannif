@@ -250,7 +250,7 @@ export function AssignmentsScreen() {
             <ul className="plain-list small unassigned-list">
               {report.unassigned.map((u, k) => (
                 <li key={k}>
-                  {cls(u.class_id)} — {name(u.subject_id)} ({fmtDuration(u.weekly)} / semaine)
+                  {u.group_id ? `Groupe ${(state!.project.groups ?? []).find((g) => g.id === u.group_id)?.name ?? "?"} (écran Groupes)` : cls(u.class_id)} — {name(u.subject_id)} ({fmtDuration(u.weekly)} / semaine)
                 </li>
               ))}
             </ul>

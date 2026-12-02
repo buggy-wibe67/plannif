@@ -127,6 +127,11 @@ export function ProjectsScreen() {
     if (await run(api.createDemoRoomsProject, "Démonstration avec salles créée (8 classes, salles spécialisées partagées).")) setScreen("timetable");
   };
 
+  const demoGroups = async () => {
+    if (!(await guardDirty())) return;
+    if (await run(api.createDemoGroupsProject, "Démonstration avec groupes créée (2 classes, demi-groupes, dédoublement aligné, barrette de LV2).")) setScreen("timetable");
+  };
+
   const duplicate = async (p: ProjectSummary) => {
     const r = await attempt(() => api.duplicateProject(p.id));
     if (r) {
@@ -174,6 +179,9 @@ export function ProjectsScreen() {
           </button>
           <button className="btn" onClick={demoRooms}>
             Démonstration avec salles
+          </button>
+          <button className="btn" onClick={demoGroups}>
+            Démonstration avec groupes
           </button>
           <button className="btn" onClick={() => fileInput.current?.click()}>
             Importer (JSON)

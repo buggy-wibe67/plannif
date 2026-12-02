@@ -5,20 +5,31 @@ import { api } from "../api/client";
 import type { ClassReport, Lesson, LessonDraft, Project, RoomOption, WeekPattern } from "../api/types";
 import { useStore } from "../store";
 import { DAY_NAMES, fmtDuration, fmtTime, timeOptions, weekPatternLabel } from "../util/time";
+import { groupsOfClass, lessonTeacher } from "../util/groups";
 
 interface Props {
   project: Project;
   classId: number;
+  /** Public initial : groupe (V2.3), ou classe entière si null. */
+  groupId?: number | null;
   report: ClassReport | undefined;
   lesson: Lesson | null;
   initial: { day: number; start: number; weeks: WeekPattern } | null;
   onClose: () => void;
 }
 
-export function LessonForm({ project, classId, report, lesson, initial, onClose }: Props) {
-  const { run, confirm } = useStore();
+export function LessonForm({ project, classId, groupId = null, report: classReport, lesson, initial, onClose }: Props) {
+  const { run, confirm, state } = useStore();
   const step = project.settings.grid_step;
   const cls = project.classes.find((c) => c.id === classId)!;
+  const classGroups = groupsOfClass(project, classId);
+  const [audienceGroup, setAudienceGroup] = useState<number | null>(lesson ? (lesson.group_id ?? null) : groupId);
+  // Volumes de l'enseignement choisi : classe entière ou groupe.
+  const report = useMemo(() => {
+    if (audienceGroup === null) return classReport;
+    const g = state?.report.groups?.find((x) => x.group_id === audienceGroup);
+    return g ? ({ ...classReport!, subjects: g.subjects } as ClassReport) : undefined;
+  }, [audienceGroup, classReport, state?.report.groups]);
   // Matières prévues pour la classe, celles avec des heures restantes d'abord.
   const subjects = useMemo(() => {
     const remaining = (id: number) => report?.subjects.find((s) => s.subject_id === id)?.remaining ?? 0;
@@ -39,6 +50,7 @@ export function LessonForm({ project, classId, report, lesson, initial, onClose 
           locked: lesson.locked,
           room_id: lesson.room_id,
           room_fixed: lesson.room_fixed,
+          group_id: lesson.group_id ?? null,
         }
       : {
           class_id: classId,
@@ -50,22 +62,25 @@ export function LessonForm({ project, classId, report, lesson, initial, onClose 
           locked: false,
           room_id: null,
           room_fixed: false,
+          group_id: groupId,
         },
   );
+  useEffect(() => setDraft((d) => ({ ...d, group_id: audienceGroup })), [audienceGroup]);
+  const aligned = !!lesson?.align_id;
   // Salles compatibles et libres pour le créneau (calculées par le moteur).
   const [roomOpts, setRoomOpts] = useState<RoomOption[]>([]);
   useEffect(() => {
     if (project.rooms.length === 0) return;
     api.roomOptions(draft, lesson?.id ?? null).then(setRoomOpts).catch(() => setRoomOpts([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft.subject_id, draft.day, draft.start, draft.duration, draft.weeks, project.rooms, project.lessons]);
+  }, [draft.subject_id, draft.day, draft.start, draft.duration, draft.weeks, draft.group_id, project.rooms, project.lessons]);
 
   const subject = project.subjects.find((s) => s.id === draft.subject_id);
   const durations = Array.from(new Set([...(subject?.durations.filter((r) => r.enabled).map((r) => r.minutes) ?? []), draft.duration])).sort((a, b) => a - b);
   const rule = subject?.durations.find((r) => r.minutes === draft.duration && r.enabled);
   const vol = report?.subjects.find((s) => s.subject_id === draft.subject_id);
   const days = project.settings.days.filter((d) => d.enabled);
-  const teacherId = cls.assignments[String(draft.subject_id)];
+  const teacherId = lessonTeacher(project, { ...(lesson ?? { id: 0, locked: false }), ...draft } as Lesson);
   const teacher = project.teachers.find((t) => t.id === teacherId);
   const lockedPositionChange =
     lesson?.locked &&
@@ -91,6 +106,29 @@ export function LessonForm({ project, classId, report, lesson, initial, onClose 
         <h2 id="lesson-title">
           {lesson ? "Modifier le cours" : "Ajouter un cours"} – {cls.name}
         </h2>
+        {(classGroups.length > 0 || audienceGroup !== null) && (
+          <label>
+            Public
+            <select
+              aria-label="Public"
+              value={audienceGroup ?? ""}
+              disabled={aligned}
+              onChange={(e) => setAudienceGroup(e.target.value === "" ? null : Number(e.target.value))}
+            >
+              <option value="">Classe entière ({cls.name})</option>
+              {classGroups.map((g) => (
+                <option key={g.id} value={g.id}>
+                  Groupe {g.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {aligned && (
+          <p className="muted small">
+            Séance alignée : public, matière, durée et semaines sont fixés par l'alignement ; un changement de jour ou d'heure déplace toute la séance.
+          </p>
+        )}
         <div className="form-grid">
           <label>
             Matière
