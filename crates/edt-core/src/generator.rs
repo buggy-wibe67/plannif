@@ -423,6 +423,9 @@ struct Search<'a> {
     best_minutes: Minutes,
     nodes: u64,
     node_limit: u64,
+    /// Alternatives de salles explorées (sinon : première salle libre seulement, tours
+    /// rapides du début ; une recherche épuisée n'y prouve alors rien).
+    room_alts: bool,
     deadline: Instant,
     ctrl: &'a GenerationControl,
     rng: u64,
@@ -763,7 +766,9 @@ impl<'a> Search<'a> {
                     let mv = Move { unit: u, cand: ci, pat, room: None };
                     let sc = self.score(&mv);
                     if self.units[u].needs_room {
-                        for (rank, r) in self.free_rooms(u, ci, pat).into_iter().enumerate() {
+                        let free = self.free_rooms(u, ci, pat);
+                        let keep = if self.room_alts { free.len() } else { 1 };
+                        for (rank, r) in free.into_iter().take(keep).enumerate() {
                             moves.push((sc, rank, Move { room: Some(r), ..mv }));
                         }
                     } else {
@@ -1143,6 +1148,7 @@ fn build_search<'a>(
         best_minutes: 0,
         nodes: 0,
         node_limit: 0,
+        room_alts: true,
         deadline,
         ctrl,
         rng: 0x9E37_79B9_7F4A_7C15 ^ comp.first().copied().unwrap_or(0) as u64,
@@ -1187,6 +1193,9 @@ fn to_lessons(search: &Search, moves: &[Move]) -> Vec<PlacedLesson> {
         .collect()
 }
 
+/// Nombre de tours initiaux sans alternative de salle (voir `Search::room_alts`).
+const GREEDY_ROOM_ROUNDS: u64 = 5;
+
 /// Recherche d'une solution complète d'une composante (sans amélioration).
 fn solve(mut search: Search, deadline: Instant, ctrl: &GenerationControl) -> CompOutcome {
     let mut total_nodes = 0u64;
@@ -1206,6 +1215,9 @@ fn solve(mut search: Search, deadline: Instant, ctrl: &GenerationControl) -> Com
             search.reset_round();
             search.node_limit = limit;
             search.noise = round > 0;
+            // Premiers tours (courts) : salle préférée seulement, comme une affectation
+            // gloutonne ; ensuite toutes les alternatives de salles.
+            search.room_alts = round >= GREEDY_ROOM_ROUNDS;
             search.rng ^= round.wrapping_mul(0xD1B5_4A32_D192_ED03);
             let r = search.dfs();
             total_nodes += search.nodes;
@@ -1217,7 +1229,9 @@ fn solve(mut search: Search, deadline: Instant, ctrl: &GenerationControl) -> Com
                 // Recherche complète terminée sans solution : impossibilité démontrée.
                 // Toutes les alternatives (horaires, occurrences et salles) explorées :
                 // impossibilité démontrée.
-                Status::Exhausted => break ClassStatus::Infeasible,
+                Status::Exhausted if search.room_alts => break ClassStatus::Infeasible,
+                // Tour glouton épuisé : rien n'est prouvé, on passe aux alternatives.
+                Status::Exhausted => round = round.max(GREEDY_ROOM_ROUNDS),
                 Status::Deadline => break ClassStatus::TimeLimit,
                 Status::Cancelled => break ClassStatus::Cancelled,
                 Status::NodeLimit => {
