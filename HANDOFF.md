@@ -76,8 +76,17 @@ groupes (`compat_v1`, `json_aller_retour_et_ancien_format`, base V1, `e2e/app.sp
 
 ### Livraison
 
-Voir le bas de cette section après le push (statut renseigné dans le commit de
-livraison).
+- Branche locale `v2.3.1-finitions` ; `main` non modifiée ; aucun push forcé.
+- **Push impossible depuis ServeurIA** : `git push -u origin v2.3.1-finitions` →
+  « could not read Username for 'https://github.com' » (aucun identifiant).
+- Bundle complet vérifié : `/home/ia/Musique/plannif-v2.3.1-finitions.bundle`
+  (historique complet de `v2.3.1-finitions`, `v2.3-groupes` et `v2.2-salles`) ; pour
+  publier depuis un poste authentifié :
+
+```bash
+git fetch /chemin/plannif-v2.3.1-finitions.bundle v2.3.1-finitions:v2.3.1-finitions
+git push -u origin v2.3.1-finitions
+```
 
 ## V2.3 — groupes, dédoublements et alignements
 
