@@ -513,3 +513,107 @@ export interface AlignedPreview {
   members: AlignedPreviewMember[];
   refusal: string | null;
 }
+
+// ---- Parcours simplifié : répartition des services ----
+
+export interface StaffingSettings {
+  min_weekly: number;
+  max_weekly: number;
+}
+
+export type TeacherRef = { kind: "existing"; id: number } | { kind: "new"; id: number };
+
+export interface NewTeacher {
+  subject_id: number;
+  name: string;
+  short_name: string;
+  room_name: string;
+}
+
+export interface SubjectPlan {
+  subject_id: number;
+  subject_name: string;
+  need_weekly: number;
+  teachers: number;
+  loads: number[];
+  in_range: boolean;
+  explanation: string | null;
+}
+
+export interface StaffingPlan {
+  new_teachers: NewTeacher[];
+  changes: { audience: Audience; subject_id: number; weekly: number; from: number | null; to: TeacherRef }[];
+  subjects: SubjectPlan[];
+  lessons_affected: number;
+  unassigned: { audience: Audience; subject_id: number; weekly: number; level: Level }[];
+}
+
+export interface PlanOptions {
+  subjects?: number[] | null;
+  keep_existing?: boolean;
+  allow_new_teachers?: boolean;
+}
+
+export interface TeacherTeaching {
+  audience: Audience;
+  audience_name: string;
+  subject_id: number;
+  weekly: number;
+  fixed: boolean;
+}
+
+export interface TeacherStaffing {
+  teacher_id: number;
+  name: string;
+  subjects: number[];
+  room_id: number | null;
+  room_name: string | null;
+  teachings: TeacherTeaching[];
+  summary: string;
+  assigned_weekly: number;
+  placed_weekly: number;
+  target: number;
+  max: number;
+  gap: number;
+  status: "under" | "ok" | "over";
+  wishes: Partial<Record<Level, number>>;
+  alert: string | null;
+}
+
+export interface SubjectStaffing {
+  subject_id: number;
+  name: string;
+  need_weekly: number;
+  assigned_weekly: number;
+  unassigned: TeacherTeaching[];
+  teacher_ids: number[];
+}
+
+export interface StaffingReport {
+  min_weekly: number;
+  max_weekly: number;
+  classes: number;
+  teachers: TeacherStaffing[];
+  subjects: SubjectStaffing[];
+  teachings_total: number;
+  teachings_assigned: number;
+  under: number;
+  over: number;
+}
+
+export interface SetupPreview {
+  class_names: string[];
+  teachers: NewTeacher[];
+  subjects: SubjectPlan[];
+  rooms: number;
+  min_weekly: number;
+  max_weekly: number;
+  assumptions: string[];
+}
+
+export interface ClassCountPreview {
+  added: string[];
+  removed: { class_id: number; name: string; lessons: number; locked_lessons: number }[];
+  needs: [string, number, number][];
+  plan: StaffingPlan;
+}

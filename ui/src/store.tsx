@@ -6,7 +6,7 @@ import { BackendError } from "./api/backend";
 import { api } from "./api/client";
 import type { Issue, JobStatus, StateView, Week } from "./api/types";
 
-export type Screen = "projects" | "classes" | "groups" | "subjects" | "teachers" | "rooms" | "assignments" | "settings" | "timetable" | "validation" | "help";
+export type Screen = "projects" | "classes" | "staffing" | "groups" | "subjects" | "teachers" | "rooms" | "assignments" | "settings" | "timetable" | "validation" | "help";
 
 export type TtView = "class" | "teacher" | "room" | "group";
 

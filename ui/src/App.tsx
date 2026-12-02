@@ -5,6 +5,7 @@ import { type Screen, useStore } from "./store";
 import { ProjectsScreen } from "./screens/ProjectsScreen";
 import { ClassesScreen } from "./screens/ClassesScreen";
 import { GroupsScreen } from "./screens/GroupsScreen";
+import { StaffingScreen } from "./screens/StaffingScreen";
 import { SubjectsScreen } from "./screens/SubjectsScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { TeachersScreen } from "./screens/TeachersScreen";
@@ -14,18 +15,26 @@ import { TimetableScreen } from "./screens/TimetableScreen";
 import { ValidationScreen } from "./screens/ValidationScreen";
 import { HelpScreen } from "./screens/HelpScreen";
 
-const NAV: { id: Screen; label: string; needsProject: boolean }[] = [
+type NavItem = { id: Screen; label: string; needsProject: boolean; step?: number };
+
+/** Parcours principal : Classes → Répartition → Emplois du temps. */
+const NAV: NavItem[] = [
   { id: "projects", label: "Projets", needsProject: false },
-  { id: "classes", label: "Classes", needsProject: true },
-  { id: "groups", label: "Groupes", needsProject: true },
+  { id: "classes", label: "Classes", needsProject: true, step: 1 },
+  { id: "staffing", label: "Professeurs et répartition", needsProject: true, step: 2 },
+  { id: "timetable", label: "Emplois du temps", needsProject: true, step: 3 },
+  { id: "validation", label: "Validation", needsProject: true },
+  { id: "help", label: "Aide", needsProject: false },
+];
+
+/** Réglages avancés : toujours actifs dans les calculs, seulement secondaires à l'écran. */
+const ADVANCED: NavItem[] = [
   { id: "subjects", label: "Matières et volumes", needsProject: true },
   { id: "teachers", label: "Professeurs", needsProject: true },
   { id: "rooms", label: "Salles", needsProject: true },
+  { id: "groups", label: "Groupes", needsProject: true },
   { id: "assignments", label: "Affectations", needsProject: true },
   { id: "settings", label: "Paramètres et contraintes", needsProject: true },
-  { id: "timetable", label: "Emplois du temps", needsProject: true },
-  { id: "validation", label: "Validation", needsProject: true },
-  { id: "help", label: "Aide", needsProject: false },
 ];
 
 export function StatusBadge({ status }: { status: PlanningStatus | "complete_classes" }) {
@@ -86,7 +95,22 @@ export function App() {
     return () => window.removeEventListener("beforeunload", onBefore);
   }, [state?.dirty]);
 
-  const current = !state && NAV.find((n) => n.id === screen)?.needsProject ? "projects" : screen;
+  const current = !state && [...NAV, ...ADVANCED].find((n) => n.id === screen)?.needsProject ? "projects" : screen;
+  const navButton = (n: NavItem) => (
+    <button
+      key={n.id}
+      className={`nav-item ${current === n.id ? "active" : ""} ${n.step ? "nav-step" : ""}`}
+      disabled={n.needsProject && !state}
+      onClick={() => setScreen(n.id)}
+    >
+      {n.step && (
+        <span className="step-number" aria-hidden="true">
+          {n.step}
+        </span>
+      )}
+      {n.label}
+    </button>
+  );
 
   return (
     <div className="app">
@@ -96,16 +120,11 @@ export function App() {
           <span className="brand-name">Emplois du temps</span>
         </div>
         <nav>
-          {NAV.map((n) => (
-            <button
-              key={n.id}
-              className={`nav-item ${current === n.id ? "active" : ""}`}
-              disabled={n.needsProject && !state}
-              onClick={() => setScreen(n.id)}
-            >
-              {n.label}
-            </button>
-          ))}
+          {NAV.map(navButton)}
+          <div className="nav-section" title="Disponibilités détaillées, salles spécialisées, groupes, alignements, poids d'optimisation : leurs contraintes restent appliquées.">
+            Réglages avancés
+          </div>
+          {ADVANCED.map(navButton)}
         </nav>
         {state && (
           <div className="sidebar-project">
@@ -147,6 +166,7 @@ export function App() {
         {current === "projects" && <ProjectsScreen />}
         {current === "classes" && <ClassesScreen />}
         {current === "groups" && <GroupsScreen />}
+        {current === "staffing" && <StaffingScreen />}
         {current === "subjects" && <SubjectsScreen />}
         {current === "teachers" && <TeachersScreen />}
         {current === "rooms" && <RoomsScreen />}

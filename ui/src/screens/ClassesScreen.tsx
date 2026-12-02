@@ -1,6 +1,8 @@
 import { useState } from "react";
+import { BackendError } from "../api/backend";
 import { api } from "../api/client";
-import { LEVELS, type Class } from "../api/types";
+import { LEVELS, type Class, type ClassCountPreview } from "../api/types";
+import { Steps } from "../components/Steps";
 import { StatusBadge } from "../App";
 import { useStore } from "../store";
 import { fmtDuration, parseDuration } from "../util/time";
@@ -142,6 +144,95 @@ function OverridesPanel({ c }: { c: Class }) {
   );
 }
 
+/** Modifier le nombre de classes par niveau, avec aperçu des conséquences. */
+function ClassCounts() {
+  const { state, run, confirm, notify, setState, setScreen } = useStore();
+  const project = state!.project;
+  const current = LEVELS.map((l) => project.classes.filter((c) => c.level === l).length);
+  const [counts, setCounts] = useState<number[]>(current);
+  const [preview, setPreview] = useState<ClassCountPreview | null>(null);
+  const changed = counts.some((n, i) => n !== current[i]);
+  const apply = async () => {
+    try {
+      setState(await api.applyClassCounts(counts, false));
+      notify("success", "Nombre de classes modifié ; nouvelles classes réparties (annulable).");
+      setPreview(null);
+      setScreen("staffing");
+    } catch (e) {
+      if (e instanceof BackendError && e.code === "CONFIRMATION_REQUISE") {
+        if (await confirm(e.message, "Retirer ces classes et leurs cours", true)) {
+          if (await run(() => api.applyClassCounts(counts, true), "Nombre de classes modifié (annulable).")) {
+            setPreview(null);
+            setScreen("staffing");
+          }
+        }
+      } else if (e instanceof BackendError) notify("error", e.message, e.issues);
+    }
+  };
+  const teacherName = (id: number) => project.teachers.find((t) => t.id === id)?.name ?? "?";
+  return (
+    <section className="card" aria-label="Nombre de classes">
+      <h2>Nombre de classes</h2>
+      <div className="inline-row">
+        {LEVELS.map((l, i) => (
+          <label key={l} className="inline-row" style={{ margin: 0 }}>
+            {l}
+            <input
+              aria-label={`Classes de ${l}`}
+              type="number"
+              min={0}
+              max={30}
+              style={{ width: "4em" }}
+              value={counts[i]}
+              onChange={(e) => {
+                setPreview(null);
+                setCounts(counts.map((c, k) => (k === i ? Math.max(0, Math.min(30, Number(e.target.value) || 0)) : c)));
+              }}
+            />
+          </label>
+        ))}
+        <button className="btn" disabled={!changed} onClick={async () => setPreview(await api.classCountPreview(counts))}>
+          Voir les conséquences
+        </button>
+      </div>
+      {preview && (
+        <div className="small">
+          {preview.added.length > 0 && <p>Classes ajoutées : {preview.added.join(", ")}.</p>}
+          {preview.removed.length > 0 && (
+            <p className="warn-text">
+              Classes retirées : {preview.removed.map((r) => `${r.name}${r.lessons > 0 ? ` (${r.lessons} cours placés supprimés)` : ""}`).join(", ")}.
+            </p>
+          )}
+          {preview.needs.length > 0 && (
+            <p>Besoins modifiés : {preview.needs.map(([s, a, b]) => `${s} ${fmtDuration(a)} → ${fmtDuration(b)}`).join(" ; ")}.</p>
+          )}
+          <p>
+            Nouvelles attributions proposées : {preview.plan.changes.length}
+            {preview.plan.changes.length > 0 &&
+              ` (${preview.plan.changes
+                .slice(0, 8)
+                .map((c) => {
+                  const cls = project.classes.find((x) => x.id === c.audience.id)?.name ?? "nouvelle classe";
+                  const to = c.to.kind === "existing" ? teacherName(c.to.id) : `${preview.plan.new_teachers[c.to.id]?.name} (nouveau)`;
+                  return `${cls} ${project.subjects.find((s) => s.id === c.subject_id)?.short_name} → ${to}`;
+                })
+                .join(", ")}${preview.plan.changes.length > 8 ? "…" : ""})`}
+            .
+          </p>
+          {preview.plan.new_teachers.length > 0 && <p>Professeurs à créer : {preview.plan.new_teachers.map((t) => t.name).join(", ")}.</p>}
+          <p className="muted">
+            Les noms, salles et attributions existantes sont conservés ; aucun professeur n'est supprimé ; les emplois du temps existants ne sont pas modifiés
+            (générez ensuite ceux des nouvelles classes).
+          </p>
+          <button className="btn primary" onClick={apply}>
+            Appliquer
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function ClassesScreen() {
   const { state, run, selectedClassId, setSelectedClassId } = useStore();
   if (!state) return null;
@@ -150,6 +241,8 @@ export function ClassesScreen() {
 
   return (
     <div className="screen">
+      <Steps current="classes" />
+      <ClassCounts />
       <header className="screen-header">
         <h1>Classes</h1>
         <p className="muted">{project.classes.length} classe(s). Cliquez sur une classe pour définir ses volumes spécifiques.</p>

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { saveTextFile } from "../api/backend";
 import { api } from "../api/client";
-import type { NewProjectInput, ProjectSummary } from "../api/types";
+import type { NewProjectInput, ProjectSummary, SetupPreview, StaffingReport } from "../api/types";
+import { fmtDuration } from "../util/time";
 import { StatusBadge } from "../App";
 import { useStore } from "../store";
 
@@ -9,6 +10,166 @@ function currentSchoolYear(): string {
   const d = new Date();
   const y = d.getMonth() >= 6 ? d.getFullYear() : d.getFullYear() - 1;
   return `${y}-${y + 1}`;
+}
+
+const LEVEL_LABELS = ["6e", "5e", "4e", "3e"];
+
+/** Parcours simplifié : nom + nombre de classes par niveau, récapitulatif, création en une fois. */
+function SimpleWizard({ onClose }: { onClose: () => void }) {
+  const { state, run, setScreen, confirm } = useStore();
+  const [name, setName] = useState("");
+  const [counts, setCounts] = useState<number[]>([4, 4, 4, 4]);
+  const [preview, setPreview] = useState<SetupPreview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const showRecap = async () => {
+    try {
+      setError(null);
+      setPreview(await api.simpleSetupPreview(name, counts));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+  const create = async () => {
+    if (state?.dirty && !(await confirm("Le projet ouvert a des modifications non enregistrées. Les abandonner ?", "Abandonner les modifications", true))) return;
+    if (await run(() => api.createSimpleProject(name, counts), "Collège créé : classes, professeurs, salles et première répartition.")) {
+      onClose();
+      setScreen("staffing");
+    }
+  };
+  const incomplete = preview ? preview.subjects.filter((s) => !s.in_range) : [];
+  return (
+    <div className="modal-backdrop">
+      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="simple-title">
+        <h2 id="simple-title">Créer un collège</h2>
+        {!preview ? (
+          <>
+            <label className="wizard-field">
+              Nom du projet
+              <input aria-label="Nom du projet" placeholder="Collège Jean Jaurès" value={name} autoFocus onChange={(e) => setName(e.target.value)} />
+            </label>
+            <div className="form-grid">
+              {LEVEL_LABELS.map((l, i) => (
+                <label key={l}>
+                  Classes de {l}
+                  <input
+                    aria-label={`Nombre de classes de ${l}`}
+                    type="number"
+                    min={0}
+                    max={30}
+                    value={counts[i]}
+                    onChange={(e) => setCounts(counts.map((c, k) => (k === i ? Math.max(0, Math.min(30, Number(e.target.value) || 0)) : c)))}
+                  />
+                </label>
+              ))}
+            </div>
+            <p className="muted small">
+              Horaires, volumes et paramètres par défaut ; tout reste modifiable ensuite. Les classes, les professeurs (un par matière, avec leur salle) et
+              une première répartition sont créés automatiquement.
+            </p>
+            {error && <p className="error-text small">{error}</p>}
+          </>
+        ) : (
+          <div className="recap">
+            <p>
+              <strong>{preview.class_names.length} classes</strong> : {preview.class_names.join(", ")}
+            </p>
+            <p>
+              <strong>{preview.teachers.length} professeurs</strong> et <strong>{preview.rooms} salles personnelles</strong> (une par professeur).
+            </p>
+            <table className="table compact">
+              <thead>
+                <tr>
+                  <th>Matière</th>
+                  <th>Besoin / semaine</th>
+                  <th>Professeurs</th>
+                  <th>Services</th>
+                </tr>
+              </thead>
+              <tbody>
+                {preview.subjects.map((s) => (
+                  <tr key={s.subject_id}>
+                    <td>{s.subject_name}</td>
+                    <td>{fmtDuration(s.need_weekly)}</td>
+                    <td>{s.teachers}</td>
+                    <td className={s.in_range ? "" : "service-under"}>{s.loads.map(fmtDuration).join(", ")}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {incomplete.length > 0 && (
+              <p className="small service-under">
+                {incomplete.length} matière(s) avec un service hors de {fmtDuration(preview.min_weekly)}–{fmtDuration(preview.max_weekly)} : ce sont des alertes de
+                préparation, à ajuster ensuite (aucune heure n'est inventée).
+              </p>
+            )}
+            <ul className="small">
+              {preview.assumptions.map((a, i) => (
+                <li key={i}>{a}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <div className="modal-actions">
+          <button className="btn" onClick={preview ? () => setPreview(null) : onClose}>
+            {preview ? "Modifier" : "Annuler"}
+          </button>
+          {!preview ? (
+            <button className="btn primary" disabled={!name.trim() || counts.every((c) => c === 0)} onClick={showRecap}>
+              Voir le récapitulatif
+            </button>
+          ) : (
+            <button className="btn primary" onClick={create}>
+              Créer le collège
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Tableau de bord du projet ouvert : état et bouton pour poursuivre. */
+function Dashboard() {
+  const { state, setScreen } = useStore();
+  const [r, setR] = useState<StaffingReport | null>(null);
+  useEffect(() => {
+    api.staffingReport().then(setR).catch(() => setR(null));
+  }, [state?.revision, state?.project.id]);
+  if (!state || !r) return null;
+  const remaining = r.teachings_total - r.teachings_assigned;
+  const timetableDone = state.report.status === "complete";
+  const next = state.project.classes.length === 0 ? "classes" : remaining > 0 ? "staffing" : timetableDone ? "validation" : "timetable";
+  const nextLabel = { classes: "Ajouter des classes", staffing: "Continuer : répartition", timetable: "Continuer : emplois du temps", validation: "Voir la validation" }[next];
+  return (
+    <section className="card" aria-label="Tableau de bord">
+      <h2>{state.project.name}</h2>
+      <div className="kpis">
+        <div className="kpi">
+          <strong>{r.classes}</strong> classes
+        </div>
+        <div className="kpi">
+          <strong>{r.teachers.length}</strong> professeurs
+        </div>
+        <div className={`kpi ${remaining > 0 ? "warn" : ""}`}>
+          <strong>
+            {r.teachings_assigned} / {r.teachings_total}
+          </strong>
+          enseignements attribués{remaining > 0 ? `, ${remaining} restants` : ""}
+        </div>
+        <div className={`kpi ${r.under + r.over > 0 ? "warn" : ""}`}>
+          <strong>{r.under + r.over}</strong>
+          services incomplets ou surchargés
+        </div>
+        <div className="kpi">
+          <strong>{state.report.status === "complete" ? "complets" : state.report.status === "invalid" ? "à corriger" : "à générer"}</strong>
+          emplois du temps
+        </div>
+      </div>
+      <button className="btn primary" onClick={() => setScreen(next)}>
+        {nextLabel}
+      </button>
+    </section>
+  );
 }
 
 function NewProjectWizard({ onClose }: { onClose: () => void }) {
@@ -93,6 +254,7 @@ export function ProjectsScreen() {
   const { state, setState, run, attempt, confirm, notify, setScreen } = useStore();
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [wizard, setWizard] = useState(false);
+  const [simple, setSimple] = useState(false);
   const [meta, setMeta] = useState({ name: "", year: "" });
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -171,7 +333,10 @@ export function ProjectsScreen() {
       <header className="screen-header">
         <h1>Projets</h1>
         <div className="actions">
-          <button className="btn primary" onClick={() => setWizard(true)}>
+          <button className="btn primary" onClick={() => setSimple(true)}>
+            Créer un collège
+          </button>
+          <button className="btn" onClick={() => setWizard(true)} title="Création détaillée : projet vide (année, mercredi après-midi…), professeurs et affectations à saisir">
             Nouveau projet
           </button>
           <button className="btn" onClick={demo}>
@@ -200,6 +365,7 @@ export function ProjectsScreen() {
         </div>
       </header>
 
+      <Dashboard />
       {state && (
         <section className="card">
           <h2>Projet ouvert</h2>
@@ -291,6 +457,7 @@ export function ProjectsScreen() {
         </p>
       </section>
       {wizard && <NewProjectWizard onClose={() => setWizard(false)} />}
+      {simple && <SimpleWizard onClose={() => setSimple(false)} />}
     </div>
   );
 }

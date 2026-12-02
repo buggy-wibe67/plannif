@@ -24,6 +24,11 @@ import type {
   Audience,
   TeachingRoomOption,
   AlignedPreview,
+  SetupPreview,
+  StaffingReport,
+  StaffingPlan,
+  PlanOptions,
+  ClassCountPreview,
 } from "./types";
 
 export type ExportViewKind = "class" | "teacher" | "room" | "group";
@@ -35,6 +40,21 @@ export const api = {
   createDemoProject: () => call<StateView>("create_demo_project"),
   createDemoRoomsProject: () => call<StateView>("create_demo_rooms_project"),
   createDemoGroupsProject: () => call<StateView>("create_demo_groups_project"),
+  // Parcours simplifié
+  simpleSetupPreview: (name: string, counts: number[]) => call<SetupPreview>("simple_setup_preview", { name, counts }),
+  createSimpleProject: (name: string, counts: number[]) => call<StateView>("create_simple_project", { name, counts }),
+  staffingReport: () => call<StaffingReport>("staffing_report"),
+  planStaffing: (options: PlanOptions) => call<StaffingPlan>("plan_staffing", { options }),
+  recomputeStaffing: (options: PlanOptions) => call<StateView>("recompute_staffing", { options }),
+  setAssignmentFixed: (class_id: number, subject_id: number, fixed: boolean) => call<StateView>("set_assignment_fixed", { class_id, subject_id, fixed }),
+  assignTeaching: (class_id: number, subject_id: number, teacher_id: number | null) => call<StateView>("assign_teaching", { class_id, subject_id, teacher_id }),
+  setLevelWishes: (teacher_id: number, wishes: Partial<Record<Level, number>>) => call<StateView>("set_level_wishes", { teacher_id, wishes }),
+  addSubjectTeacher: (subject_id: number) => call<StateView>("add_subject_teacher", { subject_id }),
+  renameTeacherRoom: (teacher_id: number, name: string, room_name: string | null) => call<StateView>("rename_teacher_room", { teacher_id, name, room_name }),
+  deleteTeacherReassign: (teacher_id: number, to: number | null) => call<StateView>("delete_teacher_reassign", { teacher_id, to }),
+  classCountPreview: (counts: number[]) => call<ClassCountPreview>("class_count_preview", { counts }),
+  applyClassCounts: (counts: number[], confirm: boolean) => call<StateView>("apply_class_counts", { counts, confirm }),
+  setStaffingSettings: (min_weekly: number, max_weekly: number) => call<StateView>("set_staffing_settings", { min_weekly, max_weekly }),
   // Groupes et alignements (V2.3)
   splitPopulation: (key: number, names: [string, string], headcounts: [number | null, number | null]) =>
     call<StateView>("split_population", { key, names, headcounts }),

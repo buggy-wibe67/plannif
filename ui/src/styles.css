@@ -1132,3 +1132,113 @@ caption.caption-bottom {
 .aligned-preview select {
   max-width: 14em;
 }
+
+/* ---- Parcours simplifié ---- */
+.nav-section {
+  margin: 14px 10px 4px;
+  font-size: 0.72em;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  opacity: 0.6;
+}
+.nav-section ~ .nav-item {
+  font-size: 0.88em;
+  opacity: 0.85;
+}
+.step-number {
+  display: inline-grid;
+  place-items: center;
+  width: 1.4em;
+  height: 1.4em;
+  border-radius: 50%;
+  margin-right: 6px;
+  font-size: 0.8em;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+}
+.steps {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  font-size: 0.9em;
+}
+.steps .step {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border, #ddd);
+}
+.steps .step.current {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+.steps .step.done {
+  opacity: 0.75;
+}
+.kpis {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 8px 0 14px;
+}
+.kpi {
+  border: 1px solid var(--border, #ddd);
+  border-radius: 8px;
+  padding: 8px 12px;
+  min-width: 9em;
+}
+.kpi strong {
+  display: block;
+  font-size: 1.4em;
+}
+.kpi.warn strong {
+  color: var(--warning, #b26a00);
+}
+.teacher-card {
+  border-top: 1px solid var(--border, #eee);
+  padding: 8px 0;
+}
+.class-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border: 1px solid var(--border, #ddd);
+  border-radius: 999px;
+  padding: 1px 8px;
+  margin: 2px 4px 2px 0;
+  font-size: 0.88em;
+}
+.class-chip.fixed {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.class-chip button {
+  border: none;
+  background: none;
+  cursor: pointer;
+  padding: 0 2px;
+}
+.service-under {
+  color: var(--warning, #b26a00);
+}
+.service-over {
+  color: var(--danger);
+}
+.recap li {
+  margin: 2px 0;
+}
+.class-chip select {
+  width: 2.4em;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+.wizard-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+}

@@ -11,6 +11,7 @@ import { AlignedSessionDialog } from "../components/AlignedSessionDialog";
 import { TimetableGrid } from "../components/TimetableGrid";
 import { VolumePanel } from "../components/VolumePanel";
 import { useStore } from "../store";
+import { Steps } from "../components/Steps";
 import { fmtDuration } from "../util/time";
 import { classPops, groupPops, groupsOfClass, isDivided, lessonAudienceName, lessonPops, lessonTeacher, popName } from "../util/groups";
 
@@ -201,6 +202,7 @@ export function TimetableScreen() {
 
   return (
     <div className="screen timetable-screen">
+      <Steps current="timetable" />
       <header className="screen-header">
         <div className="toolbar">
           <div className="segmented view-toggle" role="group" aria-label="Vue">
