@@ -25,11 +25,12 @@
 
 ## Salles : suite
 
-- [ ] Choix de salle avec retour arrière (ou classes de salles équivalentes) pour que
-      l'épuisement de la recherche avec salles redevienne une preuve.
+- [x] Choix de salle avec retour arrière (salles jumelles dédupliquées) : l'épuisement
+      redevient une preuve.
+- [x] Salle imposée sans position fixe (quatre combinaisons salle imposée / verrou).
+- [x] Salle attitrée des professeurs (préférence pondérée).
 - [ ] Ressources multiples par cours, regroupements, dédoublements.
-- [ ] Salle imposée sans position fixe lors de la génération (aujourd'hui la position
-      est conservée).
+- [ ] Mesurer la recherche exhaustive sur de grands cas réellement impossibles.
 - [ ] Préférence « même salle pour une classe » dans le score.
 
 ## Fait en V2.1

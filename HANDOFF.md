@@ -1,7 +1,79 @@
 # HANDOFF — état vérifié et reprise
 
-Dernière mise à jour : 2026-12-02 après-midi (session Claude, **V2.2 salles et
-exports**, branche `v2.2-salles`).
+Dernière mise à jour : 2026-12-02 vers 15h45 (session Claude, **V2.2 : corrections du
+générateur et salles attitrées**, branche `v2.2-salles`).
+
+## V2.2 — corrections du générateur (salle imposée, retour arrière) et salles attitrées
+
+### Commits de cette étape (sur `v2.2-salles`, après `027aae2`)
+
+1. `40b66c0` Correction 1 — salle imposée et position verrouillée indépendantes.
+2. `7f4c5f4` Correction 2 — retour arrière sur le choix des salles (preuve rétablie).
+3. `d2163b0` Salle attitrée des professeurs (préférence).
+4. `17c408f` Correction 2 (performances) — tours initiaux gloutons sur les salles.
+5. Documentation (ce commit).
+
+### Terminé
+
+- **Quatre combinaisons** : salle imposée seule → le cours peut changer de jour /
+  heure et garde sa salle ; position verrouillée seule → horaire conservé, salle
+  choisie ou changée (mode avec salles) ; les deux → tout conservé ; aucun → tout peut
+  changer. Le cours replacé garde son identité (id, matière, occurrence, drapeaux). Une
+  salle imposée est respectée aussi en mode sans salles. Validateur
+  (`check_locked_preserved` + contrôle de la salle imposée), recherche (une unité par
+  cours replacé), optimisation (séance à position verrouillée jamais déplacée ni
+  échangée ; salle imposée seule autorisée) et libellé du formulaire adaptés.
+- **Retour arrière sur les salles** : chaque placement est essayé avec chaque salle
+  compatible, disponible et libre (salles jumelles — même type d'usage, mêmes
+  disponibilités, même occupation — essayées une seule fois, sans perte de solution).
+  Les 5 premiers tours courts n'essaient que la première salle libre (rapide) ; un
+  épuisement y est sans valeur de preuve et fait passer aux alternatives ; ensuite la
+  recherche est exhaustive : `Exhausted` ⇒ impossibilité démontrée (`Infeasible`).
+  MRV inchangée ; limite de temps et annulation testées à chaque 128 nœuds, y compris
+  dans les alternatives. `ClassStatus::Unproven` n'est plus produit.
+- **Salle attitrée** (`Teacher.home_room`, facultative) : préférence seulement. Essayée
+  d'abord quand elle convient (type, salles autorisées, capacité, active) ; pénalité
+  configurable `weights.home_room` (défaut 2) par séance placée ailleurs alors qu'elle
+  convenait ; jamais de déplacement d'un autre cours ni de contrainte ignorée ; salle
+  imposée et type de salle priment ; plusieurs professeurs peuvent la partager, jamais
+  simultanément. Écran Professeurs (sélection + colonne), Paramètres (poids),
+  comparaison (« Hors salle attitrée »). Format JSON 5, migration SQLite 5 ; suppression
+  d'une salle → préférence retirée ; salle inconnue refusée à la saisie.
+
+### Tests réellement exécutés (environnement cloud, 2026-12-02 ~15h40)
+
+| Vérification | Commande | Résultat |
+|---|---|---|
+| Tests Rust | `cargo test --workspace --exclude edt-college` | **107 réussis** |
+| Formatage | `cargo fmt --all` (appliqué) | OK |
+| Clippy edt-core | `cargo clippy -p edt-core` | 16 avertissements, identiques avant / après |
+| Interface | `npm run build` | OK |
+| Tests d'interface | `EDT_E2E_CHANNEL=chrome npx playwright test` | **11 réussis** (dont salle attitrée + réouverture) |
+| Mesures salles | `cargo run --release -p edt-core --example rooms_bench` | voir `bench/results/salles-avant-30s.md` et `salles-apres-30s.md` |
+
+Tests ajoutés : `tests/rooms.rs` — quatre combinaisons (efforts d'optimisation 0 et
+3000 ; un cours à salle imposée doit être déplacé), salle imposée en mode sans salles,
+salle saturée démontrée, **choix B forcé alors que A est examinée en premier**, petite
+impossibilité démontrée ; `tests/home_rooms.rs` — salle attitrée disponible, occupée
+(cours verrouillé non déplacé), incompatible (le laboratoire prime), partagée par deux
+professeurs, sauvegarde / import / export / migration V4 / suppression ;
+`edt-store` — aller-retour SQLite avec salle attitrée ; e2e — saisie dans l'écran
+Professeurs et conservation après réouverture.
+
+Mesures (limite 30 s, mêmes jeux, aucune salle attitrée dans ces jeux ; 1re solution /
+total / score, plus bas = mieux) : avant 24/1613/73, 99/3220/157, 746/5888/277 ;
+après 27/1608/73, 111/3272/157, 816/5892/277 (8, 16, 24 classes) — tous complets,
+0 erreur, budget respecté. Aucun optimum n'est promis ; pas de seuil de temps dans les
+tests automatisés.
+
+### Reste / limites
+
+- Rétablir la recherche exhaustive peut coûter cher sur un problème réellement
+  impossible et grand : la limite de temps s'applique alors (diagnostic « limite de
+  temps », jamais une fausse preuve).
+- Pas de préférence « même salle pour une classe » ; groupes et dédoublements non
+  commencés (hors périmètre de cette étape).
+- Vérifications sur le poste Debian 13 non faites ; push GitHub : voir livraison.
 
 ## V2.2 — salles et exports
 
@@ -73,10 +145,9 @@ génération partielle) → contrôle → sauvegarde → réouverture → export
 
 ### Reste à faire / limites
 
-- Choix de salle sans retour arrière : l'échec de la recherche avec salles n'est pas une
-  preuve (annoncé comme tel).
+- (Corrigé ensuite : retour arrière sur les salles, voir plus haut.)
 - Une salle par cours ; pas de ressources multiples, regroupements, dédoublements.
-- Salle imposée : la génération conserve aussi la position du cours.
+- (Corrigé ensuite : salle imposée et position verrouillée indépendantes.)
 - PDF : via l'impression du navigateur (pas de PDF natif).
 - Vérifications sur le poste Debian 13 et avec Rust 1.93.1 non faites.
 

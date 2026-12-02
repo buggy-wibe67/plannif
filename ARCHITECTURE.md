@@ -162,18 +162,31 @@ projet.
   `Project::compatible_rooms` centralise types + salles autorisées + activation.
 - Contraintes `constraints/rooms.rs` (registre) : `RoomAssignment`, `RoomOverlap`.
 - Recherche (mode avec salles) : masques `u128` d'occupation et de disponibilité par
-  salle ; un placement est faisable s'il existe une salle compatible libre
-  (`pick_room`, première par ordre de préférence : salles ordinaires d'abord pour les
-  matières sans exigence, puis plus petite capacité) ; la salle est enregistrée dans le
-  mouvement et libérée au retour arrière ; les enseignements utilisant une salle sont
-  recomptés (MRV). Le choix de la salle n'est pas énuméré : `Exhausted` devient
-  `ClassStatus::Unproven` / `Outcome::NotFound`, jamais une preuve. Les composantes
+  salle. Pour l'enseignement choisi (MRV sur les placements), chaque placement faisable
+  donne un mouvement par salle libre (`free_rooms`, ordre de préférence : salle
+  attitrée convenable, puis salles ordinaires pour les matières sans exigence, puis plus
+  petite capacité) ; les salles « jumelles » (`room_class` : mêmes disponibilités et
+  mêmes enseignements candidats) de même occupation ne sont essayées qu'une fois, sans
+  perte de solution. Tri : salle préférée de chaque placement d'abord, alternatives
+  ensuite. Les `GREEDY_ROOM_ROUNDS` (5) premiers tours de redémarrage n'essaient que la
+  première salle libre (`room_alts = false`) ; un épuisement y est ignoré comme preuve.
+  Ensuite `Exhausted` ⇒ `ClassStatus::Infeasible` (preuve). Les composantes
   (professeurs) sont fusionnées si leurs salles compatibles se recoupent ; les classes
   exclues d'une génération partielle restent des cours conservés (`kept_search`).
-- Optimisation : chaque séance garde ou choisit une salle compatible libre à sa
-  nouvelle position (`fits`), occupation des salles mise à jour.
+- Cours replacés (`is_replaced`) : salle imposée non verrouillée (toutes positions de
+  sa durée, salle unique) ou position verrouillée sans salle imposée en mode avec
+  salles (position unique, salles compatibles). Une unité par cours (`origin` = id),
+  reconstruite à partir du cours d'origine pour préserver son identité.
+- Optimisation : chaque séance choisit à sa nouvelle position la salle attitrée si
+  libre, sinon la sienne si libre, sinon la première libre (`fits`) ; `pos_fixed` :
+  jamais déplacée ni échangée ; salle imposée : liste réduite à cette salle. Clé de
+  score `HomeRoom(i)` = poids si la séance n'est pas dans sa salle attitrée convenable,
+  identique à `metrics::is_home_room_miss`.
 - `check_locked_preserved` : un cours verrouillé sans salle peut en recevoir une ; une
-  salle imposée doit être conservée.
+  salle imposée doit être conservée (même cours, même salle).
+- Salle attitrée : `Teacher.home_room` (format JSON 5, migration SQLite 5 :
+  `teachers.home_room`), `Project::home_room_for` (convenance), poids
+  `PreferenceWeights.home_room` (`serde(default)`).
 
 ## Historique (annuler / rétablir)
 

@@ -17,7 +17,8 @@ V1 :
 V2 :
 
 - Correction de la pause du midi (fenêtre 11h00–13h30, sans notion de milieu de journée).
-- Professeurs (matières, disponibilités par semaine, objectif de service informatif).
+- Professeurs (matières, disponibilités par semaine, objectif de service informatif,
+  salle attitrée facultative).
 - Affectation des enseignements (un professeur par matière et par classe), services.
 - Contraintes des professeurs ; génération coordonnée entre les classes ; vue par
   professeur.
@@ -227,10 +228,26 @@ enregistré comme **« Complet (classes seules) »**, jamais comme complet avec 
   conservés (autres classes, verrouillés, salles imposées, classes exclues d'une
   génération partielle) occupent leurs salles. Preuve avant recherche : aucune salle
   compatible et assez grande pour un enseignement (`SALLE_AUCUNE_COMPATIBLE`). Le choix
-  de salle n'étant pas exhaustif, un échec de la recherche est annoncé « aucune solution
-  trouvée avec les salles — pas une preuve d'impossibilité ». Les cours à salle imposée
-  sont conservés avec leur position ; les cours verrouillés sans salle reçoivent une
-  salle.
+  de la salle fait partie du retour arrière : chaque salle compatible, disponible et
+  libre est une alternative ; une impossibilité n'est annoncée démontrée que si toutes
+  les alternatives (horaires, occurrences, salles) ont été explorées, sinon le
+  diagnostic reste « limite de temps » ou « annulé ».
+- Salle imposée et position verrouillée sont **indépendantes** :
+  | Salle imposée | Position verrouillée | Génération |
+  |---|---|---|
+  | non | non | horaire et salle peuvent changer |
+  | oui | non | horaire peut changer, salle conservée |
+  | non | oui | horaire conservé, salle choisie / changée (mode avec salles) |
+  | oui | oui | horaire et salle conservés |
+  L'optimisation respecte les mêmes règles ; le cours garde son identité.
+- **Salle attitrée** d'un professeur (facultative, écran Professeurs) : simple
+  préférence. Elle est essayée d'abord quand elle convient ; une séance placée ailleurs
+  alors qu'elle convenait coûte `home_room` points (poids réglable, défaut 2). Elle ne
+  déplace jamais un autre cours et ne contourne aucune contrainte : type de salle,
+  salles autorisées, capacité, disponibilités et salle imposée priment (une salle
+  attitrée incompatible n'est pas pénalisée). Plusieurs professeurs peuvent avoir la
+  même salle attitrée, jamais en même temps. Indicateur « Hors salle attitrée » dans la
+  comparaison.
 - Emplois du temps : salle affichée dans les cours (`*` = imposée), vue par salle avec
   indisponibilités et problèmes, accès au cours depuis un conflit de salle.
 
@@ -337,7 +354,8 @@ enregistré comme **« Complet (classes seules) »**, jamais comme complet avec 
 ## Données
 
 - Sauvegarde locale SQLite, réouverture, duplication, suppression.
-- Export / import JSON versionné (format 4 : salles, effectifs, besoins en salles,
+- Export / import JSON versionné (format 5 : salle attitrée des professeurs et son
+  poids ; format 4 : salles, effectifs, besoins en salles,
   salles des cours, mode avec salles ; format 3 : classes, affectations, matières,
   professeurs, paramètres dont poids des préférences, cours, occurrences, verrous). Les
   fichiers au format 1 (V1) sont migrés : aucun professeur, cours et paramètres
