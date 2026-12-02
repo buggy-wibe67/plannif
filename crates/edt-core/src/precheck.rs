@@ -204,18 +204,22 @@ pub fn global_checks(project: &Project) -> Vec<Issue> {
     out
 }
 
-/// Contrôles d'une classe (cours verrouillés, volumes, durées, capacités).
+/// Contrôles d'une classe (cours verrouillés, volumes, durées, capacités). V2.3 : les
+/// enseignements de groupes rattachés à la classe (première classe du groupe) sont
+/// contrôlés ici, et la capacité horaire est vérifiée pour chaque population.
 pub fn class_checks(project: &Project, class: &Class) -> Vec<Issue> {
     let s = &project.settings;
     let step = s.grid_step.max(1);
     let mut out = vec![];
+    let pops = project.class_pops(class.id);
 
     // Cours verrouillés : cohérents entre eux et avec les règles.
-    let locked: Vec<Lesson> = project.lessons.iter().filter(|l| l.class_id == class.id && l.locked).cloned().collect();
+    let touches = |l: &Lesson| project.lesson_pops(l).iter().any(|k| pops.contains(k));
+    let locked: Vec<Lesson> = project.lessons.iter().filter(|l| l.locked && touches(l)).cloned().collect();
     let mut locked_only = project.clone();
     locked_only.lessons = locked.clone();
-    locked_only.classes.retain(|c| c.id == class.id);
-    for i in hard_issues(&locked_only) {
+    locked_only.alignments.clear();
+    for i in hard_issues(&locked_only).into_iter().filter(|i| i.class_ids.contains(&class.id)) {
         match i.severity {
             Severity::Error if i.code == codes::VOLUME_DEPASSE => {
                 let mut i = i;
@@ -233,94 +237,83 @@ pub fn class_checks(project: &Project, class: &Class) -> Vec<Issue> {
         }
     }
 
-    // Volumes et durées par matière.
-    let mut total_needed = 0;
-    for subject in &project.subjects {
-        let expected = project.cycle_expected(class, subject);
-        let locked_min: Minutes = locked.iter().filter(|l| l.subject_id == subject.id).map(|l| l.duration * l.weeks.multiplicity()).sum();
-        let needed = expected.saturating_sub(locked_min);
+    // Volumes et durées par enseignement (classe entière, puis groupes rattachés).
+    let mine: Vec<TeachingRef> = project
+        .teachings()
+        .into_iter()
+        .filter(|t| match t.audience {
+            Audience::Class(c) => c == class.id,
+            Audience::Group(_) => project.audience_main_class(t.audience) == Some(class.id),
+        })
+        .collect();
+    for t in mine {
+        let Some(subject) = project.subject(t.subject_id) else { continue };
+        let expected = 2 * project.teaching_weekly(t.audience, t.subject_id);
+        let who = project.audience_name(t.audience);
+        let classes = project.audience_classes(t.audience);
+        let locked_free: Minutes =
+            locked.iter().filter(|l| l.teaching() == t && l.align_id.is_none()).map(|l| l.duration * l.weeks.multiplicity()).sum();
+        let needed = expected.saturating_sub(locked_free + project.aligned_minutes(t));
+        let base = |code: &str, msg: String| Issue::error(code, msg).classes(classes.iter().copied()).subject(subject.id);
+        // Mode avec salles : au moins une salle compatible, active et assez grande.
+        if s.rooms.enabled && expected > 0 && project.fitting_rooms(t.audience, subject.id).is_empty() {
+            out.push(base(
+                codes::SALLE_AUCUNE_COMPATIBLE,
+                format!(
+                    "{} : aucune salle active, compatible ({}) et assez grande{} pour {}.",
+                    who,
+                    if subject.room_kinds.is_empty() {
+                        "tout type".to_string()
+                    } else {
+                        subject.room_kinds.iter().map(|k| k.label()).collect::<Vec<_>>().join(" ou ")
+                    },
+                    project.audience_headcount(t.audience).map(|n| format!(" ({n} élèves)")).unwrap_or_default(),
+                    subject.name
+                ),
+            ));
+        }
         if needed == 0 {
             continue;
         }
-        total_needed += needed;
-        // Mode avec salles : au moins une salle compatible, active et assez grande.
-        if s.rooms.enabled {
-            let ok = project
-                .compatible_rooms(class.id, subject.id)
-                .iter()
-                .any(|r| !matches!((r.capacity, class.headcount), (Some(cap), Some(n)) if n > cap));
-            if !ok {
-                out.push(
-                    Issue::error(
-                        codes::SALLE_AUCUNE_COMPATIBLE,
-                        format!(
-                            "{} : aucune salle active, compatible ({}) et assez grande{} pour {}.",
-                            class.name,
-                            if subject.room_kinds.is_empty() {
-                                "tout type".to_string()
-                            } else {
-                                subject.room_kinds.iter().map(|k| k.label()).collect::<Vec<_>>().join(" ou ")
-                            },
-                            class.headcount.map(|n| format!(" ({n} élèves)")).unwrap_or_default(),
-                            subject.name
-                        ),
-                    )
-                    .class(class.id)
-                    .subject(subject.id),
-                );
-            }
-        }
         let rules: Vec<&DurationRule> = subject.enabled_rules().collect();
         if rules.is_empty() {
-            out.push(
-                Issue::error(
-                    codes::MATIERE_SANS_DUREE,
-                    format!(
-                        "{} : {} doit être enseignée ({} sur le cycle) mais aucune durée de séance n'est autorisée.",
-                        class.name,
-                        subject.name,
-                        fmt_duration(needed)
-                    ),
-                )
-                .class(class.id)
-                .subject(subject.id),
-            );
+            out.push(base(
+                codes::MATIERE_SANS_DUREE,
+                format!(
+                    "{} : {} doit être enseignée ({} sur le cycle) mais aucune durée de séance n'est autorisée.",
+                    who,
+                    subject.name,
+                    fmt_duration(needed)
+                ),
+            ));
             continue;
         }
         if needed % step != 0 {
-            out.push(
-                Issue::error(
-                    codes::VOLUME_NON_ALIGNE,
-                    format!(
-                        "{} : le volume restant de {} ({}) n'est pas un multiple du pas de {}.",
-                        class.name,
-                        subject.name,
-                        fmt_duration(needed),
-                        fmt_duration(step)
-                    ),
-                )
-                .class(class.id)
-                .subject(subject.id),
-            );
+            out.push(base(
+                codes::VOLUME_NON_ALIGNE,
+                format!(
+                    "{} : le volume restant de {} ({}) n'est pas un multiple du pas de {}.",
+                    who,
+                    subject.name,
+                    fmt_duration(needed),
+                    fmt_duration(step)
+                ),
+            ));
             continue;
         }
         let coins: Vec<Minutes> = rules.iter().map(|r| r.minutes).collect();
         if !reachable(needed, &coins) {
             let list: Vec<String> = coins.iter().map(|&c| fmt_duration(c)).collect();
-            out.push(
-                Issue::error(
-                    codes::VOLUME_INCOMPATIBLE_DUREES,
-                    format!(
-                        "{} : {} de {} à placer sur le cycle ne peuvent pas être obtenues avec les durées autorisées ({}).",
-                        class.name,
-                        fmt_duration(needed),
-                        subject.name,
-                        list.join(", ")
-                    ),
-                )
-                .class(class.id)
-                .subject(subject.id),
-            );
+            out.push(base(
+                codes::VOLUME_INCOMPATIBLE_DUREES,
+                format!(
+                    "{} : {} de {} à placer sur le cycle ne peuvent pas être obtenues avec les durées autorisées ({}).",
+                    who,
+                    fmt_duration(needed),
+                    subject.name,
+                    list.join(", ")
+                ),
+            ));
             continue;
         }
         // Capacité propre à la matière quand toutes ses durées ont des heures de fin imposées.
@@ -342,47 +335,79 @@ pub fn class_checks(project: &Project, class: &Class) -> Vec<Issue> {
             }
             if needed > max_cycle {
                 let ends: Vec<String> = rules.iter().flat_map(|r| r.allowed_ends.iter().map(|&e| fmt_time(e))).collect();
-                out.push(
-                    Issue::error(
-                        codes::CAPACITE_MATIERE,
-                        format!(
-                            "{} : {} à placer en {} sur le cycle, mais les séances autorisées (fin imposée à {}) permettent au plus {}.",
-                            class.name,
-                            fmt_duration(needed),
-                            subject.name,
-                            ends.join(", "),
-                            fmt_duration(max_cycle)
-                        ),
-                    )
-                    .class(class.id)
-                    .subject(subject.id),
-                );
+                out.push(base(
+                    codes::CAPACITE_MATIERE,
+                    format!(
+                        "{} : {} à placer en {} sur le cycle, mais les séances autorisées (fin imposée à {}) permettent au plus {}.",
+                        who,
+                        fmt_duration(needed),
+                        subject.name,
+                        ends.join(", "),
+                        fmt_duration(max_cycle)
+                    ),
+                ));
             }
         }
     }
 
-    // Capacité horaire globale de la classe (borne supérieure tenant compte du déjeuner).
-    let mut capacity = 0;
-    for d in s.enabled_days() {
-        let cap = day_capacity(d, step, &s.lunch);
-        for w in Week::ALL {
-            let used: Minutes = locked.iter().filter(|l| l.day == d.day && l.weeks.includes(w)).map(|l| l.duration).sum();
-            capacity += cap.saturating_sub(used);
+    // Capacité horaire de chaque population (borne supérieure tenant compte du déjeuner) :
+    // ses heures restantes (classe entière, groupes, séances alignées) doivent tenir dans
+    // ses créneaux libres.
+    for &pop in &pops {
+        let mut total_needed = 0;
+        for t in project.teachings() {
+            if !project.audience_pops(t.audience).contains(&pop) {
+                continue;
+            }
+            let expected = 2 * project.teaching_weekly(t.audience, t.subject_id);
+            let placed: Minutes = locked.iter().filter(|l| l.teaching() == t).map(|l| l.duration * l.weeks.multiplicity()).sum();
+            total_needed += expected.saturating_sub(placed);
+        }
+        let mut capacity = 0;
+        for d in s.enabled_days() {
+            let cap = day_capacity(d, step, &s.lunch);
+            for w in Week::ALL {
+                let used: Minutes = locked
+                    .iter()
+                    .filter(|l| l.day == d.day && l.weeks.includes(w) && project.lesson_pops(l).contains(&pop))
+                    .map(|l| l.duration)
+                    .sum();
+                capacity += cap.saturating_sub(used);
+            }
+        }
+        if total_needed > capacity {
+            out.push(
+                Issue::error(
+                    codes::CAPACITE_INSUFFISANTE,
+                    format!(
+                        "{} : {} restent à placer sur le cycle de deux semaines, mais les créneaux ouverts (pause déjeuner déduite) en offrent au plus {}.",
+                        project.pop_name(pop),
+                        fmt_duration(total_needed),
+                        fmt_duration(capacity)
+                    ),
+                )
+                .class(class.id),
+            );
         }
     }
-    if total_needed > capacity {
-        out.push(
-            Issue::error(
-                codes::CAPACITE_INSUFFISANTE,
-                format!(
-                    "{} : {} restent à placer sur le cycle de deux semaines, mais les créneaux ouverts (pause déjeuner déduite) en offrent au plus {}.",
-                    class.name,
-                    fmt_duration(total_needed),
-                    fmt_duration(capacity)
-                ),
-            )
-            .class(class.id),
-        );
+    out
+}
+
+/// Alignements contradictoires (V2.3) parmi ceux qui concernent les classes visées.
+pub fn alignment_checks(project: &Project, scope: &[u32]) -> Vec<Issue> {
+    let mut out = vec![];
+    for a in &project.alignments {
+        let classes: Vec<u32> = a.members.iter().flat_map(|m| project.audience_classes(m.audience)).collect();
+        if !classes.iter().any(|c| scope.contains(c)) {
+            continue;
+        }
+        let problems = crate::group_ops::alignment_problems(project, a);
+        if !problems.is_empty() {
+            out.push(
+                Issue::error(codes::ALIGNEMENT_CONTRADICTOIRE, format!("Alignement « {} » impossible : {}.", a.name, problems.join(" ; ")))
+                    .classes(classes),
+            );
+        }
     }
     out
 }
@@ -408,6 +433,12 @@ pub fn precheck_mode(project: &Project, class_ids: &[u32], mode: GenerationMode)
         for c in project.classes.iter().filter(|c| class_ids.contains(&c.id)) {
             per_class.insert(c.id, class_checks(project, c));
         }
+        // Un alignement contradictoire bloque la composante de ses classes (elles sont
+        // toujours recherchées ensemble).
+        for i in alignment_checks(project, class_ids) {
+            let first = i.class_ids.iter().copied().find(|c| class_ids.contains(c)).unwrap_or(i.class_ids[0]);
+            per_class.entry(first).or_insert_with(Vec::new).push(i);
+        }
         global.extend(locked_cross_checks(project, class_ids, mode));
         if mode == GenerationMode::WithTeachers {
             let (issues, capacity) = teacher_checks(project, class_ids);
@@ -430,13 +461,14 @@ pub fn precheck_mode(project: &Project, class_ids: &[u32], mode: GenerationMode)
 /// Cours conservés par une génération des classes `scope` : cours des autres classes,
 /// cours verrouillés (position).
 pub fn fixed_lessons<'a>(project: &'a Project, scope: &[u32]) -> Vec<&'a Lesson> {
-    project.lessons.iter().filter(|l| !scope.contains(&l.class_id) || l.locked).collect()
+    project.lessons.iter().filter(|l| l.locked || !project.lesson_classes(l).iter().any(|c| scope.contains(c))).collect()
 }
 
 /// Conflits entre cours verrouillés de classes différentes (ou avec les cours conservés
 /// des autres classes), notamment via un professeur commun.
 fn locked_cross_checks(project: &Project, scope: &[u32], mode: GenerationMode) -> Vec<Issue> {
-    let locked: Vec<u32> = project.lessons.iter().filter(|l| l.locked && scope.contains(&l.class_id)).map(|l| l.id).collect();
+    let locked: Vec<u32> =
+        project.lessons.iter().filter(|l| l.locked && project.lesson_classes(l).iter().any(|c| scope.contains(c))).map(|l| l.id).collect();
     if locked.is_empty() {
         return vec![];
     }
@@ -466,93 +498,87 @@ fn teacher_checks(project: &Project, scope: &[u32]) -> (Vec<Issue>, Vec<TeacherC
     let mut need: BTreeMap<u32, Minutes> = BTreeMap::new();
     let mut teachings: BTreeMap<u32, Vec<CapacityTeaching>> = BTreeMap::new();
     let mut capacity = vec![];
-    for class in project.classes.iter().filter(|c| scope.contains(&c.id)) {
-        let mut missing = vec![];
-        for subject in &project.subjects {
-            let expected = project.cycle_expected(class, subject);
-            if expected == 0 {
-                continue;
-            }
-            let locked: Minutes = fixed
-                .iter()
-                .filter(|l| l.class_id == class.id && l.subject_id == subject.id)
-                .map(|l| l.duration * l.weeks.multiplicity())
-                .sum();
-            let remaining = expected.saturating_sub(locked);
-            let Some(&tid) = class.assignments.get(&subject.id) else {
-                missing.push(subject.short_name.clone());
-                continue;
-            };
-            let Some(t) = project.teacher(tid) else { continue };
-            if !t.teaches(subject.id) {
-                out.push(
-                    Issue::error(
-                        codes::AFFECTATION_INCOMPATIBLE,
-                        format!(
-                            "{} : {} est affecté(e) en {} sans enseigner cette matière. Corrigez l'affectation avant de générer.",
-                            class.name, t.name, subject.name
-                        ),
-                    )
-                    .class(class.id)
-                    .subject(subject.id)
-                    .teacher(tid),
-                );
-            }
-            *need.entry(tid).or_default() += remaining;
-            if remaining > 0 {
-                teachings.entry(tid).or_default().push(CapacityTeaching {
-                    class_id: class.id,
-                    class_name: class.name.clone(),
-                    subject_id: subject.id,
-                    subject_name: subject.name.clone(),
-                    minutes: remaining,
-                });
-            }
-            if remaining == 0 {
-                continue;
-            }
-            // Au moins un placement possible compte tenu des disponibilités.
-            let possible = subject.enabled_rules().any(|r| {
-                s.enabled_days().any(|d| {
-                    let mut st = d.start;
-                    while st + r.minutes <= d.end {
-                        let ok = r.allows_end(st + r.minutes)
-                            && Week::ALL.iter().any(|&w| {
-                                (st..st + r.minutes).step_by(step as usize).all(|x| d.slot_open(x, step) && t.is_available(w, d.day, x))
-                            });
-                        if ok {
-                            return true;
-                        }
-                        st += step;
-                    }
-                    false
-                })
-            });
-            if !possible {
-                out.push(
-                    Issue::error(
-                        codes::PROF_AUCUN_CRENEAU,
-                        format!(
-                            "{} : aucune séance de {} ne peut être placée avec les disponibilités de {} et les durées autorisées.",
-                            class.name, subject.name, t.name
-                        ),
-                    )
-                    .class(class.id)
-                    .subject(subject.id)
-                    .teacher(tid),
-                );
-            }
-        }
-        if !missing.is_empty() {
+    // Enseignements du périmètre : classes entières, puis groupes (un enseignement de
+    // groupe compte une seule fois dans la charge du professeur).
+    let mut missing: BTreeMap<Audience, Vec<String>> = BTreeMap::new();
+    for t in project.teachings_of_classes(scope) {
+        let Some(subject) = project.subject(t.subject_id) else { continue };
+        let expected = 2 * project.teaching_weekly(t.audience, t.subject_id);
+        let who = project.audience_name(t.audience);
+        let classes = project.audience_classes(t.audience);
+        let locked: Minutes = fixed.iter().filter(|l| l.teaching() == t).map(|l| l.duration * l.weeks.multiplicity()).sum();
+        let remaining = expected.saturating_sub(locked);
+        let Some(tid) = project.teaching_teacher(t.audience, t.subject_id) else {
+            missing.entry(t.audience).or_default().push(subject.short_name.clone());
+            continue;
+        };
+        let Some(teacher) = project.teacher(tid) else { continue };
+        if !teacher.teaches(subject.id) {
             out.push(
-                Issue::new(
-                    codes::AFFECTATION_MANQUANTE,
-                    Severity::Warning,
-                    format!("{} : {} enseignement(s) sans professeur ({}).", class.name, missing.len(), missing.join(", ")),
+                Issue::error(
+                    codes::AFFECTATION_INCOMPATIBLE,
+                    format!(
+                        "{} : {} est affecté(e) en {} sans enseigner cette matière. Corrigez l'affectation avant de générer.",
+                        who, teacher.name, subject.name
+                    ),
                 )
-                .class(class.id),
+                .classes(classes.iter().copied())
+                .subject(subject.id)
+                .teacher(tid),
             );
         }
+        *need.entry(tid).or_default() += remaining;
+        if remaining == 0 {
+            continue;
+        }
+        teachings.entry(tid).or_default().push(CapacityTeaching {
+            class_id: classes.first().copied().unwrap_or(0),
+            class_name: who.clone(),
+            subject_id: subject.id,
+            subject_name: subject.name.clone(),
+            minutes: remaining,
+        });
+        // Au moins un placement possible compte tenu des disponibilités.
+        let possible = subject.enabled_rules().any(|r| {
+            s.enabled_days().any(|d| {
+                let mut st = d.start;
+                while st + r.minutes <= d.end {
+                    let ok = r.allows_end(st + r.minutes)
+                        && Week::ALL.iter().any(|&w| {
+                            (st..st + r.minutes).step_by(step as usize).all(|x| d.slot_open(x, step) && teacher.is_available(w, d.day, x))
+                        });
+                    if ok {
+                        return true;
+                    }
+                    st += step;
+                }
+                false
+            })
+        });
+        if !possible {
+            out.push(
+                Issue::error(
+                    codes::PROF_AUCUN_CRENEAU,
+                    format!(
+                        "{} : aucune séance de {} ne peut être placée avec les disponibilités de {} et les durées autorisées.",
+                        who, subject.name, teacher.name
+                    ),
+                )
+                .classes(classes.iter().copied())
+                .subject(subject.id)
+                .teacher(tid),
+            );
+        }
+    }
+    for (a, list) in missing {
+        out.push(
+            Issue::new(
+                codes::AFFECTATION_MANQUANTE,
+                Severity::Warning,
+                format!("{} : {} enseignement(s) sans professeur ({}).", project.audience_name(a), list.len(), list.join(", ")),
+            )
+            .classes(project.audience_classes(a)),
+        );
     }
     // Charge affectée par rapport aux disponibilités.
     for (tid, needed) in need {

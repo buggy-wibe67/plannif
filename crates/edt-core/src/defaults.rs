@@ -423,3 +423,177 @@ pub fn rooms_project(id: String, per_level: u32) -> Project {
     p.settings.rooms.enabled = true;
     p
 }
+
+/// Démonstration V2.3 : deux classes de 5e découpées en demi-groupes, dédoublement
+/// sciences / technologie aligné, groupes de LV2 réunissant des populations des deux
+/// classes, professeurs et salles partagés. Démonstration et mesures uniquement.
+pub fn demo_groups_project(id: String) -> Project {
+    groups_project(id, 1)
+}
+
+/// Collège de `pairs` paires de classes de 5e, chacune organisée comme la démonstration
+/// V2.3 (voir [`demo_groups_project`]). Les volumes des groupes **remplacent** ceux de la
+/// classe entière : chaque élève reçoit exactement les volumes du niveau. Démonstration et
+/// mesures uniquement.
+pub fn groups_project(id: String, pairs: u32) -> Project {
+    use crate::group_ops::{self, GroupDraft};
+    let mut p = new_project(
+        id,
+        &NewProjectInput {
+            name: "Collège de démonstration (groupes)".into(),
+            school_year: "2026-2027".into(),
+            class_counts: [0, 2 * pairs, 0, 0],
+            wednesday_afternoon_off: true,
+        },
+    );
+    demo_staffing(&mut p, 18 * 60);
+    let kinds = |short: &str| -> Vec<RoomKind> {
+        match short {
+            "SVT" | "PC" => vec![RoomKind::Science],
+            "TECH" => vec![RoomKind::Technology],
+            "AP" => vec![RoomKind::Arts],
+            "MUS" => vec![RoomKind::Music],
+            "EPS" => vec![RoomKind::Sports],
+            _ => vec![],
+        }
+    };
+    for s in p.subjects.iter_mut() {
+        s.room_kinds = kinds(&s.short_name);
+    }
+    let room = |name: String, short: String, kind: RoomKind, capacity: Option<u32>| Room {
+        id: 0,
+        name,
+        short_name: short,
+        kind,
+        capacity,
+        active: true,
+        unavailable_even: vec![],
+        unavailable_odd: vec![],
+    };
+    let mut rooms = vec![];
+    for n in 1..=(2 * pairs + 1) {
+        rooms.push(room(format!("Salle {n}"), format!("S{n}"), RoomKind::Ordinary, Some(30)));
+    }
+    for n in 1..=pairs {
+        rooms.push(room(format!("Laboratoire {n}"), format!("LAB{n}"), RoomKind::Science, Some(28)));
+        rooms.push(room(format!("Atelier technologie {n}"), format!("TECH{n}"), RoomKind::Technology, Some(28)));
+    }
+    rooms.push(room("Salle d'arts plastiques".into(), "ARTS".into(), RoomKind::Arts, Some(30)));
+    rooms.push(room("Salle de musique".into(), "MUS".into(), RoomKind::Music, Some(30)));
+    rooms.push(room("Gymnase".into(), "GYM".into(), RoomKind::Sports, None));
+    for mut r in rooms {
+        r.id = p.alloc_id();
+        p.rooms.push(r);
+    }
+    let sid = |p: &Project, s: &str| p.subjects.iter().find(|x| x.short_name == s).map(|x| x.id).expect("matière");
+    let (svt, tech, lv2) = (sid(&p, "SVT"), sid(&p, "TECH"), sid(&p, "LV2"));
+    let class_ids: Vec<u32> = p.classes.iter().map(|c| c.id).collect();
+    for (k, pair) in class_ids.chunks(2).enumerate() {
+        let mut halves: Vec<[u32; 2]> = vec![];
+        for &c in pair {
+            let name = p.class(c).expect("classe").name.clone();
+            p.classes.iter_mut().find(|x| x.id == c).expect("classe").headcount = Some(25);
+            let pops = group_ops::split_population(&mut p, c, [format!("{name}-1"), format!("{name}-2")], [Some(12), Some(13)])
+                .expect("découpage");
+            halves.push(pops);
+            let svt_t = p.assigned_teacher(c, svt);
+            let tech_t = p.assigned_teacher(c, tech);
+            let mut g = [0u32; 2];
+            for i in 0..2 {
+                g[i] = group_ops::upsert_group(
+                    &mut p,
+                    &GroupDraft {
+                        id: 0,
+                        name: format!("{name} gr{}", i + 1),
+                        short_name: format!("{name}g{}", i + 1),
+                        population_ids: vec![pops[i]],
+                    },
+                )
+                .expect("groupe");
+            }
+            // Sciences et technologie : 30 min en classe entière (1h une semaine sur deux)
+            // et 1h en demi-groupe chaque semaine, alternées par deux alignements.
+            let parts =
+                |t: Option<u32>| g.iter().map(|&gid| group_ops::SplitPart { group_id: gid, weekly: 60, teacher_id: t }).collect::<Vec<_>>();
+            group_ops::split_teaching(&mut p, c, svt, 30, &parts(svt_t)).expect("répartition SVT");
+            group_ops::split_teaching(&mut p, c, tech, 30, &parts(tech_t)).expect("répartition technologie");
+            for (i, (s1, s2)) in [(svt, tech), (tech, svt)].into_iter().enumerate() {
+                group_ops::upsert_alignment(
+                    &mut p,
+                    Alignment {
+                        id: 0,
+                        name: format!("{name} sciences / technologie {}", i + 1),
+                        members: vec![
+                            TeachingRef { audience: Audience::Group(g[0]), subject_id: s1 },
+                            TeachingRef { audience: Audience::Group(g[1]), subject_id: s2 },
+                        ],
+                        duration: 60,
+                        weeks: WeekPattern::Both,
+                        sessions: 1,
+                    },
+                )
+                .expect("alignement");
+            }
+        }
+        // LV2 : deux groupes de langue réunissant une moitié de chaque classe ; le volume
+        // de la classe entière est remplacé (0), pas doublé.
+        let esp_t = pair.iter().find_map(|&c| p.assigned_teacher(c, lv2));
+        let all_t = crate::ops::upsert_teacher(
+            &mut p,
+            Teacher {
+                id: 0,
+                name: format!("Weber {}", k + 1),
+                short_name: format!("WEB{}", k + 1),
+                subject_ids: vec![lv2],
+                service_target: None,
+                unavailable_even: vec![],
+                unavailable_odd: vec![],
+                home_room: None,
+            },
+        )
+        .expect("professeur");
+        let names: Vec<String> = pair.iter().filter_map(|&c| p.class(c)).map(|c| c.name.clone()).collect();
+        let tag = names.join("-");
+        let mut lang = [0u32; 2];
+        for (i, label) in ["espagnol", "allemand"].iter().enumerate() {
+            lang[i] = group_ops::upsert_group(
+                &mut p,
+                &GroupDraft {
+                    id: 0,
+                    name: format!("LV2 {label} {tag}"),
+                    short_name: format!("{}{}", label[..3].to_uppercase(), k + 1),
+                    population_ids: halves.iter().map(|h| h[i]).collect(),
+                },
+            )
+            .expect("groupe de langue");
+        }
+        for &c in pair {
+            let _ = crate::ops::set_assignment(&mut p, c, lv2, None);
+            crate::ops::set_class_override(&mut p, c, lv2, Some(0)).expect("LV2");
+        }
+        for (i, t) in [esp_t, Some(all_t)].into_iter().enumerate() {
+            group_ops::set_group_teaching(
+                &mut p,
+                lang[i],
+                lv2,
+                Some(GroupTeaching { weekly: 150, teacher_id: t, allowed_rooms: vec![] }),
+                false,
+            )
+            .expect("enseignement de langue");
+        }
+        group_ops::upsert_alignment(
+            &mut p,
+            Alignment {
+                id: 0,
+                name: format!("Barrette LV2 {tag}"),
+                members: lang.iter().map(|&g| TeachingRef { audience: Audience::Group(g), subject_id: lv2 }).collect(),
+                duration: 60,
+                weeks: WeekPattern::Both,
+                sessions: 2,
+            },
+        )
+        .expect("barrette");
+    }
+    p.settings.rooms.enabled = true;
+    p
+}

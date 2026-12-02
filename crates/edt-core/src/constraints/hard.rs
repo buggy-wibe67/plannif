@@ -324,7 +324,8 @@ impl Constraint for Lunch {
         // V2.3 : calculée pour chaque population élémentaire, sur les cours qu'elle suit
         // réellement (classe entière et groupes). Les populations ayant exactement le même
         // problème sont signalées ensemble.
-        let mut found: Vec<((u8, Option<Week>, Vec<u32>, String), Vec<u32>)> = vec![];
+        type LunchKey = (u8, Option<Week>, Vec<u32>, String);
+        let mut found: Vec<(LunchKey, Vec<u32>)> = vec![];
         for &pop in ctx.by_pop.keys() {
             for day in 0u8..7 {
                 // Même résultat les deux semaines si aucun cours n'est spécifique : on fusionne.

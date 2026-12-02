@@ -157,6 +157,9 @@ pub enum ClassStatus {
 pub struct Unplaced {
     pub subject_id: u32,
     pub minutes: Minutes,
+    /// Groupe concerné (V2.3), sinon classe entière.
+    #[serde(default)]
+    pub group_id: Option<u32>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -291,23 +294,51 @@ struct Cand {
     mask: u128,
 }
 
-struct Unit {
-    class: usize,
+/// Nombre maximal de cours d'une unité (séance alignée).
+const MAXM: usize = crate::group_ops::MAX_ALIGNED;
+const NO_ROOM: u16 = u16::MAX;
+
+/// Un cours d'une unité de recherche : un enseignement (public, matière).
+#[derive(Clone)]
+struct Member {
+    audience: Audience,
+    /// Classe de rattachement du public (affichage, cours produits).
+    class_id: u32,
     subject_id: u32,
+    /// Populations élémentaires (indices) occupées par le cours.
+    pops: Vec<usize>,
     teacher: Option<usize>,
-    remaining: Minutes,
-    cands: Vec<Cand>,
-    /// reach[k] : un reste de k pas est atteignable avec les durées autorisées.
-    reach: Vec<bool>,
     /// Salles compatibles (indices), par ordre de préférence.
     rooms: Vec<usize>,
-    /// La séance doit recevoir une salle (mode avec salles, ou salle imposée).
+    /// Le cours doit recevoir une salle (mode avec salles, ou salle imposée).
     needs_room: bool,
     /// Cours existant replacé (salle imposée seule, ou position verrouillée seule en mode
     /// avec salles) : son identifiant est conservé.
     origin: Option<u32>,
-    /// Occurrence imposée (cours existant replacé).
+}
+
+/// Unité de recherche : séances d'un enseignement, ou séances alignées (V2.3) dont tous
+/// les cours sont placés ensemble au même jour, à la même heure, avec la même durée et les
+/// mêmes semaines.
+struct Unit {
+    members: Vec<Member>,
+    remaining: Minutes,
+    cands: Vec<Cand>,
+    /// reach[k] : un reste de k pas est atteignable avec les durées autorisées.
+    reach: Vec<bool>,
+    /// Occurrence imposée (cours existant replacé, alignement).
     only_pat: Option<Pat>,
+    /// Alignement des séances de l'unité.
+    align: Option<u32>,
+    /// Membres incompatibles entre eux (élèves ou professeur communs) : aucune position
+    /// n'est possible (l'épuisement est alors une preuve).
+    impossible: bool,
+}
+
+impl Unit {
+    fn needs_room(&self) -> bool {
+        self.members.iter().any(|m| m.needs_room)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -341,6 +372,13 @@ impl Pat {
             Pat::Odd => WeekPattern::Odd,
         }
     }
+    fn of(w: WeekPattern) -> Pat {
+        match w {
+            WeekPattern::Both => Pat::Both,
+            WeekPattern::Even => Pat::Even,
+            WeekPattern::Odd => Pat::Odd,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -348,8 +386,8 @@ struct Move {
     unit: usize,
     cand: usize,
     pat: Pat,
-    /// Salle choisie au placement (mode avec salles).
-    room: Option<usize>,
+    /// Salle choisie pour chaque cours de l'unité (`NO_ROOM` = aucune).
+    rooms: [u16; MAXM],
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -398,17 +436,19 @@ struct Search<'a> {
     day_ids: Vec<u8>,
     day_open: Vec<u128>,
     day_start_slot: Vec<u32>,
-    class_ids: Vec<u32>,
-    cocc: Vec<Week2<u128>>,
-    cload: Vec<Week2<Minutes>>,
-    cweek: Vec<[Minutes; 2]>,
-    crem: Vec<Minutes>,
+    /// Populations élémentaires de la composante (clés) et leur occupation (V2.3 : une
+    /// classe non découpée est une population).
+    pop_ids: Vec<u32>,
+    pocc: Vec<Week2<u128>>,
+    pload: Vec<Week2<Minutes>>,
+    pweek: Vec<[Minutes; 2]>,
+    prem: Vec<Minutes>,
     tocc: Vec<Week2<u128>>,
     tavail: Vec<Week2<u128>>,
     tload: Vec<Week2<Minutes>>,
     trem: Vec<Minutes>,
     units: Vec<Unit>,
-    class_units: Vec<Vec<usize>>,
+    pop_units: Vec<Vec<usize>>,
     teacher_units: Vec<Vec<usize>>,
     unit_day: Vec<Week2<u8>>,
     last_key: Vec<Option<usize>>,
@@ -431,48 +471,62 @@ struct Search<'a> {
     rng: u64,
     noise: bool,
     partial: bool,
-    /// Mode avec salles : occupation et disponibilité des salles, enseignements par salle.
-    #[allow(dead_code)]
-    rooms_on: bool,
     room_ids: Vec<u32>,
     rocc: Vec<Week2<u128>>,
     ravail: Vec<Week2<u128>>,
     room_units: Vec<Vec<usize>>,
-    /// Classe d'équivalence statique des salles (disponibilités et enseignements).
+    /// Classe d'équivalence statique des salles (disponibilités et cours candidats).
     room_class: Vec<usize>,
 }
 
 impl<'a> Search<'a> {
-    /// Salles compatibles, disponibles et libres pour ce placement, par ordre de préférence,
-    /// sans doublon de salles interchangeables : même classe statique (disponibilités,
-    /// enseignements autorisés) et même occupation actuelle. Écarter ces doublons ne
-    /// retire aucune solution (échanger deux telles salles transforme une solution en une
-    /// autre), la recherche reste donc exhaustive.
-    fn free_rooms(&self, u: usize, ci: usize, pat: Pat) -> Vec<usize> {
-        let unit = &self.units[u];
-        let c = &unit.cands[ci];
-        let mut out: Vec<usize> = vec![];
-        for &r in &unit.rooms {
-            let free = pat.weeks().iter().all(|&w| self.rocc[r][w][c.day] & c.mask == 0 && c.mask & !self.ravail[r][w][c.day] == 0);
-            if !free {
-                continue;
-            }
-            let twin = out.iter().any(|&o| self.room_class[o] == self.room_class[r] && self.rocc[o] == self.rocc[r]);
-            if !twin {
-                out.push(r);
-            }
-        }
-        out
+    fn room_free(&self, r: usize, c: &Cand, pat: Pat) -> bool {
+        pat.weeks().iter().all(|&w| self.rocc[r][w][c.day] & c.mask == 0 && c.mask & !self.ravail[r][w][c.day] == 0)
     }
 
-    /// Première salle compatible, disponible et libre pour ce placement.
-    fn pick_room(&self, u: usize, ci: usize, pat: Pat) -> Option<usize> {
+    /// Affectations de salles (une par cours de l'unité qui en exige une, toutes
+    /// distinctes), compatibles, disponibles et libres, dans l'ordre de préférence. Avec
+    /// `dedup`, les salles interchangeables (même classe statique, même occupation, non
+    /// choisies par un autre cours de l'unité) ne sont essayées qu'une fois : échanger deux
+    /// telles salles transforme une solution en une autre, la recherche reste exhaustive.
+    #[allow(clippy::too_many_arguments)]
+    fn room_combos(&self, u: usize, c: &Cand, pat: Pat, k: usize, cur: &mut [u16; MAXM], out: &mut Vec<[u16; MAXM]>, limit: usize) {
+        if out.len() >= limit {
+            return;
+        }
         let unit = &self.units[u];
-        let c = &unit.cands[ci];
-        unit.rooms
-            .iter()
-            .copied()
-            .find(|&r| pat.weeks().iter().all(|&w| self.rocc[r][w][c.day] & c.mask == 0 && c.mask & !self.ravail[r][w][c.day] == 0))
+        if k == unit.members.len() {
+            out.push(*cur);
+            return;
+        }
+        let m = &unit.members[k];
+        if !m.needs_room {
+            cur[k] = NO_ROOM;
+            self.room_combos(u, c, pat, k + 1, cur, out, limit);
+            return;
+        }
+        let mut tried: Vec<usize> = vec![];
+        for &r in &m.rooms {
+            if cur[..k].contains(&(r as u16)) || !self.room_free(r, c, pat) {
+                continue;
+            }
+            if tried.iter().any(|&o| self.room_class[o] == self.room_class[r] && self.rocc[o] == self.rocc[r]) {
+                continue;
+            }
+            tried.push(r);
+            cur[k] = r as u16;
+            self.room_combos(u, c, pat, k + 1, cur, out, limit);
+            if out.len() >= limit {
+                return;
+            }
+        }
+    }
+
+    fn first_rooms(&self, u: usize, ci: usize, pat: Pat) -> Option<[u16; MAXM]> {
+        let mut out = vec![];
+        let c = self.units[u].cands[ci];
+        self.room_combos(u, &c, pat, 0, &mut [NO_ROOM; MAXM], &mut out, 1);
+        out.pop()
     }
 
     fn key(&self, u: usize, cand: usize, pat: Pat) -> usize {
@@ -481,7 +535,7 @@ impl<'a> Search<'a> {
 
     fn feasible(&self, u: usize, ci: usize, pat: Pat) -> bool {
         let unit = &self.units[u];
-        if unit.only_pat.is_some_and(|p| p != pat) {
+        if unit.impossible || unit.only_pat.is_some_and(|p| p != pat) {
             return false;
         }
         let c = &unit.cands[ci];
@@ -498,23 +552,27 @@ impl<'a> Search<'a> {
             }
         }
         for &w in pat.weeks() {
-            let m = self.cocc[unit.class][w][c.day];
-            if m & c.mask != 0 || !self.lunch.ok(m | c.mask) {
-                return false;
-            }
-            if let Some(t) = unit.teacher {
-                let tm = self.tocc[t][w][c.day];
-                if tm & c.mask != 0 || c.mask & !self.tavail[t][w][c.day] != 0 {
-                    return false;
-                }
-                if let Some(tl) = &self.tlunch {
-                    if !tl.ok(tm | c.mask) {
+            for m in &unit.members {
+                for &p in &m.pops {
+                    let pm = self.pocc[p][w][c.day];
+                    if pm & c.mask != 0 || !self.lunch.ok(pm | c.mask) {
                         return false;
+                    }
+                }
+                if let Some(t) = m.teacher {
+                    let tm = self.tocc[t][w][c.day];
+                    if tm & c.mask != 0 || c.mask & !self.tavail[t][w][c.day] != 0 {
+                        return false;
+                    }
+                    if let Some(tl) = &self.tlunch {
+                        if !tl.ok(tm | c.mask) {
+                            return false;
+                        }
                     }
                 }
             }
         }
-        !self.units[u].needs_room || self.pick_room(u, ci, pat).is_some()
+        !unit.needs_room() || self.first_rooms(u, ci, pat).is_some()
     }
 
     fn count_moves(&self, u: usize) -> usize {
@@ -530,25 +588,29 @@ impl<'a> Search<'a> {
     }
 
     fn mark_dirty(&mut self, u: usize) {
-        let c = self.units[u].class;
-        for &x in &self.class_units[c] {
-            self.dirty[x] = true;
-        }
-        if let Some(t) = self.units[u].teacher {
-            for &x in &self.teacher_units[t] {
-                self.dirty[x] = true;
+        for k in 0..self.units[u].members.len() {
+            for i in 0..self.units[u].members[k].pops.len() {
+                let p = self.units[u].members[k].pops[i];
+                for &x in &self.pop_units[p] {
+                    self.dirty[x] = true;
+                }
+            }
+            if let Some(t) = self.units[u].members[k].teacher {
+                for &x in &self.teacher_units[t] {
+                    self.dirty[x] = true;
+                }
             }
         }
     }
 
-    fn class_capacity_ok(&self, c: usize) -> bool {
+    fn pop_capacity_ok(&self, p: usize) -> bool {
         let mut free = 0;
         for w in 0..2 {
             for d in 0..self.day_open.len() {
-                free += (self.day_open[d] & !self.cocc[c][w][d]).count_ones() * self.step;
+                free += (self.day_open[d] & !self.pocc[p][w][d]).count_ones() * self.step;
             }
         }
-        self.crem[c] <= free
+        self.prem[p] <= free
     }
 
     fn teacher_capacity_ok(&self, t: usize) -> bool {
@@ -573,43 +635,53 @@ impl<'a> Search<'a> {
     fn score(&mut self, mv: &Move) -> i64 {
         let unit = &self.units[mv.unit];
         let c = unit.cands[mv.cand];
-        let cls = unit.class;
         let step = self.step as i64;
         let mut score: i64 = 0;
+        let p0 = unit.members.first().and_then(|m| m.pops.first().copied());
         if mv.pat != Pat::Both {
             let w = mv.pat.weeks()[0];
             score += if unit.remaining >= 2 * c.dur { 40 } else { 4 };
-            let after = self.cweek[cls][w] as i64 + c.dur as i64 - self.cweek[cls][1 - w] as i64;
-            score += after.max(0) / step * 3;
+            if let Some(p0) = p0 {
+                let after = self.pweek[p0][w] as i64 + c.dur as i64 - self.pweek[p0][1 - w] as i64;
+                score += after.max(0) / step * 3;
+            }
         }
         let first_slot = c.start / self.step;
         let last_slot = first_slot + c.dur / self.step;
         let weeks = mv.pat.weeks();
         let mut per_week: i64 = 0;
+        let mut samples: i64 = 0;
         for &w in weeks {
-            let m = self.cocc[cls][w][c.day];
             per_week += self.unit_day[mv.unit][w][c.day] as i64 * 30;
-            if m == 0 {
-                per_week += 2;
-            } else {
-                let before = first_slot > 0 && (m >> (first_slot - 1)) & 1 == 1;
-                let after = last_slot < 128 && (m >> last_slot) & 1 == 1;
-                if before || after {
-                    per_week -= 4;
-                } else {
-                    let below = m & ((1u128 << first_slot) - 1);
-                    let above = if last_slot >= 128 { 0 } else { m >> last_slot };
-                    let d1 = if below != 0 { first_slot - (127 - below.leading_zeros()) - 1 } else { 99 };
-                    let d2 = if above != 0 { above.trailing_zeros() } else { 99 };
-                    per_week += d1.min(d2) as i64 * 3;
+            for m in &unit.members {
+                for &p in &m.pops {
+                    samples += 1;
+                    let pm = self.pocc[p][w][c.day];
+                    if pm == 0 {
+                        per_week += 2;
+                    } else {
+                        let before = first_slot > 0 && (pm >> (first_slot - 1)) & 1 == 1;
+                        let after = last_slot < 128 && (pm >> last_slot) & 1 == 1;
+                        if before || after {
+                            per_week -= 4;
+                        } else {
+                            let below = pm & ((1u128 << first_slot) - 1);
+                            let above = if last_slot >= 128 { 0 } else { pm >> last_slot };
+                            let d1 = if below != 0 { first_slot - (127 - below.leading_zeros()) - 1 } else { 99 };
+                            let d2 = if above != 0 { above.trailing_zeros() } else { 99 };
+                            per_week += d1.min(d2) as i64 * 3;
+                        }
+                    }
+                    per_week += self.pload[p][w][c.day] as i64 / 45;
+                }
+                if let Some(t) = m.teacher {
+                    per_week += self.tload[t][w][c.day] as i64 / 60;
                 }
             }
-            per_week += self.cload[cls][w][c.day] as i64 / 45;
-            if let Some(t) = unit.teacher {
-                per_week += self.tload[t][w][c.day] as i64 / 60;
-            }
         }
-        score += per_week / weeks.len() as i64;
+        // Moyenne sur les populations (identique à la V2.2 pour une classe non découpée).
+        let per_pop = samples.max(1) / weeks.len() as i64;
+        score += per_week / weeks.len() as i64 / per_pop.max(1);
         score += (first_slot.saturating_sub(self.day_start_slot[c.day])) as i64 / 2;
         if unit.remaining >= 4 * c.dur {
             score -= c.dur as i64 / step;
@@ -620,81 +692,99 @@ impl<'a> Search<'a> {
         score
     }
 
-    fn apply(&mut self, mut mv: Move) {
-        let (cls, teacher, c) = {
-            let u = &self.units[mv.unit];
-            (u.class, u.teacher, u.cands[mv.cand])
-        };
-        if self.units[mv.unit].needs_room {
-            if mv.room.is_none() {
-                mv.room = self.pick_room(mv.unit, mv.cand, mv.pat);
-            }
-            if let Some(r) = mv.room {
+    fn occupy(&mut self, mv: &Move, on: bool) {
+        let c = self.units[mv.unit].cands[mv.cand];
+        for k in 0..self.units[mv.unit].members.len() {
+            let r = mv.rooms[k];
+            if r != NO_ROOM {
+                let r = r as usize;
                 for &w in mv.pat.weeks() {
-                    self.rocc[r][w][c.day] |= c.mask;
+                    if on {
+                        self.rocc[r][w][c.day] |= c.mask;
+                    } else {
+                        self.rocc[r][w][c.day] &= !c.mask;
+                    }
                 }
                 for i in 0..self.room_units[r].len() {
                     let x = self.room_units[r][i];
                     self.dirty[x] = true;
                 }
             }
+            let teacher = self.units[mv.unit].members[k].teacher;
+            for &w in mv.pat.weeks() {
+                for i in 0..self.units[mv.unit].members[k].pops.len() {
+                    let p = self.units[mv.unit].members[k].pops[i];
+                    if on {
+                        self.pocc[p][w][c.day] |= c.mask;
+                        self.pload[p][w][c.day] += c.dur;
+                        self.pweek[p][w] += c.dur;
+                    } else {
+                        self.pocc[p][w][c.day] &= !c.mask;
+                        self.pload[p][w][c.day] -= c.dur;
+                        self.pweek[p][w] -= c.dur;
+                    }
+                }
+                if let Some(t) = teacher {
+                    if on {
+                        self.tocc[t][w][c.day] |= c.mask;
+                        self.tload[t][w][c.day] += c.dur;
+                    } else {
+                        self.tocc[t][w][c.day] &= !c.mask;
+                        self.tload[t][w][c.day] -= c.dur;
+                    }
+                }
+            }
+            let contrib = c.dur * mv.pat.mult();
+            for i in 0..self.units[mv.unit].members[k].pops.len() {
+                let p = self.units[mv.unit].members[k].pops[i];
+                if on {
+                    self.prem[p] -= contrib;
+                } else {
+                    self.prem[p] += contrib;
+                }
+            }
+            if let Some(t) = teacher {
+                if on {
+                    self.trem[t] -= contrib;
+                } else {
+                    self.trem[t] += contrib;
+                }
+            }
         }
         for &w in mv.pat.weeks() {
-            self.cocc[cls][w][c.day] |= c.mask;
-            self.cload[cls][w][c.day] += c.dur;
-            self.cweek[cls][w] += c.dur;
-            self.unit_day[mv.unit][w][c.day] += 1;
-            if let Some(t) = teacher {
-                self.tocc[t][w][c.day] |= c.mask;
-                self.tload[t][w][c.day] += c.dur;
+            if on {
+                self.unit_day[mv.unit][w][c.day] += 1;
+            } else {
+                self.unit_day[mv.unit][w][c.day] -= 1;
             }
         }
         let contrib = c.dur * mv.pat.mult();
-        self.units[mv.unit].remaining -= contrib;
-        self.crem[cls] -= contrib;
-        if let Some(t) = teacher {
-            self.trem[t] -= contrib;
+        if on {
+            self.units[mv.unit].remaining -= contrib;
+            self.total_rem -= contrib;
+            self.placed_minutes += contrib;
+        } else {
+            self.units[mv.unit].remaining += contrib;
+            self.total_rem += contrib;
+            self.placed_minutes -= contrib;
         }
-        self.total_rem -= contrib;
-        self.placed_minutes += contrib;
+    }
+
+    fn apply(&mut self, mut mv: Move) {
+        if self.units[mv.unit].needs_room() && mv.rooms.iter().take(self.units[mv.unit].members.len()).all(|&r| r == NO_ROOM) {
+            if let Some(r) = self.first_rooms(mv.unit, mv.cand, mv.pat) {
+                mv.rooms = r;
+            }
+        }
+        self.occupy(&mv, true);
         self.placed.push(mv);
         self.mark_dirty(mv.unit);
     }
 
     fn undo(&mut self, mv: Move) {
-        // La salle choisie est celle enregistrée au placement.
+        // Les salles choisies sont celles enregistrées au placement.
         let mv = self.placed.last().copied().unwrap_or(mv);
-        let (cls, teacher, c) = {
-            let u = &self.units[mv.unit];
-            (u.class, u.teacher, u.cands[mv.cand])
-        };
-        if let Some(r) = mv.room {
-            for &w in mv.pat.weeks() {
-                self.rocc[r][w][c.day] &= !c.mask;
-            }
-            for i in 0..self.room_units[r].len() {
-                let x = self.room_units[r][i];
-                self.dirty[x] = true;
-            }
-        }
-        for &w in mv.pat.weeks() {
-            self.cocc[cls][w][c.day] &= !c.mask;
-            self.cload[cls][w][c.day] -= c.dur;
-            self.cweek[cls][w] -= c.dur;
-            self.unit_day[mv.unit][w][c.day] -= 1;
-            if let Some(t) = teacher {
-                self.tocc[t][w][c.day] &= !c.mask;
-                self.tload[t][w][c.day] -= c.dur;
-            }
-        }
-        let contrib = c.dur * mv.pat.mult();
-        self.units[mv.unit].remaining += contrib;
-        self.crem[cls] += contrib;
-        if let Some(t) = teacher {
-            self.trem[t] += contrib;
-        }
-        self.total_rem += contrib;
-        self.placed_minutes -= contrib;
+        self.occupy(&mv, false);
         self.placed.pop();
         self.mark_dirty(mv.unit);
     }
@@ -720,16 +810,18 @@ impl<'a> Search<'a> {
         if self.total_rem == 0 {
             return Status::Found;
         }
-        // Capacité de la classe et du professeur touchés par le dernier placement.
+        // Capacité des populations et des professeurs touchés par le dernier placement.
         if !self.partial {
             if let Some(mv) = self.placed.last() {
                 let u = &self.units[mv.unit];
-                if !self.class_capacity_ok(u.class) || u.teacher.is_some_and(|t| !self.teacher_capacity_ok(t)) {
-                    return Status::Exhausted;
+                for m in &u.members {
+                    if m.pops.iter().any(|&p| !self.pop_capacity_ok(p)) || m.teacher.is_some_and(|t| !self.teacher_capacity_ok(t)) {
+                        return Status::Exhausted;
+                    }
                 }
             }
         }
-        // MRV sur les enseignements restants (compteurs en cache).
+        // MRV sur les unités restantes (compteurs en cache).
         let mut chosen: Option<(usize, usize)> = None;
         for u in 0..self.units.len() {
             if self.units[u].remaining == 0 {
@@ -757,19 +849,21 @@ impl<'a> Search<'a> {
         let Some((u, _)) = chosen else {
             return Status::Exhausted;
         };
-        // Placements possibles ; avec salles, une alternative par salle libre (les salles
-        // interchangeables dans l'état courant ne sont essayées qu'une fois).
+        // Placements possibles ; avec salles, une alternative par affectation de salles
+        // (les salles interchangeables dans l'état courant ne sont essayées qu'une fois).
         let mut moves: Vec<(i64, usize, Move)> = vec![];
+        let limit = if self.room_alts { usize::MAX } else { 1 };
         for ci in 0..self.units[u].cands.len() {
             for pat in PATS {
                 if self.feasible(u, ci, pat) {
-                    let mv = Move { unit: u, cand: ci, pat, room: None };
+                    let mv = Move { unit: u, cand: ci, pat, rooms: [NO_ROOM; MAXM] };
                     let sc = self.score(&mv);
-                    if self.units[u].needs_room {
-                        let free = self.free_rooms(u, ci, pat);
-                        let keep = if self.room_alts { free.len() } else { 1 };
-                        for (rank, r) in free.into_iter().take(keep).enumerate() {
-                            moves.push((sc, rank, Move { room: Some(r), ..mv }));
+                    if self.units[u].needs_room() {
+                        let mut combos = vec![];
+                        let c = self.units[u].cands[ci];
+                        self.room_combos(u, &c, pat, 0, &mut [NO_ROOM; MAXM], &mut combos, limit);
+                        for (rank, rooms) in combos.into_iter().enumerate() {
+                            moves.push((sc, rank, Move { rooms, ..mv }));
                         }
                     } else {
                         moves.push((sc, 0, mv));
@@ -777,11 +871,10 @@ impl<'a> Search<'a> {
                 }
             }
         }
-        // D'abord chaque placement avec sa salle préférée (comportement glouton, rapide),
+        // D'abord chaque placement avec ses salles préférées (comportement glouton, rapide),
         // puis les alternatives de salles : elles ne sont explorées qu'au retour arrière.
         moves.sort_by_key(|(sc, rank, mv)| (*rank, *sc, mv.pat as u8, mv.cand));
-        let moves: Vec<(i64, Move)> = moves.into_iter().map(|(sc, _, mv)| (sc, mv)).collect();
-        for (_, mv) in moves {
+        for (_, _, mv) in moves {
             let prev = self.last_key[u];
             self.last_key[u] = Some(self.key(u, mv.cand, mv.pat));
             self.apply(mv);
@@ -803,8 +896,53 @@ impl<'a> Search<'a> {
     }
 
     fn root_capacity_ok(&self) -> bool {
-        (0..self.class_ids.len()).all(|c| self.class_capacity_ok(c)) && (0..self.tocc.len()).all(|t| self.teacher_capacity_ok(t))
+        (0..self.pop_ids.len()).all(|p| self.pop_capacity_ok(p)) && (0..self.tocc.len()).all(|t| self.teacher_capacity_ok(t))
     }
+}
+
+/// Devenir d'un cours existant du périmètre lors d'une génération.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Fate {
+    /// Conservé tel quel (position verrouillée, et salle imposée ou mode sans salles).
+    Kept,
+    /// Replacé par la recherche en conservant son identité (voir [`is_replaced`]).
+    Replaced,
+    /// Remplacé par les séances générées.
+    Regenerated,
+}
+
+/// Devenir d'un cours. Une séance alignée est traitée en entier : replacée si l'un de ses
+/// cours doit l'être, conservée si l'un de ses cours est verrouillé.
+pub(crate) fn fate(project: &Project, l: &Lesson) -> Fate {
+    if l.align_id.is_some() {
+        let inst = project.aligned_with(l);
+        if inst.iter().any(|x| is_replaced(project, x)) {
+            return Fate::Replaced;
+        }
+        if inst.iter().any(|x| x.locked) {
+            return Fate::Kept;
+        }
+        return Fate::Regenerated;
+    }
+    if is_replaced(project, l) {
+        Fate::Replaced
+    } else if l.locked {
+        Fate::Kept
+    } else {
+        Fate::Regenerated
+    }
+}
+
+/// Salles (indices) compatibles et assez grandes pour un enseignement, par ordre de
+/// préférence : salle attitrée du professeur, salles ordinaires pour les matières sans
+/// exigence (les salles spécialisées restent libres), plus petite capacité.
+fn room_order(project: &Project, audience: Audience, subject: &Subject, room_ids: &[u32]) -> Vec<usize> {
+    let home = project.teaching_teacher(audience, subject.id).and_then(|t| project.teacher(t)).and_then(|t| t.home_room);
+    let mut v: Vec<&Room> = project.fitting_rooms(audience, subject.id);
+    v.sort_by_key(|r| {
+        (Some(r.id) != home, subject.room_kinds.is_empty() && r.kind != RoomKind::Ordinary, r.capacity.unwrap_or(u32::MAX), r.id)
+    });
+    v.iter().filter_map(|r| room_ids.iter().position(|&x| x == r.id)).collect()
 }
 
 /// Construit la recherche d'une composante (classes résolues conjointement).
@@ -851,9 +989,14 @@ fn build_search<'a>(
         }
     };
 
-    // Salles (mode avec salles) : salles actives, disponibilités, cours conservés.
-    // Cours existants replacés par la recherche (voir `is_replaced`).
-    let replaced: Vec<&Lesson> = project.lessons.iter().filter(|l| comp.contains(&l.class_id) && is_replaced(project, l)).collect();
+    // Populations de la composante.
+    let pop_ids: Vec<u32> = comp.iter().flat_map(|&c| project.class_pops(c)).collect();
+    let pop_index = |keys: &[u32]| -> Vec<usize> { keys.iter().filter_map(|k| pop_ids.iter().position(|x| x == k)).collect() };
+    let in_comp = |l: &Lesson| project.lesson_classes(l).iter().any(|c| comp.contains(c));
+    let teachings = project.teachings_of_classes(comp);
+
+    // Cours existants replacés par la recherche (voir `fate`).
+    let replaced: Vec<&Lesson> = project.lessons.iter().filter(|l| in_comp(l) && fate(project, l) == Fate::Replaced).collect();
     let rooms_on = s.rooms.enabled || replaced.iter().any(|l| l.room_fixed);
     let room_ids: Vec<u32> = if rooms_on { project.rooms.iter().filter(|r| r.active).map(|r| r.id).collect() } else { vec![] };
     let ravail: Vec<Week2<u128>> = room_ids
@@ -888,17 +1031,21 @@ fn build_search<'a>(
 
     // Professeurs de la composante (mode avec professeurs).
     let mut teacher_ids: Vec<u32> = vec![];
-    let classes: Vec<&Class> = comp.iter().filter_map(|&id| project.class(id)).collect();
     if mode == GenerationMode::WithTeachers {
-        for c in &classes {
-            for (&sid, &tid) in &c.assignments {
-                let expected = project.subject(sid).map(|s| project.cycle_expected(c, s)).unwrap_or(0);
-                if expected > 0 && project.teacher(tid).is_some() && !teacher_ids.contains(&tid) {
+        for t in &teachings {
+            if let Some(tid) = project.teaching_teacher(t.audience, t.subject_id).filter(|tid| project.teacher(*tid).is_some()) {
+                if !teacher_ids.contains(&tid) {
                     teacher_ids.push(tid);
                 }
             }
         }
     }
+    let teacher_of = |a: Audience, sid: u32| -> Option<usize> {
+        if mode != GenerationMode::WithTeachers {
+            return None;
+        }
+        project.teaching_teacher(a, sid).and_then(|tid| teacher_ids.iter().position(|x| *x == tid))
+    };
     let mut tocc: Vec<Week2<u128>> = teacher_ids.iter().map(|_| empty()).collect();
     let mut tload: Vec<Week2<Minutes>> = teacher_ids.iter().map(|_| zero()).collect();
     let tavail: Vec<Week2<u128>> = teacher_ids
@@ -926,190 +1073,205 @@ fn build_search<'a>(
         }
     }
 
-    let mut cocc: Vec<Week2<u128>> = vec![];
-    let mut cload: Vec<Week2<Minutes>> = vec![];
-    let mut cweek = vec![];
-    let mut units: Vec<Unit> = vec![];
-    for (ci, class) in classes.iter().enumerate() {
-        let mut occ = empty();
-        let mut load = zero();
-        let mine: Vec<&&Lesson> = fixed.iter().filter(|l| l.class_id == class.id).collect();
-        for l in &mine {
-            mark(&mut occ, &mut load, l);
-        }
-        cweek.push([load[0].iter().sum(), load[1].iter().sum()]);
-        cocc.push(occ);
-        cload.push(load);
-        for subject in &project.subjects {
-            let expected = project.cycle_expected(class, subject);
-            let locked: Minutes = mine
-                .iter()
-                .map(|l| **l)
-                .chain(replaced.iter().copied().filter(|l| l.class_id == class.id))
-                .filter(|l| l.subject_id == subject.id)
-                .map(|l| l.duration * l.weeks.multiplicity())
-                .sum();
-            let remaining = expected.saturating_sub(locked);
-            if remaining == 0 {
-                continue;
-            }
-            let teacher = if mode == GenerationMode::WithTeachers {
-                class.assignments.get(&subject.id).and_then(|tid| teacher_ids.iter().position(|x| x == tid))
-            } else {
-                None
-            };
-            let mut rules: Vec<&DurationRule> = subject.enabled_rules().collect();
-            rules.sort_by_key(|r| std::cmp::Reverse(r.minutes));
-            let mut cands = vec![];
-            for r in &rules {
-                for (di, d) in days.iter().enumerate() {
-                    let mut t = d.start;
-                    while t + r.minutes <= d.end {
-                        let mask = bits(slot(t), slot(t + r.minutes));
-                        let usable = match teacher {
-                            Some(ti) => (0..2).any(|w| tavail[ti][w][di] & mask == mask),
-                            None => day_open[di] & mask == mask,
-                        };
-                        if usable && day_open[di] & mask == mask && r.allows_end(t + r.minutes) {
-                            cands.push(Cand { dur: r.minutes, day: di, start: t, mask });
-                        }
-                        t += step;
-                    }
-                }
-            }
-            let coins: Vec<usize> = rules.iter().map(|r| (r.minutes / step) as usize).collect();
-            let n = (remaining / step) as usize;
-            let mut reach = vec![false; n + 1];
-            reach[0] = true;
-            for i in 1..=n {
-                reach[i] = coins.iter().any(|&c| c > 0 && c <= i && reach[i - c]);
-            }
-            let rooms: Vec<usize> = if rooms_on {
-                let mut v: Vec<&Room> = project
-                    .compatible_rooms(class.id, subject.id)
-                    .into_iter()
-                    .filter(|r| !matches!((r.capacity, class.headcount), (Some(cap), Some(n)) if n > cap))
-                    .collect();
-                // Sans exigence de type, les salles ordinaires d'abord (les salles
-                // spécialisées restent libres pour les matières qui en ont besoin).
-                // Salle attitrée du professeur d'abord (préférence ; les autres salles
-                // compatibles restent des alternatives du retour arrière).
-                let home = class.assignments.get(&subject.id).and_then(|tid| project.teacher(*tid)).and_then(|t| t.home_room);
-                v.sort_by_key(|r| {
-                    (
-                        Some(r.id) != home,
-                        subject.room_kinds.is_empty() && r.kind != RoomKind::Ordinary,
-                        r.capacity.unwrap_or(u32::MAX),
-                        r.id,
-                    )
-                });
-                v.iter().filter_map(|r| room_ids.iter().position(|&x| x == r.id)).collect()
-            } else {
-                vec![]
-            };
-            units.push(Unit {
-                class: ci,
-                subject_id: subject.id,
-                teacher,
-                remaining,
-                cands,
-                reach,
-                rooms,
-                needs_room: s.rooms.enabled,
-                origin: None,
-                only_pat: None,
-            });
-        }
-        // Cours existants replacés : une unité par cours, même durée et même occurrence.
-        for l in replaced.iter().filter(|l| l.class_id == class.id) {
-            let Some(subject) = project.subject(l.subject_id) else { continue };
-            let teacher = if mode == GenerationMode::WithTeachers {
-                class.assignments.get(&subject.id).and_then(|tid| teacher_ids.iter().position(|x| x == tid))
-            } else {
-                None
-            };
-            let mut cands = vec![];
-            if l.locked {
-                // Position verrouillée : seule la salle est à choisir.
-                if let Some(di) = days.iter().position(|d| d.day == l.day) {
-                    cands.push(Cand { dur: l.duration, day: di, start: l.start, mask: bits(slot(l.start), slot(l.end())) });
-                }
-            } else {
-                let rule = subject.rule(l.duration);
-                for (di, d) in days.iter().enumerate() {
-                    let mut t = d.start;
-                    while t + l.duration <= d.end {
-                        let mask = bits(slot(t), slot(t + l.duration));
-                        if day_open[di] & mask == mask && rule.is_none_or(|r| r.allows_end(t + l.duration)) {
-                            cands.push(Cand { dur: l.duration, day: di, start: t, mask });
-                        }
-                        t += step;
-                    }
-                }
-            }
-            let remaining = l.duration * l.weeks.multiplicity();
-            let mut reach = vec![false; (remaining / step) as usize + 1];
-            reach[0] = true;
-            let rooms: Vec<usize> = if l.room_fixed {
-                l.room_id.and_then(|r| room_ids.iter().position(|&x| x == r)).into_iter().collect()
-            } else {
-                let mut v: Vec<&Room> = project
-                    .compatible_rooms(class.id, subject.id)
-                    .into_iter()
-                    .filter(|r| !matches!((r.capacity, class.headcount), (Some(cap), Some(n)) if n > cap))
-                    .collect();
-                // Salle attitrée du professeur d'abord (préférence ; les autres salles
-                // compatibles restent des alternatives du retour arrière).
-                let home = class.assignments.get(&subject.id).and_then(|tid| project.teacher(*tid)).and_then(|t| t.home_room);
-                v.sort_by_key(|r| {
-                    (
-                        Some(r.id) != home,
-                        subject.room_kinds.is_empty() && r.kind != RoomKind::Ordinary,
-                        r.capacity.unwrap_or(u32::MAX),
-                        r.id,
-                    )
-                });
-                v.iter().filter_map(|r| room_ids.iter().position(|&x| x == r.id)).collect()
-            };
-            let only_pat = Some(match l.weeks {
-                WeekPattern::Both => Pat::Both,
-                WeekPattern::Even => Pat::Even,
-                WeekPattern::Odd => Pat::Odd,
-            });
-            units.push(Unit {
-                class: ci,
-                subject_id: subject.id,
-                teacher,
-                remaining,
-                cands,
-                reach,
-                rooms,
-                needs_room: s.rooms.enabled || l.room_fixed,
-                origin: Some(l.id),
-                only_pat,
-            });
+    // Occupation des populations par les cours conservés.
+    let mut pocc: Vec<Week2<u128>> = pop_ids.iter().map(|_| empty()).collect();
+    let mut pload: Vec<Week2<Minutes>> = pop_ids.iter().map(|_| zero()).collect();
+    for l in fixed {
+        for p in pop_index(&project.lesson_pops(l)) {
+            mark(&mut pocc[p], &mut pload[p], l);
         }
     }
+    let pweek: Vec<[Minutes; 2]> = pload.iter().map(|l| [l[0].iter().sum(), l[1].iter().sum()]).collect();
+
+    let member = |a: Audience, subject: &Subject, origin: Option<&Lesson>| -> Member {
+        let fixed_room = origin.filter(|l| l.room_fixed).and_then(|l| l.room_id);
+        let rooms = match fixed_room {
+            Some(r) => room_ids.iter().position(|&x| x == r).into_iter().collect(),
+            None if rooms_on => room_order(project, a, subject, &room_ids),
+            None => vec![],
+        };
+        Member {
+            audience: a,
+            class_id: project.audience_main_class(a).unwrap_or(0),
+            subject_id: subject.id,
+            pops: pop_index(&project.audience_pops(a)),
+            teacher: teacher_of(a, subject.id),
+            rooms,
+            needs_room: s.rooms.enabled || fixed_room.is_some(),
+            origin: origin.map(|l| l.id),
+        }
+    };
+    let impossible = |members: &[Member]| -> bool {
+        members.iter().enumerate().any(|(i, m)| {
+            members[..i].iter().any(|o| o.pops.iter().any(|p| m.pops.contains(p)) || (o.teacher.is_some() && o.teacher == m.teacher))
+        })
+    };
+    let reach_for = |remaining: Minutes, coins: &[usize]| -> Vec<bool> {
+        let n = (remaining / step) as usize;
+        let mut reach = vec![false; n + 1];
+        reach[0] = true;
+        for i in 1..=n {
+            reach[i] = coins.iter().any(|&c| c > 0 && c <= i && reach[i - c]);
+        }
+        reach
+    };
+    let positions = |dur: Minutes, ok_end: &dyn Fn(Minutes) -> bool, teachers: &[usize]| -> Vec<Cand> {
+        let mut cands = vec![];
+        for (di, d) in days.iter().enumerate() {
+            let mut t = d.start;
+            while t + dur <= d.end {
+                let mask = bits(slot(t), slot(t + dur));
+                let usable = teachers.iter().all(|&ti| (0..2).any(|w| tavail[ti][w][di] & mask == mask));
+                if usable && day_open[di] & mask == mask && ok_end(t + dur) {
+                    cands.push(Cand { dur, day: di, start: t, mask });
+                }
+                t += step;
+            }
+        }
+        cands
+    };
+
+    let mut units: Vec<Unit> = vec![];
+    // Alignements de la composante : séances restant à placer (hors séances conservées
+    // ou replacées).
+    let mut align_rest: BTreeMap<u32, u32> = BTreeMap::new();
+    for a in &project.alignments {
+        let classes: Vec<u32> = a.members.iter().flat_map(|m| project.audience_classes(m.audience)).collect();
+        if !classes.iter().any(|c| comp.contains(c)) {
+            continue;
+        }
+        let done =
+            project.alignment_instances(a.id).iter().filter(|inst| matches!(fate(project, inst[0]), Fate::Kept | Fate::Replaced)).count()
+                as u32;
+        let rest = a.sessions.saturating_sub(done);
+        align_rest.insert(a.id, rest);
+        if rest == 0 {
+            continue;
+        }
+        let subjects: Vec<&Subject> = a.members.iter().filter_map(|m| project.subject(m.subject_id)).collect();
+        if subjects.len() != a.members.len() {
+            continue;
+        }
+        let members: Vec<Member> = a.members.iter().zip(&subjects).map(|(m, subj)| member(m.audience, subj, None)).collect();
+        let teachers: Vec<usize> = members.iter().filter_map(|m| m.teacher).collect();
+        let rules: Vec<Option<&DurationRule>> = subjects.iter().map(|x| x.rule(a.duration)).collect();
+        let cands = if rules.iter().all(|r| r.is_some()) {
+            positions(a.duration, &|end| rules.iter().all(|r| r.is_some_and(|r| r.allows_end(end))), &teachers)
+        } else {
+            vec![]
+        };
+        let pat = Pat::of(a.weeks);
+        let contrib = a.duration * pat.mult();
+        let remaining = rest * contrib;
+        let coin = (contrib / step) as usize;
+        let reach = (0..=(remaining / step) as usize).map(|k| coin > 0 && k % coin == 0).collect();
+        let bad = impossible(&members) || members.len() > MAXM;
+        units.push(Unit { members, remaining, cands, reach, only_pat: Some(pat), align: Some(a.id), impossible: bad });
+    }
+    // Enseignements : volume libre = attendu − cours conservés ou replacés − séances
+    // alignées restantes.
+    for t in &teachings {
+        let Some(subject) = project.subject(t.subject_id) else { continue };
+        let expected = 2 * project.teaching_weekly(t.audience, t.subject_id);
+        let taken: Minutes = fixed
+            .iter()
+            .copied()
+            .chain(replaced.iter().copied())
+            .filter(|l| l.teaching() == *t)
+            .map(|l| l.duration * l.weeks.multiplicity())
+            .sum();
+        let aligned: Minutes = project
+            .alignments
+            .iter()
+            .filter(|a| a.members.contains(t))
+            .map(|a| align_rest.get(&a.id).copied().unwrap_or(0) * a.duration * a.weeks.multiplicity())
+            .sum();
+        let remaining = expected.saturating_sub(taken + aligned);
+        if remaining == 0 {
+            continue;
+        }
+        let m = member(t.audience, subject, None);
+        if m.pops.is_empty() {
+            continue;
+        }
+        let teachers: Vec<usize> = m.teacher.into_iter().collect();
+        let mut rules: Vec<&DurationRule> = subject.enabled_rules().collect();
+        rules.sort_by_key(|r| std::cmp::Reverse(r.minutes));
+        let mut cands = vec![];
+        for r in &rules {
+            cands.extend(positions(r.minutes, &|end| r.allows_end(end), &teachers));
+        }
+        let coins: Vec<usize> = rules.iter().map(|r| (r.minutes / step) as usize).collect();
+        let reach = reach_for(remaining, &coins);
+        units.push(Unit { members: vec![m], remaining, cands, reach, only_pat: None, align: None, impossible: false });
+    }
+    // Cours existants replacés : une unité par cours (ou par séance alignée), même durée
+    // et même occurrence.
+    let mut seen: Vec<u32> = vec![];
+    for l in &replaced {
+        if seen.contains(&l.id) {
+            continue;
+        }
+        let group: Vec<&Lesson> = if l.align_id.is_some() { project.aligned_with(l) } else { vec![*l] };
+        seen.extend(group.iter().map(|x| x.id));
+        let subjects: Vec<&Subject> = group.iter().filter_map(|x| project.subject(x.subject_id)).collect();
+        if subjects.len() != group.len() {
+            continue;
+        }
+        let members: Vec<Member> = group.iter().zip(&subjects).map(|(x, subj)| member(x.audience(), subj, Some(x))).collect();
+        let teachers: Vec<usize> = members.iter().filter_map(|m| m.teacher).collect();
+        let cands = if group.iter().any(|x| x.locked) {
+            // Position verrouillée : seules les salles sont à choisir.
+            days.iter()
+                .position(|d| d.day == l.day)
+                .map(|di| vec![Cand { dur: l.duration, day: di, start: l.start, mask: bits(slot(l.start), slot(l.end())) }])
+                .unwrap_or_default()
+        } else {
+            let rules: Vec<Option<&DurationRule>> = subjects.iter().map(|x| x.rule(l.duration)).collect();
+            positions(l.duration, &|end| rules.iter().all(|r| r.is_none_or(|r| r.allows_end(end))), &[])
+        };
+        let remaining = l.duration * l.weeks.multiplicity();
+        let mut reach = vec![false; (remaining / step) as usize + 1];
+        reach[0] = true;
+        let _ = &teachers;
+        let bad = impossible(&members) || members.len() > MAXM;
+        units.push(Unit { members, remaining, cands, reach, only_pat: Some(Pat::of(l.weeks)), align: l.align_id, impossible: bad });
+    }
+
     let mut room_units = vec![vec![]; room_ids.len()];
+    let mut room_members: Vec<Vec<(usize, usize)>> = vec![vec![]; room_ids.len()];
     for (i, u) in units.iter().enumerate() {
-        for &r in &u.rooms {
-            room_units[r].push(i);
+        for (k, m) in u.members.iter().enumerate() {
+            for &r in &m.rooms {
+                if !room_units[r].contains(&i) {
+                    room_units[r].push(i);
+                }
+                room_members[r].push((i, k));
+            }
         }
     }
     let mut room_class: Vec<usize> = vec![0; room_ids.len()];
     for r in 0..room_ids.len() {
-        room_class[r] = (0..=r).find(|&o| ravail[o] == ravail[r] && room_units[o] == room_units[r]).unwrap_or(r);
+        room_class[r] = (0..=r).find(|&o| ravail[o] == ravail[r] && room_members[o] == room_members[r]).unwrap_or(r);
     }
-    let mut class_units = vec![vec![]; classes.len()];
+    let mut pop_units = vec![vec![]; pop_ids.len()];
     let mut teacher_units = vec![vec![]; teacher_ids.len()];
-    let mut crem = vec![0; classes.len()];
+    let mut prem = vec![0; pop_ids.len()];
     let mut trem = vec![0; teacher_ids.len()];
     for (i, u) in units.iter().enumerate() {
-        class_units[u.class].push(i);
-        crem[u.class] += u.remaining;
-        if let Some(t) = u.teacher {
-            teacher_units[t].push(i);
-            trem[t] += u.remaining;
+        for m in &u.members {
+            for &p in &m.pops {
+                if !pop_units[p].contains(&i) {
+                    pop_units[p].push(i);
+                }
+                prem[p] += u.remaining;
+            }
+            if let Some(t) = m.teacher {
+                if !teacher_units[t].contains(&i) {
+                    teacher_units[t].push(i);
+                }
+                trem[t] += u.remaining;
+            }
         }
     }
     let lunch =
@@ -1123,18 +1285,18 @@ fn build_search<'a>(
         day_ids,
         day_open,
         day_start_slot,
-        class_ids: classes.iter().map(|c| c.id).collect(),
-        cocc,
-        cload,
-        cweek,
-        crem,
+        pop_ids,
+        pocc,
+        pload,
+        pweek,
+        prem,
         tocc,
         tavail,
         tload,
         trem,
         unit_day: (0..nu).map(|_| [vec![0u8; nd], vec![0u8; nd]]).collect(),
         units,
-        class_units,
+        pop_units,
         teacher_units,
         last_key: vec![None; nu],
         count: vec![0; nu],
@@ -1154,7 +1316,6 @@ fn build_search<'a>(
         rng: 0x9E37_79B9_7F4A_7C15 ^ comp.first().copied().unwrap_or(0) as u64,
         noise: false,
         partial: false,
-        rooms_on,
         room_ids,
         rocc,
         ravail,
@@ -1168,29 +1329,35 @@ struct CompOutcome {
     /// Instant de la première solution complète de la composante.
     found_at: Option<Instant>,
     lessons: Vec<PlacedLesson>,
-    /// Reste non placé par (classe, matière).
+    /// Reste non placé par classe de rattachement.
     unplaced: BTreeMap<u32, Vec<Unplaced>>,
     nodes: u64,
 }
 
 fn to_lessons(search: &Search, moves: &[Move]) -> Vec<PlacedLesson> {
-    moves
-        .iter()
-        .map(|mv| {
-            let u = &search.units[mv.unit];
-            let c = u.cands[mv.cand];
-            (
-                search.class_ids[u.class],
-                u.subject_id,
-                search.day_ids[c.day],
-                c.start,
-                c.dur,
-                mv.pat.to_pattern(),
-                mv.room.map(|r| search.room_ids[r]),
-                u.origin,
-            )
-        })
-        .collect()
+    let mut out = vec![];
+    for mv in moves {
+        let u = &search.units[mv.unit];
+        let c = u.cands[mv.cand];
+        for (k, m) in u.members.iter().enumerate() {
+            out.push(PlacedLesson {
+                class_id: m.class_id,
+                group_id: match m.audience {
+                    Audience::Group(g) => Some(g),
+                    Audience::Class(_) => None,
+                },
+                subject_id: m.subject_id,
+                day: search.day_ids[c.day],
+                start: c.start,
+                duration: c.dur,
+                weeks: mv.pat.to_pattern(),
+                room_id: (mv.rooms[k] != NO_ROOM).then(|| search.room_ids[mv.rooms[k] as usize]),
+                origin: m.origin,
+                align_id: u.align,
+            });
+        }
+    }
+    out
 }
 
 /// Nombre de tours initiaux sans alternative de salle (voir `Search::room_alts`).
@@ -1215,7 +1382,7 @@ fn solve(mut search: Search, deadline: Instant, ctrl: &GenerationControl) -> Com
             search.reset_round();
             search.node_limit = limit;
             search.noise = round > 0;
-            // Premiers tours (courts) : salle préférée seulement, comme une affectation
+            // Premiers tours (courts) : salles préférées seulement, comme une affectation
             // gloutonne ; ensuite toutes les alternatives de salles.
             search.room_alts = round >= GREEDY_ROOM_ROUNDS;
             search.rng ^= round.wrapping_mul(0xD1B5_4A32_D192_ED03);
@@ -1226,7 +1393,6 @@ fn solve(mut search: Search, deadline: Instant, ctrl: &GenerationControl) -> Com
                     found_at = Some(Instant::now());
                     break ClassStatus::Complete;
                 }
-                // Recherche complète terminée sans solution : impossibilité démontrée.
                 // Toutes les alternatives (horaires, occurrences et salles) explorées :
                 // impossibilité démontrée.
                 Status::Exhausted if search.room_alts => break ClassStatus::Infeasible,
@@ -1252,53 +1418,106 @@ fn solve(mut search: Search, deadline: Instant, ctrl: &GenerationControl) -> Com
         total_nodes += search.nodes;
     }
     let lessons = to_lessons(&search, &search.best);
+    let mut placed = vec![0 as Minutes; search.units.len()];
+    for mv in &search.best {
+        let c = search.units[mv.unit].cands[mv.cand];
+        placed[mv.unit] += c.dur * mv.pat.mult();
+    }
     let mut unplaced: BTreeMap<u32, Vec<Unplaced>> = BTreeMap::new();
-    for u in &search.units {
-        let cid = search.class_ids[u.class];
-        let placed: Minutes =
-            lessons.iter().filter(|l| l.0 == cid && l.1 == u.subject_id && l.7 == u.origin).map(|l| l.4 * l.5.multiplicity()).sum();
-        let missing = u.remaining.saturating_sub(placed);
-        if missing > 0 {
-            unplaced.entry(cid).or_default().push(Unplaced { subject_id: u.subject_id, minutes: missing });
+    for (i, u) in search.units.iter().enumerate() {
+        let missing = u.remaining.saturating_sub(placed[i]);
+        if missing == 0 {
+            continue;
+        }
+        for m in &u.members {
+            let group_id = match m.audience {
+                Audience::Group(g) => Some(g),
+                Audience::Class(_) => None,
+            };
+            let list = unplaced.entry(m.class_id).or_default();
+            match list.iter_mut().find(|x| x.subject_id == m.subject_id && x.group_id == group_id) {
+                Some(x) => x.minutes += missing,
+                None => list.push(Unplaced { subject_id: m.subject_id, minutes: missing, group_id }),
+            }
         }
     }
     CompOutcome { status, found_at, lessons, unplaced, nodes: total_nodes }
 }
 
-/// Composantes de classes liées par un professeur commun (mode avec professeurs) ;
-/// une classe par composante en mode « classes seules ».
+fn uf_find(p: &mut [usize], x: usize) -> usize {
+    let mut r = x;
+    while p[r] != r {
+        r = p[r];
+    }
+    let mut y = x;
+    while p[y] != r {
+        let nx = p[y];
+        p[y] = r;
+        y = nx;
+    }
+    r
+}
+
+/// Classes liées par un groupe commun ou un alignement (V2.3) : elles doivent toujours
+/// être générées ensemble.
+fn linked_classes(project: &Project) -> Vec<Vec<u32>> {
+    let mut sets: Vec<Vec<u32>> = project.groups.iter().map(|g| project.audience_classes(Audience::Group(g.id))).collect();
+    for a in &project.alignments {
+        sets.push(a.members.iter().flat_map(|m| project.audience_classes(m.audience)).collect());
+    }
+    sets.retain(|s| s.len() > 1);
+    sets
+}
+
+/// Périmètre élargi aux classes liées par des groupes ou des alignements.
+fn expand_scope(project: &Project, scope: &[u32]) -> Vec<u32> {
+    let mut set: Vec<u32> = scope.to_vec();
+    let links = linked_classes(project);
+    loop {
+        let before = set.len();
+        for l in &links {
+            if l.iter().any(|c| set.contains(c)) {
+                for c in l {
+                    if !set.contains(c) {
+                        set.push(*c);
+                    }
+                }
+            }
+        }
+        if set.len() == before {
+            break;
+        }
+    }
+    project.classes.iter().map(|c| c.id).filter(|c| set.contains(c)).collect()
+}
+
+/// Composantes de classes liées par un groupe, un alignement ou (mode avec professeurs)
+/// un professeur commun ; une classe par composante sinon.
 fn components(project: &Project, scope: &[u32], mode: GenerationMode) -> Vec<Vec<u32>> {
     let n = scope.len();
     let mut parent: Vec<usize> = (0..n).collect();
-    fn find(p: &mut Vec<usize>, x: usize) -> usize {
-        let mut r = x;
-        while p[r] != r {
-            r = p[r];
+    let union = |parent: &mut Vec<usize>, a: u32, b: u32| {
+        if let (Some(i), Some(j)) = (scope.iter().position(|&x| x == a), scope.iter().position(|&x| x == b)) {
+            let (ra, rb) = (uf_find(parent, i), uf_find(parent, j));
+            parent[ra] = rb;
         }
-        let mut y = x;
-        while p[y] != r {
-            let nx = p[y];
-            p[y] = r;
-            y = nx;
+    };
+    for l in linked_classes(project) {
+        for w in l.windows(2) {
+            union(&mut parent, w[0], w[1]);
         }
-        r
     }
     if mode == GenerationMode::WithTeachers {
-        let mut first_class_of: BTreeMap<u32, usize> = BTreeMap::new();
-        for (i, &cid) in scope.iter().enumerate() {
-            let Some(c) = project.class(cid) else { continue };
-            for (&sid, &tid) in &c.assignments {
-                let expected = project.subject(sid).map(|s| project.cycle_expected(c, s)).unwrap_or(0);
-                if expected == 0 || project.teacher(tid).is_none() {
-                    continue;
-                }
+        let mut first_class_of: BTreeMap<u32, u32> = BTreeMap::new();
+        for t in project.teachings_of_classes(scope) {
+            let Some(tid) = project.teaching_teacher(t.audience, t.subject_id).filter(|tid| project.teacher(*tid).is_some()) else {
+                continue;
+            };
+            for c in project.audience_classes(t.audience) {
                 match first_class_of.get(&tid) {
-                    Some(&j) => {
-                        let (a, b) = (find(&mut parent, i), find(&mut parent, j));
-                        parent[a] = b;
-                    }
+                    Some(&f) => union(&mut parent, c, f),
                     None => {
-                        first_class_of.insert(tid, i);
+                        first_class_of.insert(tid, c);
                     }
                 }
             }
@@ -1306,7 +1525,7 @@ fn components(project: &Project, scope: &[u32], mode: GenerationMode) -> Vec<Vec
     }
     let mut groups: BTreeMap<usize, Vec<u32>> = BTreeMap::new();
     for (i, &cid) in scope.iter().enumerate() {
-        let r = find(&mut parent, i);
+        let r = uf_find(&mut parent, i);
         groups.entry(r).or_default().push(cid);
     }
     let mut out: Vec<Vec<u32>> = groups.into_values().collect();
@@ -1329,13 +1548,8 @@ pub(crate) fn is_replaced(project: &Project, l: &Lesson) -> bool {
 fn merge_by_rooms(project: &Project, comps: Vec<Vec<u32>>) -> Vec<Vec<u32>> {
     let rooms_of = |comp: &Vec<u32>| -> std::collections::BTreeSet<u32> {
         let mut set = std::collections::BTreeSet::new();
-        for &cid in comp {
-            let Some(c) = project.class(cid) else { continue };
-            for s in &project.subjects {
-                if project.cycle_expected(c, s) > 0 {
-                    set.extend(project.compatible_rooms(cid, s.id).iter().map(|r| r.id));
-                }
-            }
+        for t in project.teachings_of_classes(comp) {
+            set.extend(project.compatible_rooms_for(t.audience, t.subject_id).iter().map(|r| r.id));
         }
         set
     };
@@ -1365,11 +1579,9 @@ fn merge_by_rooms(project: &Project, comps: Vec<Vec<u32>>) -> Vec<Vec<u32>> {
 /// Professeurs (existants) des enseignements des classes `comp`.
 fn comp_teachers(project: &Project, comp: &[u32]) -> Vec<u32> {
     let mut out = vec![];
-    for &cid in comp {
-        let Some(c) = project.class(cid) else { continue };
-        for (&sid, &tid) in &c.assignments {
-            let expected = project.subject(sid).map(|s| project.cycle_expected(c, s)).unwrap_or(0);
-            if expected > 0 && project.teacher(tid).is_some() && !out.contains(&tid) {
+    for t in project.teachings_of_classes(comp) {
+        if let Some(tid) = project.teaching_teacher(t.audience, t.subject_id).filter(|tid| project.teacher(*tid).is_some()) {
+            if !out.contains(&tid) {
                 out.push(tid);
             }
         }
@@ -1432,6 +1644,11 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
         None => project.classes.iter().map(|c| c.id).collect(),
     };
     let original = project;
+    // V2.3 : les classes liées par un groupe ou un alignement sont générées ensemble.
+    let requested = scope.clone();
+    let scope = expand_scope(project, &scope);
+    let added: Vec<String> =
+        scope.iter().filter(|c| !requested.contains(c)).filter_map(|&c| project.class(c)).map(|c| c.name.clone()).collect();
     ctrl.progress.classes_total.store(scope.len() as u32, Ordering::Relaxed);
     let pre = precheck_mode(project, &scope, mode);
     let pre_issues = pre.all_issues();
@@ -1441,6 +1658,13 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
         && !pre_issues.iter().any(|i| i.code == codes::AFFECTATION_MANQUANTE || i.code == codes::AFFECTATION_INCOMPATIBLE);
     let mut res = blank(mode, pre_issues.clone(), pre.capacity.clone());
     let done = |mut r: GenerationResult, nodes: u64| -> GenerationResult {
+        if !added.is_empty() {
+            r.message = format!(
+                "{} Classes ajoutées au périmètre car elles partagent un groupe ou un alignement : {}.",
+                r.message,
+                added.join(", ")
+            );
+        }
         r.elapsed_ms = started.elapsed().as_millis() as u64;
         r.nodes = nodes;
         r.teachers_complete = teachers_assigned && r.outcome == Outcome::Complete;
@@ -1485,7 +1709,8 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
                 .map(|i| i.message.clone())
                 .collect();
             let blocking_teachers: Vec<u32> = teachers.iter().copied().filter(|&t| pre.teacher_blocking(t)).collect();
-            let kept: Vec<&Lesson> = project.lessons.iter().filter(|l| comp.contains(&l.class_id)).collect();
+            let kept: Vec<&Lesson> =
+                project.lessons.iter().filter(|l| project.lesson_classes(l).iter().any(|c| comp.contains(c))).collect();
             let remaining: Minutes = comp.iter().filter_map(|&c| current_report.class(c)).map(|c| c.total_remaining).sum();
             res.excluded.push(ExcludedGroup {
                 class_ids: comp.clone(),
@@ -1550,11 +1775,11 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
     // ---------------------------------------------------------------- phase 1 : recherche
     // Cours conservés pour la recherche : autres classes, verrouillés, salles imposées et
     // planning des classes exclues (leurs salles et professeurs restent occupés).
-    let kept_search: Vec<&Lesson> = project
-        .lessons
-        .iter()
-        .filter(|l| !scope.contains(&l.class_id) || excluded_classes.contains(&l.class_id) || (l.locked && !is_replaced(project, l)))
-        .collect();
+    let keep = |l: &Lesson| -> bool {
+        let classes = project.lesson_classes(l);
+        !classes.iter().any(|c| scope.contains(c)) || classes.iter().any(|c| excluded_classes.contains(c)) || fate(project, l) == Fate::Kept
+    };
+    let kept_search: Vec<&Lesson> = project.lessons.iter().filter(|l| keep(l)).collect();
     // Mode avec salles : des classes sans professeur commun peuvent partager une salle ;
     // elles sont alors recherchées ensemble.
     if project.settings.rooms.enabled && searchable.len() > 1 {
@@ -1653,35 +1878,31 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
     // ---------------------------------------------------------------- proposition
     // Cours conservés : verrouillés, autres classes, et tout le planning actuel des
     // classes exclues (génération partielle).
-    let kept: Vec<&Lesson> = project
-        .lessons
-        .iter()
-        .filter(|l| !scope.contains(&l.class_id) || excluded_classes.contains(&l.class_id) || (l.locked && !is_replaced(project, l)))
-        .collect();
+    let kept: Vec<&Lesson> = project.lessons.iter().filter(|l| keep(l)).collect();
     let assemble = |sets: &[Vec<PlacedLesson>]| -> Project {
         let mut candidate = project.clone();
         candidate.lessons = kept.iter().map(|l| (*l).clone()).collect();
         for set in sets {
-            for &(class_id, subject_id, day, start, duration, weeks, room_id, origin) in set {
+            for pl in set {
                 // Cours existant replacé : même identifiant, verrou et imposition conservés.
-                if let Some(orig) = origin.and_then(|o| project.lesson(o)) {
-                    candidate.lessons.push(Lesson { day, start, room_id, ..orig.clone() });
+                if let Some(orig) = pl.origin.and_then(|o| project.lesson(o)) {
+                    candidate.lessons.push(Lesson { day: pl.day, start: pl.start, room_id: pl.room_id, ..orig.clone() });
                     continue;
                 }
                 let id = candidate.alloc_id();
                 candidate.lessons.push(Lesson {
                     id,
-                    class_id,
-                    subject_id,
-                    day,
-                    start,
-                    duration,
-                    weeks,
+                    class_id: pl.class_id,
+                    subject_id: pl.subject_id,
+                    day: pl.day,
+                    start: pl.start,
+                    duration: pl.duration,
+                    weeks: pl.weeks,
                     locked: false,
-                    room_id,
+                    room_id: pl.room_id,
                     room_fixed: false,
-                    group_id: None,
-                    align_id: None,
+                    group_id: pl.group_id,
+                    align_id: pl.align_id,
                 });
             }
         }

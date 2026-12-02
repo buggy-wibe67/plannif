@@ -8,7 +8,13 @@
 //! - **déplacement** d'une séance vers un autre créneau autorisé (même durée ; une séance
 //!   d'une seule semaine peut passer de paire à impaire et inversement : le volume du
 //!   cycle est inchangé) ;
-//! - **échange** de deux séances de même durée et même occurrence d'une classe.
+//! - **échange** de deux séances de même durée et même occurrence d'un même public ;
+//! - **fusion** de deux séances d'un même enseignement.
+//!
+//! V2.3 : les cours d'une séance alignée forment un **bloc** déplacé d'un seul tenant
+//! (jamais échangé ni fusionné) ; l'alignement est donc toujours conservé. Trous,
+//! répartition et équilibre sont évalués par population élémentaire, les fractionnements
+//! par enseignement, comme dans [`crate::metrics`].
 //!
 //! Chaque mouvement est d'abord vérifié contre les contraintes obligatoires (créneaux
 //! ouverts, fins imposées, chevauchements, pause déjeuner, disponibilités et
@@ -31,9 +37,22 @@ use crate::metrics::{balance_slots, bits, class_day_score, day_geoms, day_stats,
 use crate::model::*;
 use crate::time::Minutes;
 
-/// (classe, matière, jour, début, durée, occurrence)
-/// (classe, matière, jour, début, durée, occurrence, salle, cours existant replacé)
-pub(crate) type PlacedLesson = (u32, u32, u8, Minutes, Minutes, WeekPattern, Option<u32>, Option<u32>);
+/// Cours proposé par la recherche (avant création de l'objet `Lesson`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PlacedLesson {
+    /// Classe de rattachement (première classe du public).
+    pub class_id: u32,
+    pub group_id: Option<u32>,
+    pub subject_id: u32,
+    pub day: u8,
+    pub start: Minutes,
+    pub duration: Minutes,
+    pub weeks: WeekPattern,
+    pub room_id: Option<u32>,
+    /// Cours existant replacé (identité conservée).
+    pub origin: Option<u32>,
+    pub align_id: Option<u32>,
+}
 
 /// Raison de fin de l'amélioration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -76,10 +95,16 @@ pub(crate) struct OptOutput {
 }
 
 struct Mv {
-    class_id: u32,
-    subject_id: u32,
+    src: PlacedLesson,
     active: bool,
-    class: usize,
+    /// Populations élémentaires (indices) du public du cours.
+    pops: std::rc::Rc<Vec<usize>>,
+    /// Enseignement (indice) : fractionnements.
+    teaching: usize,
+    /// Public (indice) : échanges.
+    audience: usize,
+    /// Bloc de séance alignée (déplacé d'un seul tenant).
+    bundle: Option<usize>,
     subj: usize,
     teacher: Option<usize>,
     /// Salle (indice) et salles compatibles (mode avec salles, ou salle imposée seule).
@@ -125,12 +150,13 @@ fn wk(p: WeekPattern) -> &'static [usize] {
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Key {
+    /// Journée d'une population élémentaire (population, semaine, jour).
     ClassDay(usize, usize, usize),
     TeacherDay(usize, usize, usize),
     ClassWeek(usize, usize),
-    /// Fractionnements d'un enseignement (classe, matière) sur le cycle.
-    ClassSubject(usize, usize),
-    /// Équilibre paire / impaire d'une classe.
+    /// Fractionnements d'un enseignement (public, matière) sur le cycle.
+    ClassSubject(usize),
+    /// Équilibre paire / impaire d'une population.
     ClassBalance(usize),
     /// Séance hors de la salle attitrée de son professeur.
     HomeRoom(usize),
@@ -157,7 +183,7 @@ struct State<'a> {
     tocc: Vec<[Vec<u128>; 2]>,
     tavail: Vec<[Vec<u128>; 2]>,
     subj: Vec<u8>,
-    /// Séances sur le cycle par (classe, matière) et minimum nécessaire.
+    /// Séances sur le cycle par enseignement et minimum nécessaire.
     sess: Vec<u32>,
     min_sess: Vec<Option<u32>>,
     lessons: Vec<Mv>,
@@ -198,8 +224,8 @@ impl State<'_> {
                     0
                 }
             }
-            Key::ClassSubject(c, s) => match self.min_sess[c * self.ns + s] {
-                Some(min) => self.w.splits as u64 * self.sess[c * self.ns + s].saturating_sub(min) as u64,
+            Key::ClassSubject(t) => match self.min_sess[t] {
+                Some(min) => self.w.splits as u64 * self.sess[t].saturating_sub(min) as u64,
                 None => 0,
             },
         }
@@ -210,14 +236,18 @@ impl State<'_> {
         if !l.active {
             return;
         }
-        out.push(Key::ClassSubject(l.class, l.subj));
-        out.push(Key::ClassBalance(l.class));
+        out.push(Key::ClassSubject(l.teaching));
         if l.home.is_some() {
             out.push(Key::HomeRoom(i));
         }
+        for &p in l.pops.iter() {
+            out.push(Key::ClassBalance(p));
+        }
         for &w in wk(l.weeks) {
-            out.push(Key::ClassDay(l.class, w, l.di));
-            out.push(Key::ClassWeek(l.class, w));
+            for &p in l.pops.iter() {
+                out.push(Key::ClassDay(p, w, l.di));
+                out.push(Key::ClassWeek(p, w));
+            }
             if self.track_teachers {
                 if let Some(t) = l.teacher {
                     out.push(Key::TeacherDay(t, w, l.di));
@@ -236,11 +266,10 @@ impl State<'_> {
             return;
         }
         let m = self.mask(i);
-        let (c, s, t, d, weeks) = {
+        let (pops, s, t, d, weeks, k) = {
             let l = &self.lessons[i];
-            (l.class, l.subj, l.teacher, l.di, l.weeks)
+            (l.pops.clone(), l.subj, l.teacher, l.di, l.weeks, l.teaching)
         };
-        let k = c * self.ns + s;
         if on {
             self.sess[k] += weeks.multiplicity();
         } else {
@@ -256,17 +285,20 @@ impl State<'_> {
             }
         }
         for &w in wk(weeks) {
-            let si = self.sidx(c, w, d, s);
-            if on {
-                self.cocc[c][w][d] |= m;
-                self.subj[si] += 1;
-                if let Some(t) = t {
-                    self.tocc[t][w][d] |= m;
+            for &c in pops.iter() {
+                let si = self.sidx(c, w, d, s);
+                if on {
+                    self.cocc[c][w][d] |= m;
+                    self.subj[si] += 1;
+                } else {
+                    self.cocc[c][w][d] &= !m;
+                    self.subj[si] -= 1;
                 }
-            } else {
-                self.cocc[c][w][d] &= !m;
-                self.subj[si] -= 1;
-                if let Some(t) = t {
+            }
+            if let Some(t) = t {
+                if on {
+                    self.tocc[t][w][d] |= m;
+                } else {
                     self.tocc[t][w][d] &= !m;
                 }
             }
@@ -301,9 +333,11 @@ impl State<'_> {
         let l = &self.lessons[i];
         let m = self.mask(i);
         for &w in wk(l.weeks) {
-            let cm = self.cocc[l.class][w][l.di];
-            if cm & m != 0 || !self.lunch.ok(cm | m) {
-                return false;
+            for &c in l.pops.iter() {
+                let cm = self.cocc[c][w][l.di];
+                if cm & m != 0 || !self.lunch.ok(cm | m) {
+                    return false;
+                }
             }
             if self.with_teachers {
                 if let Some(t) = l.teacher {
@@ -368,21 +402,21 @@ pub(crate) fn optimize(req: OptRequest) -> OptOutput {
     let day_index = |d: u8| days.iter().position(|g| g.0 == d);
     let geoms: Vec<DayGeom> = days.iter().map(|g| g.1).collect();
     let caps: Vec<u32> = geoms.iter().map(|g| g.open.count_ones()).collect();
-    let class_idx: HashMap<u32, usize> = req.comp.iter().enumerate().map(|(i, &c)| (c, i)).collect();
+    // Populations de la composante (V2.3 ; une classe non découpée = une population).
+    let pop_ids: Vec<u32> = req.comp.iter().flat_map(|&c| p.class_pops(c)).collect();
+    let pop_idx: HashMap<u32, usize> = pop_ids.iter().enumerate().map(|(i, &k)| (k, i)).collect();
+    let pops_of = |a: Audience| -> Vec<usize> { p.audience_pops(a).iter().filter_map(|k| pop_idx.get(k).copied()).collect() };
     let subj_idx: HashMap<u32, usize> = p.subjects.iter().enumerate().map(|(i, s)| (s.id, i)).collect();
     let ns = p.subjects.len().max(1);
-    let nc = req.comp.len();
+    let np = pop_ids.len();
     let unchanged = |stop| OptOutput { initial: 0, best: 0, iterations: 0, improvements: 0, stop, placed: req.placed.clone() };
-    // Professeurs suivis : ceux des classes de la composante (mode avec professeurs).
+    // Professeurs suivis : ceux des enseignements de la composante (mode avec professeurs).
     let teacher_ids: Vec<u32> = if req.with_teachers {
         let mut v = vec![];
-        for &cid in req.comp {
-            if let Some(c) = p.class(cid) {
-                for (&sid, &tid) in &c.assignments {
-                    let expected = p.subject(sid).map(|x| p.cycle_expected(c, x)).unwrap_or(0);
-                    if expected > 0 && p.teacher(tid).is_some() && !v.contains(&tid) {
-                        v.push(tid);
-                    }
+        for t in p.teachings_of_classes(req.comp) {
+            if let Some(tid) = p.teaching_teacher(t.audience, t.subject_id).filter(|tid| p.teacher(*tid).is_some()) {
+                if !v.contains(&tid) {
+                    v.push(tid);
                 }
             }
         }
@@ -391,10 +425,22 @@ pub(crate) fn optimize(req: OptRequest) -> OptOutput {
         vec![]
     };
     let tidx: HashMap<u32, usize> = teacher_ids.iter().enumerate().map(|(i, &t)| (t, i)).collect();
+    // Enseignements suivis (fractionnements) et publics (échanges).
+    let mut teachings: Vec<TeachingRef> = vec![];
+    let mut audiences: Vec<Audience> = vec![];
+    let teaching_of = |t: TeachingRef, teachings: &mut Vec<TeachingRef>| -> usize {
+        match teachings.iter().position(|x| *x == t) {
+            Some(i) => i,
+            None => {
+                teachings.push(t);
+                teachings.len() - 1
+            }
+        }
+    };
     let empty = || [vec![0u128; nd], vec![0u128; nd]];
-    let rooms_on = s.rooms.enabled || req.placed.iter().any(|x| x.7.and_then(|o| p.lesson(o)).is_some_and(|l| l.room_fixed));
+    let rooms_on = s.rooms.enabled || req.placed.iter().any(|x| x.origin.and_then(|o| p.lesson(o)).is_some_and(|l| l.room_fixed));
     let room_ids: Vec<u32> = if rooms_on { p.rooms.iter().filter(|r| r.active).map(|r| r.id).collect() } else { vec![] };
-    let mut room_lists: HashMap<(usize, usize), std::rc::Rc<Vec<usize>>> = HashMap::new();
+    let mut room_lists: HashMap<(Audience, usize), std::rc::Rc<Vec<usize>>> = HashMap::new();
     let window = bits(s.lunch.window_start / step, s.lunch.window_end / step);
     let mut st = State {
         w,
@@ -429,7 +475,7 @@ pub(crate) fn optimize(req: OptRequest) -> OptOutput {
                 a
             })
             .collect(),
-        cocc: (0..nc).map(|_| empty()).collect(),
+        cocc: (0..np).map(|_| empty()).collect(),
         tocc: teacher_ids.iter().map(|_| empty()).collect(),
         tavail: teacher_ids
             .iter()
@@ -449,30 +495,34 @@ pub(crate) fn optimize(req: OptRequest) -> OptOutput {
             })
             .collect(),
         geoms,
-        subj: vec![0; nc * 2 * nd * ns],
-        sess: vec![0; nc * ns],
-        min_sess: vec![None; nc * ns],
+        subj: vec![0; np * 2 * nd * ns],
+        sess: vec![],
+        min_sess: vec![],
         lessons: vec![],
         cache: HashMap::new(),
         total: 0,
     };
-    // Cours conservés : classes de la composante (verrouillés) et professeurs suivis.
-    let mut fixed_minutes = vec![0 as Minutes; nc * ns];
+    // Cours conservés : populations de la composante, professeurs suivis, salles.
+    let mut fixed_minutes: HashMap<usize, Minutes> = HashMap::new();
+    let mut fixed_sess: HashMap<usize, u32> = HashMap::new();
     for l in req.fixed {
         let Some(di) = day_index(l.day) else { continue };
         let m = bits(l.start / step, l.end() / step);
-        let ci = class_idx.get(&l.class_id).copied();
+        let pops = pops_of(l.audience());
         let sx = subj_idx.get(&l.subject_id).copied();
         let ti = p.lesson_teacher(l).and_then(|t| tidx.get(&t).copied());
-        if let (Some(c), Some(sx)) = (ci, sx) {
-            st.sess[c * ns + sx] += l.weeks.multiplicity();
-            fixed_minutes[c * ns + sx] += l.duration * l.weeks.multiplicity();
+        if !pops.is_empty() {
+            let k = teaching_of(l.teaching(), &mut teachings);
+            *fixed_sess.entry(k).or_default() += l.weeks.multiplicity();
+            *fixed_minutes.entry(k).or_default() += l.duration * l.weeks.multiplicity();
         }
         for &wv in wk(l.weeks) {
-            if let (Some(c), Some(sx)) = (ci, sx) {
-                st.cocc[c][wv][di] |= m;
-                let k = st.sidx(c, wv, di, sx);
-                st.subj[k] += 1;
+            if let Some(sx) = sx {
+                for &c in &pops {
+                    st.cocc[c][wv][di] |= m;
+                    let k = st.sidx(c, wv, di, sx);
+                    st.subj[k] += 1;
+                }
             }
             if let Some(t) = ti {
                 st.tocc[t][wv][di] |= m;
@@ -504,25 +554,29 @@ pub(crate) fn optimize(req: OptRequest) -> OptOutput {
             cands.insert((sx, dur), v);
         }
     }
-    for &(cid, sid, day, start, dur, weeks, room, origin) in &req.placed {
-        let (Some(&c), Some(di), Some(&sx)) = (class_idx.get(&cid), day_index(day), subj_idx.get(&sid)) else {
-            // Séance hors de la composante ou jour fermé : rien n'est modifié.
+    let cand_set: std::collections::HashSet<(usize, u32, usize, u32)> =
+        cands.iter().flat_map(|(&(sx, dur), v)| v.iter().map(move |&(d, t)| (sx, dur, d, t))).collect();
+    // Blocs de séances alignées : (alignement, jour, début, durée, occurrence).
+    let mut bundle_keys: Vec<(u32, u8, Minutes, Minutes, WeekPattern)> = vec![];
+    for pl in &req.placed {
+        let a = pl.audience();
+        let (Some(di), Some(&sx)) = (day_index(pl.day), subj_idx.get(&pl.subject_id)) else {
+            // Jour fermé ou matière inconnue : rien n'est modifié.
             return unchanged(OptStop::Nothing);
         };
-        let teacher = p.assigned_teacher(cid, sid).and_then(|t| tidx.get(&t).copied());
+        let pops = pops_of(a);
+        if pops.is_empty() {
+            return unchanged(OptStop::Nothing);
+        }
+        let teacher = p.teaching_teacher(a, pl.subject_id).and_then(|t| tidx.get(&t).copied());
         let rooms = if !s.rooms.enabled {
             std::rc::Rc::new(vec![])
         } else {
             room_lists
-                .entry((c, sx))
+                .entry((a, sx))
                 .or_insert_with(|| {
-                    let class = p.class(cid).expect("classe");
-                    let subject = p.subject(sid).expect("matière");
-                    let mut v: Vec<&Room> = p
-                        .compatible_rooms(cid, sid)
-                        .into_iter()
-                        .filter(|r| !matches!((r.capacity, class.headcount), (Some(cap), Some(n)) if n > cap))
-                        .collect();
+                    let subject = p.subject(pl.subject_id).expect("matière");
+                    let mut v: Vec<&Room> = p.fitting_rooms(a, pl.subject_id);
                     v.sort_by_key(|r| {
                         (subject.room_kinds.is_empty() && r.kind != RoomKind::Ordinary, r.capacity.unwrap_or(u32::MAX), r.id)
                     });
@@ -530,64 +584,95 @@ pub(crate) fn optimize(req: OptRequest) -> OptOutput {
                 })
                 .clone()
         };
-        let room = room.and_then(|r| room_ids.iter().position(|&x| x == r));
-        let orig = origin.and_then(|o| p.lesson(o));
+        let room = pl.room_id.and_then(|r| room_ids.iter().position(|&x| x == r));
+        let orig = pl.origin.and_then(|o| p.lesson(o));
         // Salle imposée : seule cette salle ; position verrouillée : non déplaçable.
         let rooms = if orig.is_some_and(|l| l.room_fixed) { std::rc::Rc::new(room.into_iter().collect()) } else { rooms };
         let pos_fixed = orig.is_some_and(|l| l.locked);
         let home = if s.rooms.enabled && !orig.is_some_and(|l| l.room_fixed) {
-            p.home_room_for(cid, sid).and_then(|h| room_ids.iter().position(|&x| x == h)).filter(|h| rooms.contains(h))
+            p.home_room_for_audience(a, pl.subject_id).and_then(|h| room_ids.iter().position(|&x| x == h)).filter(|h| rooms.contains(h))
         } else {
             None
         };
+        let bundle = pl.align_id.map(|aid| {
+            let key = (aid, pl.day, pl.start, pl.duration, pl.weeks);
+            match bundle_keys.iter().position(|k| *k == key) {
+                Some(b) => b,
+                None => {
+                    bundle_keys.push(key);
+                    bundle_keys.len() - 1
+                }
+            }
+        });
+        let audience = match audiences.iter().position(|x| *x == a) {
+            Some(i) => i,
+            None => {
+                audiences.push(a);
+                audiences.len() - 1
+            }
+        };
         st.lessons.push(Mv {
-            origin,
+            src: pl.clone(),
+            origin: pl.origin,
             pos_fixed,
             home,
-            class_id: cid,
-            subject_id: sid,
             active: true,
-            class: c,
+            pops: std::rc::Rc::new(pops),
+            teaching: teaching_of(TeachingRef { audience: a, subject_id: pl.subject_id }, &mut teachings),
+            audience,
+            bundle,
             subj: sx,
             teacher,
             room,
             rooms,
-            dur: dur / step,
+            dur: pl.duration / step,
             di,
-            start: start / step,
-            weeks,
+            start: pl.start / step,
+            weeks: pl.weeks,
         });
     }
+    let nt = teachings.len();
+    st.sess = (0..nt).map(|k| fixed_sess.get(&k).copied().unwrap_or(0)).collect();
+    st.min_sess = vec![None; nt];
     for i in 0..st.lessons.len() {
         st.put(i, true);
     }
-    // Minimum de séances par enseignement (volume placé constant pendant l'amélioration).
-    for c in 0..nc {
-        for (sx, subject) in p.subjects.iter().enumerate() {
-            let placed: Minutes = fixed_minutes[c * ns + sx]
-                + st.lessons
-                    .iter()
-                    .filter(|l| l.class == c && l.subj == sx)
-                    .map(|l| l.dur * step * l.weeks.multiplicity())
-                    .sum::<Minutes>();
-            if placed > 0 {
-                st.min_sess[c * ns + sx] = crate::metrics::min_sessions(subject, placed, step);
+    // Un bloc est fixe si l'un de ses cours l'est.
+    let mut bundles: Vec<Vec<usize>> = vec![vec![]; bundle_keys.len()];
+    for (i, l) in st.lessons.iter().enumerate() {
+        if let Some(b) = l.bundle {
+            bundles[b].push(i);
+        }
+    }
+    for b in &bundles {
+        if b.iter().any(|&i| st.lessons[i].pos_fixed) {
+            for &i in b {
+                st.lessons[i].pos_fixed = true;
             }
+        }
+    }
+    // Minimum de séances par enseignement (volume placé constant pendant l'amélioration).
+    for (k, t) in teachings.iter().enumerate() {
+        let Some(subject) = p.subject(t.subject_id) else { continue };
+        let placed: Minutes = fixed_minutes.get(&k).copied().unwrap_or(0)
+            + st.lessons.iter().filter(|l| l.teaching == k).map(|l| l.dur * step * l.weeks.multiplicity()).sum::<Minutes>();
+        if placed > 0 {
+            st.min_sess[k] = crate::metrics::min_sessions(subject, placed, step);
         }
     }
     // Score initial (toutes les clés de la composante).
     let mut all_keys = vec![];
-    for c in 0..nc {
+    for c in 0..np {
         all_keys.push(Key::ClassBalance(c));
-        for sx in 0..ns {
-            all_keys.push(Key::ClassSubject(c, sx));
-        }
         for wv in 0..2 {
             all_keys.push(Key::ClassWeek(c, wv));
             for d in 0..nd {
                 all_keys.push(Key::ClassDay(c, wv, d));
             }
         }
+    }
+    for k in 0..nt {
+        all_keys.push(Key::ClassSubject(k));
     }
     for (i, l) in st.lessons.iter().enumerate() {
         if l.home.is_some() {
@@ -609,12 +694,14 @@ pub(crate) fn optimize(req: OptRequest) -> OptOutput {
         st.total += v;
     }
     let initial = st.total;
-    // Séances de même (classe, matière) : candidates à l'échange ou à la fusion.
-    let mut by_class: Vec<Vec<usize>> = vec![vec![]; nc];
-    let mut by_teaching: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
+    // Séances d'un même public (échanges) et d'un même enseignement (fusions), hors blocs.
+    let mut by_audience: Vec<Vec<usize>> = vec![vec![]; audiences.len()];
+    let mut by_teaching: HashMap<usize, Vec<usize>> = HashMap::new();
     for (i, l) in st.lessons.iter().enumerate() {
-        by_class[l.class].push(i);
-        by_teaching.entry((l.class, l.subj)).or_default().push(i);
+        if l.bundle.is_none() {
+            by_audience[l.audience].push(i);
+            by_teaching.entry(l.teaching).or_default().push(i);
+        }
     }
     type Pos = (bool, usize, u32, u32, WeekPattern);
     let snapshot = |st: &State| -> Vec<Pos> { st.lessons.iter().map(|l| (l.active, l.di, l.start, l.dur, l.weeks)).collect() };
@@ -669,21 +756,96 @@ pub(crate) fn optimize(req: OptRequest) -> OptOutput {
             if !st.lessons[i].active || st.lessons[i].pos_fixed {
                 continue;
             }
+            // Bloc aligné : déplacement de tous ses cours, ensemble.
+            if let Some(b) = st.lessons[i].bundle {
+                let members = bundles[b].clone();
+                let (sx, dur, weeks) = (st.lessons[i].subj, st.lessons[i].dur, st.lessons[i].weeks);
+                let Some(list) = cands.get(&(sx, dur)).filter(|l| !l.is_empty()) else {
+                    continue;
+                };
+                let (d, s0) = list[rng.below(list.len())];
+                if (d, s0) == (st.lessons[i].di, st.lessons[i].start)
+                    || !members.iter().all(|&k| cand_set.contains(&(st.lessons[k].subj, dur, d, s0)))
+                {
+                    continue;
+                }
+                keys.clear();
+                for &k in &members {
+                    st.keys_of(k, &mut keys);
+                }
+                let old: Vec<(Pos, Option<usize>)> = members.iter().map(|&k| (pos_of(&st, k), st.lessons[k].room)).collect();
+                for &k in &members {
+                    st.put(k, false);
+                }
+                let mut placed_ok: Vec<usize> = vec![];
+                let mut ok = true;
+                for &k in &members {
+                    restore(&mut st, k, (true, d, s0, dur, weeks));
+                    if st.fits(k) {
+                        st.put(k, true);
+                        placed_ok.push(k);
+                    } else {
+                        ok = false;
+                        break;
+                    }
+                }
+                let rollback = |st: &mut State, placed_ok: &[usize]| {
+                    for &k in placed_ok {
+                        st.put(k, false);
+                    }
+                    for (&k, (pos, room)) in members.iter().zip(&old) {
+                        restore(st, k, *pos);
+                        st.lessons[k].room = *room;
+                        st.put(k, true);
+                    }
+                };
+                if !ok {
+                    rollback(&mut st, &placed_ok);
+                    continue;
+                }
+                for &k in &members {
+                    st.keys_of(k, &mut keys);
+                }
+                keys.sort_by_key(key_order);
+                keys.dedup();
+                let mut old_sum = 0u64;
+                let mut new_vals: Vec<u64> = Vec::with_capacity(keys.len());
+                for k in &keys {
+                    old_sum += st.cache[k];
+                    new_vals.push(st.eval(*k));
+                }
+                let delta = new_vals.iter().sum::<u64>() as i64 - old_sum as i64;
+                if delta <= 0 || rng.unit() < (-(delta as f64) / temp).exp() {
+                    for (k, v) in keys.iter().zip(new_vals) {
+                        st.cache.insert(*k, v);
+                    }
+                    st.total = (st.total as i64 + delta) as u64;
+                    if st.total < best {
+                        best = st.total;
+                        best_pos = snapshot(&st);
+                        best_rooms = rooms_of(&st);
+                        improvements += 1;
+                    }
+                } else {
+                    rollback(&mut st, &placed_ok);
+                }
+                continue;
+            }
             // Mouvement : 60 % déplacement, 30 % échange, 10 % fusion de deux séances.
             let kind = rng.below(10);
-            let (c, sx, dur, weeks) = {
+            let (aud, tk, sx, dur, weeks) = {
                 let l = &st.lessons[i];
-                (l.class, l.subj, l.dur, l.weeks)
+                (l.audience, l.teaching, l.subj, l.dur, l.weeks)
             };
             let partner = if kind < 6 {
                 None
             } else if kind < 9 {
-                let list = &by_class[c];
+                let list = &by_audience[aud];
                 let j = list[rng.below(list.len())];
                 let b = &st.lessons[j];
                 (j != i && b.active && !b.pos_fixed && b.dur == dur && b.weeks == weeks && b.subj != sx).then_some(j)
             } else {
-                let list = &by_teaching[&(c, sx)];
+                let list = &by_teaching[&tk];
                 let j = list[rng.below(list.len())];
                 let b = &st.lessons[j];
                 (j != i
@@ -782,14 +944,7 @@ pub(crate) fn optimize(req: OptRequest) -> OptOutput {
             if let Some(j) = partner {
                 st.keys_of(j, &mut keys);
             }
-            keys.sort_by_key(|k| match *k {
-                Key::ClassDay(a, b, c) => (0, a, b, c),
-                Key::TeacherDay(a, b, c) => (1, a, b, c),
-                Key::ClassWeek(a, b) => (2, a, b, 0),
-                Key::ClassSubject(a, b) => (3, a, b, 0),
-                Key::ClassBalance(a) => (4, a, 0, 0),
-                Key::HomeRoom(a) => (5, a, 0, 0),
-            });
+            keys.sort_by_key(key_order);
             keys.dedup();
             let mut old_sum = 0u64;
             let mut new_vals: Vec<u64> = Vec::with_capacity(keys.len());
@@ -826,9 +981,34 @@ pub(crate) fn optimize(req: OptRequest) -> OptOutput {
         .zip(best_pos)
         .zip(best_rooms)
         .filter(|((_, pos), _)| pos.0)
-        .map(|((l, (_, di, start, dur, weeks)), room)| {
-            (l.class_id, l.subject_id, days[di].0, start * step, dur * step, weeks, room.map(|r| room_ids[r]), l.origin)
+        .map(|((l, (_, di, start, dur, weeks)), room)| PlacedLesson {
+            day: days[di].0,
+            start: start * step,
+            duration: dur * step,
+            weeks,
+            room_id: room.map(|r| room_ids[r]),
+            ..l.src.clone()
         })
         .collect();
     OptOutput { placed, initial, best, iterations, improvements, stop }
+}
+
+fn key_order(k: &Key) -> (u8, usize, usize, usize) {
+    match *k {
+        Key::ClassDay(a, b, c) => (0, a, b, c),
+        Key::TeacherDay(a, b, c) => (1, a, b, c),
+        Key::ClassWeek(a, b) => (2, a, b, 0),
+        Key::ClassSubject(a) => (3, a, 0, 0),
+        Key::ClassBalance(a) => (4, a, 0, 0),
+        Key::HomeRoom(a) => (5, a, 0, 0),
+    }
+}
+
+impl PlacedLesson {
+    pub(crate) fn audience(&self) -> Audience {
+        match self.group_id {
+            Some(g) => Audience::Group(g),
+            None => Audience::Class(self.class_id),
+        }
+    }
 }
