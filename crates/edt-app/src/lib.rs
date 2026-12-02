@@ -338,6 +338,30 @@ impl AppService {
         Ok(self.set_open(p))
     }
 
+    /// Année scolaire par défaut d'après la date du jour (septembre → année suivante).
+    fn default_school_year() -> String {
+        let days = (edt_store::now_secs() / 86_400) as i64;
+        // Conversion jours → date civile (algorithme de Howard Hinnant).
+        let z = days + 719_468;
+        let era = z.div_euclid(146_097);
+        let doe = z - era * 146_097;
+        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let month = if mp < 10 { mp + 3 } else { mp - 9 };
+        let year = yoe + era * 400 + i64::from(month <= 2);
+        let start = if month >= 8 { year } else { year - 1 };
+        format!("{start}-{}", start + 1)
+    }
+
+    /// Parcours simplifié : crée en une seule opération le projet, ses classes, ses
+    /// professeurs (avec leur salle personnelle) et une première répartition.
+    pub fn create_simple_project(&self, name: &str, counts: [u32; 4]) -> ApiResult<StateView> {
+        let (p, _) = edt_core::staffing::simple_project(self.new_project_id(), name, &Self::default_school_year(), counts)?;
+        self.save_project(&p)?;
+        Ok(self.set_open(p))
+    }
+
     /// Crée le projet de démonstration (une classe par niveau, professeurs partagés) avec un
     /// emploi du temps généré en mode « avec professeurs ».
     pub fn create_demo_project(&self) -> ApiResult<StateView> {
@@ -610,6 +634,156 @@ impl AppService {
                 }
                 let p: P = param(params)?;
                 Ok(json!(self.create_project(&p.input)?))
+            }
+            // Parcours simplifié
+            "simple_setup_preview" => {
+                #[derive(Deserialize)]
+                struct P {
+                    name: String,
+                    counts: [u32; 4],
+                }
+                let p: P = param(params)?;
+                Ok(json!(edt_core::staffing::simple_preview(&p.name, &Self::default_school_year(), p.counts)?))
+            }
+            "create_simple_project" => {
+                #[derive(Deserialize)]
+                struct P {
+                    name: String,
+                    counts: [u32; 4],
+                }
+                let p: P = param(params)?;
+                Ok(json!(self.create_simple_project(&p.name, p.counts)?))
+            }
+            "staffing_report" => {
+                let guard = lock(&self.open);
+                let o = guard.as_ref().ok_or_else(no_project)?;
+                Ok(json!(edt_core::staffing::staffing_report(&o.project)))
+            }
+            "plan_staffing" => {
+                #[derive(Deserialize)]
+                struct P {
+                    #[serde(default)]
+                    options: edt_core::staffing::PlanOptions,
+                }
+                let p: P = param(params)?;
+                let guard = lock(&self.open);
+                let o = guard.as_ref().ok_or_else(no_project)?;
+                Ok(json!(edt_core::staffing::plan_staffing(&o.project, &p.options)))
+            }
+            "recompute_staffing" => {
+                #[derive(Deserialize)]
+                struct P {
+                    #[serde(default)]
+                    options: edt_core::staffing::PlanOptions,
+                }
+                let p: P = param(params)?;
+                self.state_json("Recalcul de la répartition", |pr| edt_core::staffing::recompute(pr, &p.options).map(|_| ()))
+            }
+            "set_assignment_fixed" => {
+                #[derive(Deserialize)]
+                struct P {
+                    class_id: u32,
+                    subject_id: u32,
+                    fixed: bool,
+                }
+                let p: P = param(params)?;
+                let label = if p.fixed { "Affectation fixée" } else { "Affectation libérée" };
+                self.state_json(label, |pr| edt_core::staffing::set_assignment_fixed(pr, p.class_id, p.subject_id, p.fixed))
+            }
+            "assign_teaching" => {
+                // Attribue (ou retire) un enseignement de classe et le fixe : un recalcul
+                // ne le modifiera pas.
+                #[derive(Deserialize)]
+                struct P {
+                    class_id: u32,
+                    subject_id: u32,
+                    teacher_id: Option<u32>,
+                }
+                let p: P = param(params)?;
+                self.state_json("Attribution d'une classe", |pr| {
+                    ops::set_assignment(pr, p.class_id, p.subject_id, p.teacher_id)?;
+                    edt_core::staffing::set_assignment_fixed(pr, p.class_id, p.subject_id, p.teacher_id.is_some())
+                })
+            }
+            "set_level_wishes" => {
+                #[derive(Deserialize)]
+                struct P {
+                    teacher_id: u32,
+                    wishes: std::collections::BTreeMap<Level, u32>,
+                }
+                let p: P = param(params)?;
+                self.state_json("Souhait de répartition", |pr| edt_core::staffing::set_level_wishes(pr, p.teacher_id, p.wishes))
+            }
+            "add_subject_teacher" => {
+                #[derive(Deserialize)]
+                struct P {
+                    subject_id: u32,
+                }
+                let p: P = param(params)?;
+                self.state_json("Ajout d'un professeur", |pr| edt_core::staffing::add_subject_teacher(pr, p.subject_id).map(|_| ()))
+            }
+            "rename_teacher_room" => {
+                #[derive(Deserialize)]
+                struct P {
+                    teacher_id: u32,
+                    name: String,
+                    room_name: Option<String>,
+                }
+                let p: P = param(params)?;
+                self.state_json("Renommage d'un professeur", |pr| {
+                    edt_core::staffing::rename_teacher_and_room(pr, p.teacher_id, &p.name, p.room_name.as_deref())
+                })
+            }
+            "delete_teacher_reassign" => {
+                #[derive(Deserialize)]
+                struct P {
+                    teacher_id: u32,
+                    to: Option<u32>,
+                }
+                let p: P = param(params)?;
+                self.state_json("Suppression d'un professeur (réattribution)", |pr| {
+                    edt_core::staffing::delete_teacher_reassign(pr, p.teacher_id, p.to).map(|_| ())
+                })
+            }
+            "class_count_preview" => {
+                #[derive(Deserialize)]
+                struct P {
+                    counts: [u32; 4],
+                }
+                let p: P = param(params)?;
+                let guard = lock(&self.open);
+                let o = guard.as_ref().ok_or_else(no_project)?;
+                Ok(json!(edt_core::staffing::class_count_preview(&o.project, p.counts)))
+            }
+            "apply_class_counts" => {
+                #[derive(Deserialize)]
+                struct P {
+                    counts: [u32; 4],
+                    #[serde(default)]
+                    confirm: bool,
+                }
+                let p: P = param(params)?;
+                self.state_json("Modification du nombre de classes", |pr| {
+                    edt_core::staffing::apply_class_counts(pr, p.counts, p.confirm).map(|_| ())
+                })
+            }
+            "set_staffing_settings" => {
+                #[derive(Deserialize)]
+                struct P {
+                    min_weekly: u32,
+                    max_weekly: u32,
+                }
+                let p: P = param(params)?;
+                self.state_json("Plage de service", |pr| {
+                    if p.min_weekly == 0 || p.max_weekly < p.min_weekly || p.max_weekly > 40 * 60 {
+                        return Err(Refusal::new(
+                            codes::SAISIE_INVALIDE,
+                            "La plage de service doit aller d'un minimum positif à un maximum supérieur ou égal (40h au plus).",
+                        ));
+                    }
+                    pr.settings.staffing = StaffingSettings { min_weekly: p.min_weekly, max_weekly: p.max_weekly };
+                    Ok(())
+                })
             }
             "create_demo_project" => Ok(json!(self.create_demo_project()?)),
             "create_demo_rooms_project" => Ok(json!(self.create_demo_rooms_project()?)),
@@ -1421,6 +1595,48 @@ mod tests {
         assert_eq!(s2.report.error_count, 0);
         svc.undo().unwrap();
         assert_eq!(svc.state().unwrap().project.lessons.len(), n);
+    }
+
+    #[test]
+    fn parcours_simplifie_par_le_repartiteur() {
+        let svc = AppService::in_memory().unwrap();
+        let pv = svc.dispatch("simple_setup_preview", json!({"name": "Collège Simple", "counts": [2, 0, 2, 0]})).unwrap();
+        assert_eq!(pv["class_names"].as_array().unwrap().len(), 4);
+        assert!(svc.state().is_none(), "l'aperçu n'ouvre aucun projet");
+        assert_eq!(svc.list_projects().unwrap().len(), 0, "rien n'est créé par l'aperçu");
+        let st = svc.dispatch("create_simple_project", json!({"name": "Collège Simple", "counts": [2, 0, 2, 0]})).unwrap();
+        let pid = st["project"]["id"].as_str().unwrap().to_string();
+        assert_eq!(svc.list_projects().unwrap().len(), 1, "créé et enregistré en une opération");
+        let s0 = svc.state().unwrap();
+        assert!(!s0.history.can_undo);
+        assert!(s0.project.school_year.contains('-'));
+        let rep = svc.dispatch("staffing_report", Value::Null).unwrap();
+        assert_eq!(rep["teachings_assigned"], rep["teachings_total"]);
+        // Attribuer 6A en mathématiques à un nouveau professeur, puis recalculer : l'attribution reste.
+        let math = s0.project.subjects.iter().find(|s| s.short_name == "MATH").unwrap().id;
+        let c6a = s0.project.classes[0].id;
+        svc.dispatch("add_subject_teacher", json!({"subject_id": math})).unwrap();
+        let t2 = svc.state().unwrap().project.teachers.iter().find(|t| t.name == "Mathématiques 2").unwrap().id;
+        svc.dispatch("assign_teaching", json!({"class_id": c6a, "subject_id": math, "teacher_id": t2})).unwrap();
+        let plan = svc.dispatch("plan_staffing", json!({"options": {"keep_existing": false}})).unwrap();
+        assert!(plan["changes"].as_array().unwrap().iter().all(|c| c["audience"]["id"] != json!(c6a) || c["subject_id"] != json!(math)));
+        svc.dispatch("recompute_staffing", json!({"options": {"keep_existing": false}})).unwrap();
+        assert_eq!(svc.state().unwrap().project.assigned_teacher(c6a, math), Some(t2));
+        // Nombre de classes : aperçu puis application, une seule action annulable.
+        let cpv = svc.dispatch("class_count_preview", json!({"counts": [3, 0, 2, 0]})).unwrap();
+        assert_eq!(cpv["added"], json!(["6C"]));
+        let n = svc.state().unwrap().project.classes.len();
+        svc.dispatch("apply_class_counts", json!({"counts": [3, 0, 2, 0]})).unwrap();
+        let s2 = svc.state().unwrap();
+        assert_eq!(s2.project.classes.len(), n + 1);
+        assert_eq!(s2.history.undo_label.as_deref(), Some("Modification du nombre de classes"));
+        svc.undo().unwrap();
+        assert_eq!(svc.state().unwrap().project.classes.len(), n);
+        svc.redo().unwrap();
+        svc.save().unwrap();
+        svc.dispatch("close_project", Value::Null).unwrap();
+        let reopened = svc.open_project(&pid).unwrap();
+        assert_eq!(reopened.project, s2.project);
     }
 
     #[test]
