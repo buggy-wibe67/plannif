@@ -95,7 +95,6 @@ pub(crate) struct OptOutput {
 }
 
 struct Mv {
-    src: PlacedLesson,
     active: bool,
     /// Populations élémentaires (indices) du public du cours.
     pops: std::rc::Rc<Vec<usize>>,
@@ -612,7 +611,6 @@ pub(crate) fn optimize(req: OptRequest) -> OptOutput {
             }
         };
         st.lessons.push(Mv {
-            src: pl.clone(),
             origin: pl.origin,
             pos_fixed,
             home,
@@ -975,8 +973,8 @@ pub(crate) fn optimize(req: OptRequest) -> OptOutput {
             }
         }
     };
-    let placed = st
-        .lessons
+    let placed = req
+        .placed
         .iter()
         .zip(best_pos)
         .zip(best_rooms)
@@ -987,7 +985,7 @@ pub(crate) fn optimize(req: OptRequest) -> OptOutput {
             duration: dur * step,
             weeks,
             room_id: room.map(|r| room_ids[r]),
-            ..l.src.clone()
+            ..l.clone()
         })
         .collect();
     OptOutput { placed, initial, best, iterations, improvements, stop }

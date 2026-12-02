@@ -333,11 +333,13 @@ struct Unit {
     /// Membres incompatibles entre eux (élèves ou professeur communs) : aucune position
     /// n'est possible (l'épuisement est alors une preuve).
     impossible: bool,
+    /// Un cours au moins doit recevoir une salle (calculé à la construction).
+    rooms_needed: bool,
 }
 
 impl Unit {
     fn needs_room(&self) -> bool {
-        self.members.iter().any(|m| m.needs_room)
+        self.rooms_needed
     }
 }
 
@@ -523,8 +525,17 @@ impl<'a> Search<'a> {
     }
 
     fn first_rooms(&self, u: usize, ci: usize, pat: Pat) -> Option<[u16; MAXM]> {
-        let mut out = vec![];
         let c = self.units[u].cands[ci];
+        // Chemin rapide (cas courant) : un seul cours, première salle libre.
+        if self.units[u].members.len() == 1 {
+            let m = &self.units[u].members[0];
+            let mut rooms = [NO_ROOM; MAXM];
+            if m.needs_room {
+                rooms[0] = m.rooms.iter().copied().find(|&r| self.room_free(r, &c, pat))? as u16;
+            }
+            return Some(rooms);
+        }
+        let mut out = vec![];
         self.room_combos(u, &c, pat, 0, &mut [NO_ROOM; MAXM], &mut out, 1);
         out.pop()
     }
@@ -1166,7 +1177,8 @@ fn build_search<'a>(
         let coin = (contrib / step) as usize;
         let reach = (0..=(remaining / step) as usize).map(|k| coin > 0 && k % coin == 0).collect();
         let bad = impossible(&members) || members.len() > MAXM;
-        units.push(Unit { members, remaining, cands, reach, only_pat: Some(pat), align: Some(a.id), impossible: bad });
+        let rooms_needed = members.iter().any(|m| m.needs_room);
+        units.push(Unit { members, remaining, cands, reach, only_pat: Some(pat), align: Some(a.id), impossible: bad, rooms_needed });
     }
     // Enseignements : volume libre = attendu − cours conservés ou replacés − séances
     // alignées restantes.
@@ -1203,7 +1215,8 @@ fn build_search<'a>(
         }
         let coins: Vec<usize> = rules.iter().map(|r| (r.minutes / step) as usize).collect();
         let reach = reach_for(remaining, &coins);
-        units.push(Unit { members: vec![m], remaining, cands, reach, only_pat: None, align: None, impossible: false });
+        let rooms_needed = m.needs_room;
+        units.push(Unit { members: vec![m], remaining, cands, reach, only_pat: None, align: None, impossible: false, rooms_needed });
     }
     // Cours existants replacés : une unité par cours (ou par séance alignée), même durée
     // et même occurrence.
@@ -1235,7 +1248,17 @@ fn build_search<'a>(
         reach[0] = true;
         let _ = &teachers;
         let bad = impossible(&members) || members.len() > MAXM;
-        units.push(Unit { members, remaining, cands, reach, only_pat: Some(Pat::of(l.weeks)), align: l.align_id, impossible: bad });
+        let rooms_needed = members.iter().any(|m| m.needs_room);
+        units.push(Unit {
+            members,
+            remaining,
+            cands,
+            reach,
+            only_pat: Some(Pat::of(l.weeks)),
+            align: l.align_id,
+            impossible: bad,
+            rooms_needed,
+        });
     }
 
     let mut room_units = vec![vec![]; room_ids.len()];

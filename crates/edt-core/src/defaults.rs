@@ -480,7 +480,11 @@ pub fn groups_project(id: String, pairs: u32) -> Project {
     }
     rooms.push(room("Salle d'arts plastiques".into(), "ARTS".into(), RoomKind::Arts, Some(30)));
     rooms.push(room("Salle de musique".into(), "MUS".into(), RoomKind::Music, Some(30)));
-    rooms.push(room("Gymnase".into(), "GYM".into(), RoomKind::Sports, None));
+    // Un gymnase pour 4 paires de classes au plus (3h d'EPS par classe et par semaine).
+    for n in 1..=pairs.div_ceil(4) {
+        let (name, short) = if n == 1 { ("Gymnase".to_string(), "GYM".to_string()) } else { (format!("Gymnase {n}"), format!("GYM{n}")) };
+        rooms.push(room(name, short, RoomKind::Sports, None));
+    }
     for mut r in rooms {
         r.id = p.alloc_id();
         p.rooms.push(r);
