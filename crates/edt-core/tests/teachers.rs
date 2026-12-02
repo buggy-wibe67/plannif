@@ -37,7 +37,7 @@ pub fn setup() -> (Project, [u32; 3], u32, u32, u32, u32) {
 }
 
 pub fn draft(class_id: u32, subject_id: u32, day: u8, start: u32, duration: u32, weeks: WeekPattern) -> LessonDraft {
-    LessonDraft { class_id, subject_id, day, start, duration, weeks, locked: false, room_id: None, room_fixed: false }
+    LessonDraft { class_id, subject_id, day, start, duration, weeks, locked: false, room_id: None, room_fixed: false, group_id: None }
 }
 
 #[test]
@@ -114,6 +114,8 @@ fn conflit_d_un_professeur_entre_deux_classes() {
         locked: false,
         room_id: None,
         room_fixed: false,
+        group_id: None,
+        align_id: None,
     });
     assert!(validate(&q).issues.iter().any(|i| i.code == codes::PROF_CHEVAUCHEMENT && i.teacher_ids.len() == 1));
 }

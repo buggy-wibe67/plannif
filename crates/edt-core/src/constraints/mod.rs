@@ -5,6 +5,7 @@
 //! l'application (édition manuelle, vérification des résultats générés, écran de
 //! validation) l'utilise automatiquement.
 
+mod groups;
 mod hard;
 mod rooms;
 mod soft;
@@ -36,8 +37,16 @@ pub struct Context<'a> {
     pub subjects: HashMap<u32, &'a Subject>,
     pub classes: HashMap<u32, &'a Class>,
     pub teachers: HashMap<u32, &'a Teacher>,
-    /// Cours par classe, triés par (jour, début).
+    /// Cours de la classe entière, par classe, triés par (jour, début).
     pub by_class: BTreeMap<u32, Vec<&'a Lesson>>,
+    /// Cours suivis par chaque population élémentaire (V2.3 : classe entière et groupes
+    /// qui la contiennent), triés par (jour, début). Une classe non découpée est une
+    /// population (même clé que la classe).
+    pub by_pop: BTreeMap<u32, Vec<&'a Lesson>>,
+    /// Populations de chaque cours.
+    pub pops_of: HashMap<u32, Vec<u32>>,
+    /// Classe de chaque population.
+    pub pop_class: HashMap<u32, u32>,
 }
 
 impl<'a> Context<'a> {
@@ -46,16 +55,30 @@ impl<'a> Context<'a> {
         let classes = project.classes.iter().map(|c| (c.id, c)).collect();
         let teachers = project.teachers.iter().map(|t| (t.id, t)).collect();
         let mut by_class: BTreeMap<u32, Vec<&Lesson>> = BTreeMap::new();
+        let mut by_pop: BTreeMap<u32, Vec<&Lesson>> = BTreeMap::new();
+        let mut pop_class = HashMap::new();
         for c in &project.classes {
             by_class.insert(c.id, vec![]);
+            for p in project.class_pops(c.id) {
+                by_pop.insert(p, vec![]);
+                pop_class.insert(p, c.id);
+            }
         }
+        let mut pops_of = HashMap::new();
         for l in &project.lessons {
-            by_class.entry(l.class_id).or_default().push(l);
+            if l.group_id.is_none() {
+                by_class.entry(l.class_id).or_default().push(l);
+            }
+            let pops = project.lesson_pops(l);
+            for &p in &pops {
+                by_pop.entry(p).or_default().push(l);
+            }
+            pops_of.insert(l.id, pops);
         }
-        for v in by_class.values_mut() {
+        for v in by_class.values_mut().chain(by_pop.values_mut()) {
             v.sort_by_key(|l| (l.day, l.start, l.id));
         }
-        Context { project, subjects, classes, teachers, by_class }
+        Context { project, subjects, classes, teachers, by_class, by_pop, pops_of, pop_class }
     }
 
     pub fn class_name(&self, id: u32) -> String {
@@ -70,12 +93,67 @@ impl<'a> Context<'a> {
         self.subjects.get(&id).map(|s| s.name.clone()).unwrap_or_else(|| format!("#{id}"))
     }
 
-    /// Cours d'une classe actifs un jour donné d'une semaine donnée.
+    /// Nom du public d'un cours (classe ou groupe).
+    pub fn audience_name(&self, l: &Lesson) -> String {
+        self.project.audience_name(l.audience())
+    }
+
+    /// Classes concernées par un cours.
+    pub fn lesson_classes(&self, l: &Lesson) -> Vec<u32> {
+        let mut v: Vec<u32> = self.pops(l).iter().filter_map(|p| self.pop_class.get(p).copied()).collect();
+        if v.is_empty() {
+            v.push(l.class_id);
+        }
+        v.sort_unstable();
+        v.dedup();
+        v
+    }
+
+    pub fn pops(&self, l: &Lesson) -> &[u32] {
+        self.pops_of.get(&l.id).map(|v| v.as_slice()).unwrap_or(&[])
+    }
+
+    /// Deux cours ont-ils au moins une population commune ?
+    pub fn share_pops(&self, a: &Lesson, b: &Lesson) -> bool {
+        let pb = self.pops(b);
+        self.pops(a).iter().any(|p| pb.contains(p))
+    }
+
+    /// Libellé d'un ensemble de populations : nom de la classe quand toutes ses
+    /// populations sont présentes, sinon noms des populations.
+    pub fn pops_label(&self, keys: &[u32]) -> String {
+        let mut parts = vec![];
+        for c in &self.project.classes {
+            let all = self.project.class_pops(c.id);
+            let mine: Vec<u32> = all.iter().copied().filter(|p| keys.contains(p)).collect();
+            if mine.is_empty() {
+                continue;
+            }
+            if mine.len() == all.len() {
+                parts.push(c.name.clone());
+            } else {
+                parts.extend(mine.iter().map(|&p| self.project.pop_name(p)));
+            }
+        }
+        parts.join(", ")
+    }
+
+    /// Nom d'une population (le nom de la classe si elle n'est pas découpée).
+    pub fn pop_name(&self, key: u32) -> String {
+        self.project.pop_name(key)
+    }
+
+    /// Cours d'une classe entière actifs un jour donné d'une semaine donnée.
     pub fn day_lessons(&self, class_id: u32, day: u8, week: Week) -> Vec<&'a Lesson> {
         self.by_class
             .get(&class_id)
             .map(|v| v.iter().copied().filter(|l| l.day == day && l.weeks.includes(week)).collect())
             .unwrap_or_default()
+    }
+
+    /// Cours suivis par une population un jour donné d'une semaine donnée.
+    pub fn pop_day_lessons(&self, pop: u32, day: u8, week: Week) -> Vec<&'a Lesson> {
+        self.by_pop.get(&pop).map(|v| v.iter().copied().filter(|l| l.day == day && l.weeks.includes(week)).collect()).unwrap_or_default()
     }
 
     pub fn step(&self) -> Minutes {
@@ -110,6 +188,8 @@ pub fn registry() -> Vec<Box<dyn Constraint>> {
         Box::new(hard::NoOverlap),
         Box::new(hard::Lunch),
         Box::new(hard::Volumes),
+        Box::new(groups::GroupIntegrity),
+        Box::new(groups::Alignments),
         Box::new(teachers::Assignments),
         Box::new(teachers::TeacherOverlap),
         Box::new(teachers::TeacherAvailability),
@@ -120,6 +200,7 @@ pub fn registry() -> Vec<Box<dyn Constraint>> {
         Box::new(soft::WeekBalance),
         Box::new(soft::SubjectSpread),
         Box::new(soft::SpreadDays),
+        Box::new(groups::PopulationVolumes),
     ]
 }
 

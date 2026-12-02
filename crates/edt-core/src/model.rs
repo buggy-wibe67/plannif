@@ -457,11 +457,108 @@ impl Teacher {
     }
 }
 
+// ------------------------------------------------------------------ groupes (V2.3)
+
+/// Population élémentaire d'une classe (V2.3) : partie **disjointe** des élèves d'une
+/// classe, sans données nominatives. Les populations d'une classe forment une partition
+/// de la classe : deux populations différentes n'ont aucun élève commun, et la classe
+/// entière est la réunion de ses populations.
+///
+/// Une classe sans population déclarée est **non découpée** : elle forme à elle seule
+/// une population, identifiée par l'identifiant de la classe (les identifiants étant
+/// uniques dans le projet, il n'y a pas de confusion possible). C'est le cas de toutes
+/// les classes des projets antérieurs à la V2.3.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Population {
+    pub id: u32,
+    pub class_id: u32,
+    pub name: String,
+    /// Effectif ; inconnu si absent (jamais assimilé à zéro).
+    #[serde(default)]
+    pub headcount: Option<u32>,
+}
+
+/// Enseignement d'un groupe : volume, professeur, salles autorisées.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupTeaching {
+    /// Volume hebdomadaire moyen reçu par chaque élève du groupe.
+    pub weekly: Minutes,
+    #[serde(default)]
+    pub teacher_id: Option<u32>,
+    /// Salles autorisées (vide = pas de restriction propre).
+    #[serde(default)]
+    pub allowed_rooms: Vec<u32>,
+}
+
+/// Groupe d'élèves (V2.3) : réunion de populations élémentaires, d'une ou de plusieurs
+/// classes. Deux groupes partagent des élèves si et seulement si leurs populations se
+/// recoupent (jamais déduit des noms). La composition d'un groupe n'impose aucun
+/// alignement horaire.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Group {
+    pub id: u32,
+    pub name: String,
+    pub short_name: String,
+    /// Clés de population : identifiant d'une population, ou identifiant d'une classe non
+    /// découpée (toute la classe).
+    pub population_ids: Vec<u32>,
+    /// Enseignements du groupe : matière -> volume, professeur, salles.
+    #[serde(default)]
+    pub teachings: BTreeMap<u32, GroupTeaching>,
+}
+
+/// Public d'un cours ou d'un enseignement : une classe entière ou un groupe.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "id", rename_all = "snake_case")]
+pub enum Audience {
+    Class(u32),
+    Group(u32),
+}
+
+/// Enseignement : un public et une matière.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct TeachingRef {
+    pub audience: Audience,
+    pub subject_id: u32,
+}
+
+/// Alignement (V2.3) : des séances de plusieurs enseignements qui doivent avoir le même
+/// jour, la même heure de début, la même durée et les mêmes semaines (barrette,
+/// dédoublement). Chacune des `sessions` séances alignées comprend exactement un cours de
+/// chaque enseignement membre. Les publics des membres doivent être disjoints et leurs
+/// professeurs distincts.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Alignment {
+    pub id: u32,
+    pub name: String,
+    pub members: Vec<TeachingRef>,
+    pub duration: Minutes,
+    pub weeks: WeekPattern,
+    /// Nombre de séances alignées sur le cycle (une séance « toutes les semaines » compte
+    /// une fois mais occupe les deux semaines).
+    pub sessions: u32,
+}
+
+impl Alignment {
+    /// Volume de chaque membre consommé par l'alignement sur le cycle.
+    pub fn cycle_minutes(&self) -> Minutes {
+        self.sessions * self.duration * self.weeks.multiplicity()
+    }
+}
+
 /// Cours placé dans l'emploi du temps d'une classe.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Lesson {
     pub id: u32,
+    /// Classe du cours. Pour un cours de groupe : première classe du groupe (classe de
+    /// rattachement, pour l'affichage) ; le public réel est donné par `group_id`.
     pub class_id: u32,
+    /// Groupe (V2.3) : absent = classe entière.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_id: Option<u32>,
+    /// Alignement auquel appartient la séance (V2.3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub align_id: Option<u32>,
     pub subject_id: u32,
     /// 0 = lundi.
     pub day: u8,
@@ -484,12 +581,29 @@ impl Lesson {
         self.start + self.duration
     }
 
-    /// Même classe, même jour, horaires qui se chevauchent et au moins une semaine commune.
-    pub fn conflicts_with(&self, other: &Lesson) -> bool {
-        self.class_id == other.class_id
-            && self.day == other.day
+    /// Même jour, horaires qui se chevauchent et au moins une semaine commune (sans
+    /// considération de public ni de ressource).
+    pub fn overlaps_in_time(&self, other: &Lesson) -> bool {
+        self.day == other.day
             && self.weeks.intersects(other.weeks)
             && crate::time::overlaps(self.start, self.end(), other.start, other.end())
+    }
+
+    pub fn audience(&self) -> Audience {
+        match self.group_id {
+            Some(g) => Audience::Group(g),
+            None => Audience::Class(self.class_id),
+        }
+    }
+
+    pub fn teaching(&self) -> TeachingRef {
+        TeachingRef { audience: self.audience(), subject_id: self.subject_id }
+    }
+
+    /// Position d'une séance alignée : les cours d'une même séance alignée partagent
+    /// l'alignement, le jour, le début, la durée et l'occurrence.
+    pub fn align_slot(&self) -> Option<(u32, u8, Minutes, Minutes, WeekPattern)> {
+        self.align_id.map(|a| (a, self.day, self.start, self.duration, self.weeks))
     }
 }
 
@@ -509,6 +623,15 @@ pub struct Project {
     /// Salles (absentes des projets antérieurs à la V2.2 : liste vide).
     #[serde(default)]
     pub rooms: Vec<Room>,
+    /// Populations élémentaires des classes découpées (V2.3).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub populations: Vec<Population>,
+    /// Groupes d'élèves (V2.3).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<Group>,
+    /// Alignements de séances (V2.3).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alignments: Vec<Alignment>,
     /// Prochain identifiant libre (classes, matières, cours).
     pub next_id: u32,
 }
@@ -530,6 +653,9 @@ impl Project {
             .chain(self.lessons.iter().map(|l| l.id))
             .chain(self.teachers.iter().map(|t| t.id))
             .chain(self.rooms.iter().map(|r| r.id))
+            .chain(self.populations.iter().map(|p| p.id))
+            .chain(self.groups.iter().map(|g| g.id))
+            .chain(self.alignments.iter().map(|a| a.id))
             .max()
             .unwrap_or(0);
         if self.next_id <= max {
@@ -548,11 +674,30 @@ impl Project {
     /// Salles autorisées pour l'enseignement (classe, matière) : actives, de type compatible
     /// et dans la liste propre à la classe si elle existe.
     pub fn compatible_rooms(&self, class_id: u32, subject_id: u32) -> Vec<&Room> {
+        self.compatible_rooms_for(Audience::Class(class_id), subject_id)
+    }
+
+    /// Salles autorisées pour un enseignement (public, matière).
+    pub fn compatible_rooms_for(&self, audience: Audience, subject_id: u32) -> Vec<&Room> {
         let kinds = self.subject(subject_id).map(|s| s.room_kinds.clone()).unwrap_or_default();
-        let only = self.class(class_id).and_then(|c| c.allowed_rooms.get(&subject_id)).filter(|v| !v.is_empty());
+        let only: Option<Vec<u32>> = match audience {
+            Audience::Class(c) => self.class(c).and_then(|c| c.allowed_rooms.get(&subject_id)).cloned(),
+            Audience::Group(g) => self.group(g).and_then(|g| g.teachings.get(&subject_id)).map(|t| t.allowed_rooms.clone()),
+        }
+        .filter(|v| !v.is_empty());
         self.rooms
             .iter()
-            .filter(|r| r.active && (kinds.is_empty() || kinds.contains(&r.kind)) && only.is_none_or(|v| v.contains(&r.id)))
+            .filter(|r| r.active && (kinds.is_empty() || kinds.contains(&r.kind)) && only.as_ref().is_none_or(|v| v.contains(&r.id)))
+            .collect()
+    }
+
+    /// Salles compatibles et assez grandes (capacité bloquante seulement si effectif et
+    /// capacité sont connus).
+    pub fn fitting_rooms(&self, audience: Audience, subject_id: u32) -> Vec<&Room> {
+        let n = self.audience_headcount(audience);
+        self.compatible_rooms_for(audience, subject_id)
+            .into_iter()
+            .filter(|r| !matches!((r.capacity, n), (Some(cap), Some(n)) if n > cap))
             .collect()
     }
 
@@ -560,12 +705,12 @@ impl Project {
     /// type requis, autorisée pour la classe, de capacité suffisante). Une salle
     /// attitrée incompatible n'est jamais visée : les contraintes priment.
     pub fn home_room_for(&self, class_id: u32, subject_id: u32) -> Option<u32> {
-        let home = self.assigned_teacher(class_id, subject_id).and_then(|t| self.teacher(t)).and_then(|t| t.home_room)?;
-        let headcount = self.class(class_id).and_then(|c| c.headcount);
-        self.compatible_rooms(class_id, subject_id)
-            .into_iter()
-            .find(|r| r.id == home && !matches!((r.capacity, headcount), (Some(cap), Some(n)) if n > cap))
-            .map(|r| r.id)
+        self.home_room_for_audience(Audience::Class(class_id), subject_id)
+    }
+
+    pub fn home_room_for_audience(&self, audience: Audience, subject_id: u32) -> Option<u32> {
+        let home = self.teaching_teacher(audience, subject_id).and_then(|t| self.teacher(t)).and_then(|t| t.home_room)?;
+        self.fitting_rooms(audience, subject_id).into_iter().find(|r| r.id == home).map(|r| r.id)
     }
 
     pub fn teacher(&self, id: u32) -> Option<&Teacher> {
@@ -577,9 +722,222 @@ impl Project {
         self.class(class_id).and_then(|c| c.assignments.get(&subject_id).copied())
     }
 
-    /// Professeur d'un cours (déduit de l'affectation de sa classe et de sa matière).
+    /// Professeur d'un enseignement (classe entière : affectation de la classe ; groupe :
+    /// professeur de l'enseignement du groupe).
+    pub fn teaching_teacher(&self, audience: Audience, subject_id: u32) -> Option<u32> {
+        match audience {
+            Audience::Class(c) => self.assigned_teacher(c, subject_id),
+            Audience::Group(g) => self.group(g).and_then(|g| g.teachings.get(&subject_id)).and_then(|t| t.teacher_id),
+        }
+    }
+
+    /// Professeur d'un cours (déduit de l'affectation de son enseignement).
     pub fn lesson_teacher(&self, lesson: &Lesson) -> Option<u32> {
-        self.assigned_teacher(lesson.class_id, lesson.subject_id)
+        self.teaching_teacher(lesson.audience(), lesson.subject_id)
+    }
+
+    // -------------------------------------------------------------- populations, groupes
+
+    pub fn group(&self, id: u32) -> Option<&Group> {
+        self.groups.iter().find(|g| g.id == id)
+    }
+
+    pub fn alignment(&self, id: u32) -> Option<&Alignment> {
+        self.alignments.iter().find(|a| a.id == id)
+    }
+
+    pub fn population(&self, id: u32) -> Option<&Population> {
+        self.populations.iter().find(|p| p.id == id)
+    }
+
+    /// Populations élémentaires d'une classe (clés) : ses populations déclarées, ou la
+    /// classe elle-même si elle n'est pas découpée.
+    pub fn class_pops(&self, class_id: u32) -> Vec<u32> {
+        let v: Vec<u32> = self.populations.iter().filter(|p| p.class_id == class_id).map(|p| p.id).collect();
+        if v.is_empty() {
+            vec![class_id]
+        } else {
+            v
+        }
+    }
+
+    pub fn is_divided(&self, class_id: u32) -> bool {
+        self.populations.iter().any(|p| p.class_id == class_id)
+    }
+
+    /// Toutes les populations élémentaires, dans l'ordre des classes.
+    pub fn all_pops(&self) -> Vec<u32> {
+        self.classes.iter().flat_map(|c| self.class_pops(c.id)).collect()
+    }
+
+    /// Classe d'une population (clé).
+    pub fn pop_class(&self, key: u32) -> Option<u32> {
+        match self.population(key) {
+            Some(p) => Some(p.class_id),
+            None => self.class(key).filter(|c| !self.is_divided(c.id)).map(|c| c.id),
+        }
+    }
+
+    pub fn pop_name(&self, key: u32) -> String {
+        match self.population(key) {
+            Some(p) => p.name.clone(),
+            None => self.class(key).map(|c| c.name.clone()).unwrap_or_else(|| format!("#{key}")),
+        }
+    }
+
+    pub fn pop_headcount(&self, key: u32) -> Option<u32> {
+        match self.population(key) {
+            Some(p) => p.headcount,
+            None => self.class(key).and_then(|c| c.headcount),
+        }
+    }
+
+    /// Développe des clés de population : une classe découpée désigne toutes ses
+    /// populations. Résultat trié, sans doublon ; les clés inconnues sont ignorées.
+    pub fn expand_pops(&self, keys: &[u32]) -> Vec<u32> {
+        let mut out = vec![];
+        for &k in keys {
+            if self.population(k).is_some() {
+                out.push(k);
+            } else if self.class(k).is_some() {
+                out.extend(self.class_pops(k));
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    /// Populations d'un public.
+    pub fn audience_pops(&self, a: Audience) -> Vec<u32> {
+        match a {
+            Audience::Class(c) => {
+                let mut v = self.class_pops(c);
+                v.sort_unstable();
+                v
+            }
+            Audience::Group(g) => self.group(g).map(|g| self.expand_pops(&g.population_ids)).unwrap_or_default(),
+        }
+    }
+
+    pub fn lesson_pops(&self, l: &Lesson) -> Vec<u32> {
+        self.audience_pops(l.audience())
+    }
+
+    /// Classes d'origine d'un public, dans l'ordre des classes du projet.
+    pub fn audience_classes(&self, a: Audience) -> Vec<u32> {
+        match a {
+            Audience::Class(c) => vec![c],
+            Audience::Group(_) => {
+                let pops = self.audience_pops(a);
+                self.classes.iter().map(|c| c.id).filter(|&c| pops.iter().any(|&p| self.pop_class(p) == Some(c))).collect()
+            }
+        }
+    }
+
+    /// Classes concernées par un cours (une seule pour une classe entière).
+    pub fn lesson_classes(&self, l: &Lesson) -> Vec<u32> {
+        self.audience_classes(l.audience())
+    }
+
+    /// Effectif d'un public : connu seulement si toutes ses populations le sont (une
+    /// classe entière peut aussi avoir un effectif saisi directement). Jamais 0 par défaut,
+    /// et chaque population n'est comptée qu'une fois.
+    pub fn audience_headcount(&self, a: Audience) -> Option<u32> {
+        if let Audience::Class(c) = a {
+            if let Some(n) = self.class(c).and_then(|c| c.headcount) {
+                return Some(n);
+            }
+        }
+        let pops = self.audience_pops(a);
+        if pops.is_empty() {
+            return None;
+        }
+        pops.iter().map(|&p| self.pop_headcount(p)).sum()
+    }
+
+    pub fn audience_name(&self, a: Audience) -> String {
+        match a {
+            Audience::Class(c) => self.class(c).map(|c| c.name.clone()).unwrap_or_else(|| format!("#{c}")),
+            Audience::Group(g) => self.group(g).map(|g| g.name.clone()).unwrap_or_else(|| format!("groupe #{g}")),
+        }
+    }
+
+    /// Classe de rattachement d'un public (première classe d'origine).
+    pub fn audience_main_class(&self, a: Audience) -> Option<u32> {
+        self.audience_classes(a).first().copied()
+    }
+
+    /// Volume hebdomadaire moyen d'un enseignement.
+    pub fn teaching_weekly(&self, a: Audience, subject_id: u32) -> Minutes {
+        match a {
+            Audience::Class(c) => match (self.class(c), self.subject(subject_id)) {
+                (Some(c), Some(s)) => self.weekly_expected(c, s),
+                _ => 0,
+            },
+            Audience::Group(g) => self.group(g).and_then(|g| g.teachings.get(&subject_id)).map(|t| t.weekly).unwrap_or(0),
+        }
+    }
+
+    /// Enseignements du projet ayant un volume : classes entières puis groupes.
+    pub fn teachings(&self) -> Vec<TeachingRef> {
+        let mut out = vec![];
+        for c in &self.classes {
+            for s in &self.subjects {
+                if self.weekly_expected(c, s) > 0 {
+                    out.push(TeachingRef { audience: Audience::Class(c.id), subject_id: s.id });
+                }
+            }
+        }
+        for g in &self.groups {
+            for (&sid, t) in &g.teachings {
+                if t.weekly > 0 && self.subject(sid).is_some() {
+                    out.push(TeachingRef { audience: Audience::Group(g.id), subject_id: sid });
+                }
+            }
+        }
+        out
+    }
+
+    /// Enseignements d'un ensemble de classes (publics dont au moins une classe d'origine
+    /// est dans l'ensemble).
+    pub fn teachings_of_classes(&self, classes: &[u32]) -> Vec<TeachingRef> {
+        self.teachings().into_iter().filter(|t| self.audience_classes(t.audience).iter().any(|c| classes.contains(c))).collect()
+    }
+
+    /// Volume consommé par les alignements dans un enseignement (cycle).
+    pub fn aligned_minutes(&self, t: TeachingRef) -> Minutes {
+        self.alignments.iter().filter(|a| a.members.contains(&t)).map(|a| a.cycle_minutes()).sum()
+    }
+
+    /// Met à jour la classe de rattachement des cours de groupe (après une modification
+    /// de la composition d'un groupe).
+    pub fn normalize_group_lessons(&mut self) {
+        let mains: BTreeMap<u32, u32> =
+            self.groups.iter().filter_map(|g| self.audience_main_class(Audience::Group(g.id)).map(|c| (g.id, c))).collect();
+        for l in self.lessons.iter_mut() {
+            if let Some(c) = l.group_id.and_then(|g| mains.get(&g)) {
+                l.class_id = *c;
+            }
+        }
+    }
+
+    /// Séances alignées d'un alignement : cours regroupés par position (jour, début,
+    /// durée, occurrence), dans l'ordre chronologique.
+    pub fn alignment_instances(&self, align_id: u32) -> Vec<Vec<&Lesson>> {
+        let mut map: BTreeMap<(u8, Minutes, Minutes, WeekPattern), Vec<&Lesson>> = BTreeMap::new();
+        for l in self.lessons.iter().filter(|l| l.align_id == Some(align_id)) {
+            map.entry((l.day, l.start, l.duration, l.weeks)).or_default().push(l);
+        }
+        map.into_values().collect()
+    }
+
+    /// Cours de la même séance alignée (le cours lui-même compris).
+    pub fn aligned_with(&self, l: &Lesson) -> Vec<&Lesson> {
+        match l.align_slot() {
+            None => vec![],
+            Some(slot) => self.lessons.iter().filter(|x| x.align_slot() == Some(slot)).collect(),
+        }
     }
 
     pub fn subject(&self, id: u32) -> Option<&Subject> {
@@ -590,8 +948,15 @@ impl Project {
         self.lessons.iter().find(|l| l.id == id)
     }
 
+    /// Cours de la classe entière (sans les cours de groupe).
     pub fn lessons_of_class(&self, class_id: u32) -> impl Iterator<Item = &Lesson> {
-        self.lessons.iter().filter(move |l| l.class_id == class_id)
+        self.lessons.iter().filter(move |l| l.class_id == class_id && l.group_id.is_none())
+    }
+
+    /// Cours suivis par au moins une population de la classe (classe entière et groupes).
+    pub fn lessons_touching_class(&self, class_id: u32) -> Vec<&Lesson> {
+        let pops = self.class_pops(class_id);
+        self.lessons.iter().filter(|l| self.lesson_pops(l).iter().any(|p| pops.contains(p))).collect()
     }
 
     /// Volume hebdomadaire moyen attendu pour une classe et une matière.

@@ -172,6 +172,7 @@ fn cours_verrouilles_conserves() {
         locked: true,
         room_id: None,
         room_fixed: false,
+        group_id: None,
     };
     let a = ops::add_lesson(&mut p, &d).unwrap();
     d.subject_id = eps;
@@ -215,6 +216,8 @@ fn verrous_incompatibles_detectes_avant_la_recherche() {
             locked: true,
             room_id: None,
             room_fixed: false,
+            group_id: None,
+            align_id: None,
         });
     }
     p.normalize_next_id();
@@ -245,6 +248,7 @@ fn generation_d_une_seule_classe_ne_touche_pas_les_autres() {
             locked: false,
             room_id: None,
             room_fixed: false,
+            group_id: None,
         },
     )
     .unwrap();

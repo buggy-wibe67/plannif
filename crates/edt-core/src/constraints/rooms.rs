@@ -37,7 +37,7 @@ impl Constraint for RoomAssignment {
         for l in &p.lessons {
             let what = format!(
                 "{} — {} le {} {}",
-                ctx.class_name(l.class_id),
+                ctx.audience_name(l),
                 ctx.subject_name(l.subject_id),
                 day_name(l.day),
                 fmt_range(l.start, l.end())
@@ -46,15 +46,16 @@ impl Constraint for RoomAssignment {
                 if p.settings.rooms.enabled {
                     out.push(
                         Issue::new(codes::SALLE_MANQUANTE, Severity::Incomplete, format!("{what} : aucune salle affectée."))
-                            .class(l.class_id)
+                            .classes(ctx.lesson_classes(l))
                             .lessons([l.id])
                             .slot(l.day, l.start, l.end(), None),
                     );
                 }
                 continue;
             };
+            let classes = ctx.lesson_classes(l);
             let base = |code: &str, msg: String| {
-                Issue::error(code, msg).class(l.class_id).lessons([l.id]).room(rid).subject(l.subject_id).slot(
+                Issue::error(code, msg).classes(classes.iter().copied()).lessons([l.id]).room(rid).subject(l.subject_id).slot(
                     l.day,
                     l.start,
                     l.end(),
@@ -84,7 +85,11 @@ impl Constraint for RoomAssignment {
                     ));
                 }
             }
-            if let Some(allowed) = p.class(l.class_id).and_then(|c| c.allowed_rooms.get(&l.subject_id)).filter(|v| !v.is_empty()) {
+            let allowed: Option<Vec<u32>> = match l.group_id {
+                None => p.class(l.class_id).and_then(|c| c.allowed_rooms.get(&l.subject_id)).cloned(),
+                Some(g) => p.group(g).and_then(|g| g.teachings.get(&l.subject_id)).map(|t| t.allowed_rooms.clone()),
+            };
+            if let Some(allowed) = allowed.filter(|v| !v.is_empty()) {
                 if !allowed.contains(&rid) {
                     let names: Vec<String> = allowed.iter().filter_map(|&r| p.room(r)).map(|r| r.name.clone()).collect();
                     out.push(base(
@@ -98,7 +103,8 @@ impl Constraint for RoomAssignment {
                     ));
                 }
             }
-            if let (Some(cap), Some(n)) = (room.capacity, p.class(l.class_id).and_then(|c| c.headcount)) {
+            // Effectif du public réel (chaque population comptée une seule fois).
+            if let (Some(cap), Some(n)) = (room.capacity, p.audience_headcount(l.audience())) {
                 if n > cap {
                     out.push(base(
                         codes::SALLE_CAPACITE,
@@ -164,11 +170,8 @@ impl Constraint for RoomOverlap {
                     if b.day != a.day {
                         break;
                     }
-                    // Même classe : déjà signalé par le chevauchement de la classe.
-                    if a.class_id == b.class_id
-                        || !a.weeks.intersects(b.weeks)
-                        || !crate::time::overlaps(a.start, a.end(), b.start, b.end())
-                    {
+                    // Population commune : déjà signalé par le chevauchement des élèves.
+                    if ctx.share_pops(a, b) || !a.weeks.intersects(b.weeks) || !crate::time::overlaps(a.start, a.end(), b.start, b.end()) {
                         continue;
                     }
                     let week = match (a.weeks, b.weeks) {
@@ -189,15 +192,15 @@ impl Constraint for RoomOverlap {
                                     None => String::new(),
                                     Some(w) => format!(" ({})", w.label()),
                                 },
-                                ctx.class_name(a.class_id),
+                                ctx.audience_name(a),
                                 ctx.subject_name(a.subject_id),
-                                ctx.class_name(b.class_id),
+                                ctx.audience_name(b),
                                 ctx.subject_name(b.subject_id)
                             ),
                         )
                         .room(rid)
-                        .class(a.class_id)
-                        .class(b.class_id)
+                        .classes(ctx.lesson_classes(a))
+                        .classes(ctx.lesson_classes(b))
                         .lessons([a.id, b.id])
                         .slot(a.day, start, end, week),
                     );

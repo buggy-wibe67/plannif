@@ -1680,6 +1680,8 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
                     locked: false,
                     room_id,
                     room_fixed: false,
+                    group_id: None,
+                    align_id: None,
                 });
             }
         }

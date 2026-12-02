@@ -53,14 +53,14 @@ impl Constraint for Gaps {
     fn check(&self, ctx: &Context, out: &mut Vec<Issue>) {
         let lunch = &ctx.project.settings.lunch;
         let step = ctx.step();
-        for &class_id in ctx.by_class.keys() {
+        for &pop in ctx.by_pop.keys() {
             per_week(
                 |week| {
                     let mut total: Minutes = 0;
                     let mut parts = vec![];
-                    let mut issue = warn(codes::PREF_TROUS, String::new()).class(class_id);
+                    let mut issue = warn(codes::PREF_TROUS, String::new()).class(ctx.pop_class[&pop]);
                     for day in 0u8..7 {
-                        let ls = ctx.day_lessons(class_id, day, week);
+                        let ls = ctx.pop_day_lessons(pop, day, week);
                         if ls.len() < 2 {
                             continue;
                         }
@@ -98,7 +98,7 @@ impl Constraint for Gaps {
                     }
                     issue.message = format!(
                         "{} : {} de trous hors pause déjeuner ({}) ({}).",
-                        ctx.class_name(class_id),
+                        ctx.pop_name(pop),
                         fmt_duration(total),
                         parts.join(", "),
                         week.label()
@@ -129,7 +129,7 @@ impl Constraint for WeekBalance {
     fn check(&self, ctx: &Context, out: &mut Vec<Issue>) {
         let tol = ctx.project.settings.preferences.week_balance_tolerance;
         let step = ctx.step();
-        for (&class_id, lessons) in &ctx.by_class {
+        for (&pop, lessons) in &ctx.by_pop {
             let load = |w: Week| -> Minutes { lessons.iter().filter(|l| l.weeks.includes(w)).map(|l| l.duration).sum() };
             let (e, o) = (load(Week::Even), load(Week::Odd));
             let diff = e.abs_diff(o);
@@ -139,13 +139,13 @@ impl Constraint for WeekBalance {
                         codes::PREF_EQUILIBRE_SEMAINES,
                         format!(
                             "{} : charge déséquilibrée entre semaine paire ({}) et semaine impaire ({}), écart de {}.",
-                            ctx.class_name(class_id),
+                            ctx.pop_name(pop),
                             fmt_duration(e),
                             fmt_duration(o),
                             fmt_duration(diff)
                         ),
                     )
-                    .class(class_id)
+                    .class(ctx.pop_class[&pop])
                     .with_penalty(diff / step * 2),
                 );
             }
@@ -167,11 +167,11 @@ impl Constraint for SubjectSpread {
         ConstraintKind::Soft
     }
     fn check(&self, ctx: &Context, out: &mut Vec<Issue>) {
-        for &class_id in ctx.by_class.keys() {
+        for &pop in ctx.by_pop.keys() {
             for day in 0u8..7 {
                 per_week(
                     |week| {
-                        let ls = ctx.day_lessons(class_id, day, week);
+                        let ls = ctx.pop_day_lessons(pop, day, week);
                         let mut by_subject: BTreeMap<u32, Vec<&Lesson>> = BTreeMap::new();
                         for l in ls {
                             by_subject.entry(l.subject_id).or_default().push(l);
@@ -180,7 +180,7 @@ impl Constraint for SubjectSpread {
                         if multi.is_empty() {
                             return None;
                         }
-                        let mut issue = warn(codes::PREF_MATIERE_MEME_JOUR, String::new()).class(class_id);
+                        let mut issue = warn(codes::PREF_MATIERE_MEME_JOUR, String::new()).class(ctx.pop_class[&pop]);
                         let mut names = vec![];
                         for (sid, v) in &multi {
                             names.push(format!("{} ({} séances)", ctx.subject_name(*sid), v.len()));
@@ -191,7 +191,7 @@ impl Constraint for SubjectSpread {
                         }
                         issue.message = format!(
                             "{} : le {}, plusieurs séances de la même matière : {} (semaine paire).",
-                            ctx.class_name(class_id),
+                            ctx.pop_name(pop),
                             day_name(day),
                             names.join(", ")
                         );
@@ -227,11 +227,11 @@ impl Constraint for SpreadDays {
     }
     fn check(&self, ctx: &Context, out: &mut Vec<Issue>) {
         let step = ctx.step();
-        for &class_id in ctx.by_class.keys() {
+        for &pop in ctx.by_pop.keys() {
             for day in 0u8..7 {
                 per_week(
                     |week| {
-                        let ls = ctx.day_lessons(class_id, day, week);
+                        let ls = ctx.pop_day_lessons(pop, day, week);
                         if ls.len() < 2 {
                             return None;
                         }
@@ -246,7 +246,7 @@ impl Constraint for SpreadDays {
                             codes::PREF_JOURNEE_ETALEE,
                             format!(
                                 "{} : le {} ({}), seulement {} de cours étalées sur {} ({}).",
-                                ctx.class_name(class_id),
+                                ctx.pop_name(pop),
                                 day_name(day),
                                 week.label(),
                                 fmt_duration(busy),
@@ -254,7 +254,7 @@ impl Constraint for SpreadDays {
                                 fmt_range(first, last)
                             ),
                         )
-                        .class(class_id)
+                        .class(ctx.pop_class[&pop])
                         .slot(day, first, last, Some(week))
                         .with_penalty((span - busy) / step);
                         Some((format!("{first}-{last}-{busy}"), issue))

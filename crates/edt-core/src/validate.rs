@@ -61,13 +61,59 @@ pub struct ClassReport {
     pub total_weekly_expected: Minutes,
     pub total_even: Minutes,
     pub total_odd: Minutes,
+    /// Reste à placer : enseignements de la classe entière **et** des groupes qui
+    /// comprennent des élèves de la classe (V2.3).
     pub total_remaining: Minutes,
+    /// Part de `total_remaining` due aux enseignements de groupes (V2.3).
+    #[serde(default)]
+    pub groups_remaining: Minutes,
+}
+
+/// Volumes des enseignements d'un groupe (V2.3).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupReport {
+    pub group_id: u32,
+    pub subjects: Vec<SubjectVolume>,
+    pub total_remaining: Minutes,
+}
+
+/// Heures reçues par une population élémentaire dans une matière (V2.3).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PopulationSubject {
+    pub subject_id: u32,
+    /// Volume hebdomadaire prévu : somme des enseignements (classe entière et groupes)
+    /// qui comprennent cette population.
+    pub weekly_expected: Minutes,
+    /// Volume prévu au niveau de la classe (programme).
+    pub programme: Minutes,
+    pub even: Minutes,
+    pub odd: Minutes,
+    pub cycle_placed: Minutes,
+}
+
+/// Heures reçues par une population élémentaire (V2.3) : chaque cours suivi compte une
+/// fois, qu'il soit de classe entière ou de groupe ; deux cours parallèles de groupes
+/// différents ne s'additionnent pas pour un même élève.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PopulationReport {
+    /// Clé de population (identifiant de la classe si elle n'est pas découpée).
+    pub pop: u32,
+    pub class_id: u32,
+    pub name: String,
+    pub headcount: Option<u32>,
+    pub subjects: Vec<PopulationSubject>,
+    pub total_weekly_expected: Minutes,
+    pub total_even: Minutes,
+    pub total_odd: Minutes,
 }
 
 /// Pause déjeuner calculée, affichée dans l'emploi du temps.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LunchBlock {
     pub class_id: u32,
+    /// Population concernée (V2.3 ; clé de la classe si elle n'est pas découpée).
+    #[serde(default)]
+    pub pop: u32,
     pub week: Week,
     pub day: u8,
     pub start: Minutes,
@@ -80,6 +126,12 @@ pub struct Report {
     pub status: PlanningStatus,
     pub issues: Vec<Issue>,
     pub classes: Vec<ClassReport>,
+    /// Enseignements des groupes (V2.3).
+    #[serde(default)]
+    pub groups: Vec<GroupReport>,
+    /// Heures reçues par population élémentaire (V2.3).
+    #[serde(default)]
+    pub populations: Vec<PopulationReport>,
     pub lunches: Vec<LunchBlock>,
     /// Somme des pénalités des préférences (plus bas = meilleur).
     pub preference_penalty: u32,
@@ -100,6 +152,9 @@ pub struct Report {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TeacherAssignment {
     pub class_id: u32,
+    /// Groupe (V2.3) : enseignement d'un groupe (compté une fois dans le service).
+    #[serde(default)]
+    pub group_id: Option<u32>,
     pub subject_id: u32,
     /// Volume hebdomadaire moyen attendu.
     pub weekly: Minutes,
@@ -125,6 +180,8 @@ pub struct TeacherReport {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UnassignedTeaching {
     pub class_id: u32,
+    #[serde(default)]
+    pub group_id: Option<u32>,
     pub subject_id: u32,
     pub weekly: Minutes,
 }
@@ -136,6 +193,47 @@ impl Report {
 
     pub fn class(&self, id: u32) -> Option<&ClassReport> {
         self.classes.iter().find(|c| c.class_id == id)
+    }
+}
+
+/// Volume hebdomadaire prévu pour une population dans une matière : somme des
+/// enseignements (classe entière et groupes) qui la comprennent.
+pub fn pop_weekly(p: &Project, pop: u32, subject_id: u32) -> Minutes {
+    let mut total = 0;
+    if let Some(c) = p.pop_class(pop) {
+        total += p.teaching_weekly(Audience::Class(c), subject_id);
+    }
+    for g in &p.groups {
+        if g.teachings.get(&subject_id).is_some_and(|t| t.weekly > 0) && p.audience_pops(Audience::Group(g.id)).contains(&pop) {
+            total += g.teachings[&subject_id].weekly;
+        }
+    }
+    total
+}
+
+fn volume(subject_id: u32, weekly: Minutes, lessons: &[&Lesson]) -> SubjectVolume {
+    let mut even = 0;
+    let mut odd = 0;
+    for l in lessons {
+        if l.weeks.includes(Week::Even) {
+            even += l.duration;
+        }
+        if l.weeks.includes(Week::Odd) {
+            odd += l.duration;
+        }
+    }
+    let cycle_expected = 2 * weekly;
+    let cycle_placed = even + odd;
+    SubjectVolume {
+        subject_id,
+        weekly_expected: weekly,
+        cycle_expected,
+        even,
+        odd,
+        cycle_placed,
+        average: cycle_placed / 2,
+        remaining: cycle_expected.saturating_sub(cycle_placed),
+        excess: cycle_placed.saturating_sub(cycle_expected),
     }
 }
 
@@ -158,6 +256,66 @@ pub fn validate(project: &Project) -> Report {
     }
     issues.sort_by_key(|i| i.severity);
 
+    let groups: Vec<GroupReport> = project
+        .groups
+        .iter()
+        .map(|g| {
+            let mut sids: Vec<u32> = g.teachings.keys().copied().collect();
+            for l in project.lessons.iter().filter(|l| l.group_id == Some(g.id)) {
+                if !sids.contains(&l.subject_id) {
+                    sids.push(l.subject_id);
+                }
+            }
+            let subjects: Vec<SubjectVolume> = sids
+                .into_iter()
+                .filter(|sid| project.subject(*sid).is_some())
+                .map(|sid| {
+                    let ls: Vec<&Lesson> = project.lessons.iter().filter(|l| l.group_id == Some(g.id) && l.subject_id == sid).collect();
+                    volume(sid, project.teaching_weekly(Audience::Group(g.id), sid), &ls)
+                })
+                .filter(|v| v.weekly_expected > 0 || v.cycle_placed > 0)
+                .collect();
+            GroupReport { group_id: g.id, total_remaining: subjects.iter().map(|s| s.remaining).sum(), subjects }
+        })
+        .collect();
+    let populations: Vec<PopulationReport> = project
+        .all_pops()
+        .into_iter()
+        .filter_map(|pop| {
+            let class = project.class(project.pop_class(pop)?)?;
+            let lessons = ctx.by_pop.get(&pop).map(|v| v.as_slice()).unwrap_or(&[]);
+            let subjects: Vec<PopulationSubject> = project
+                .subjects
+                .iter()
+                .filter_map(|s| {
+                    let v = volume(
+                        s.id,
+                        pop_weekly(project, pop, s.id),
+                        &lessons.iter().copied().filter(|l| l.subject_id == s.id).collect::<Vec<_>>(),
+                    );
+                    let programme = s.volumes.get(&class.level).copied().unwrap_or(0);
+                    (v.weekly_expected > 0 || v.cycle_placed > 0).then_some(PopulationSubject {
+                        subject_id: s.id,
+                        weekly_expected: v.weekly_expected,
+                        programme,
+                        even: v.even,
+                        odd: v.odd,
+                        cycle_placed: v.cycle_placed,
+                    })
+                })
+                .collect();
+            Some(PopulationReport {
+                pop,
+                class_id: class.id,
+                name: project.pop_name(pop),
+                headcount: project.pop_headcount(pop),
+                total_weekly_expected: subjects.iter().map(|s| s.weekly_expected).sum(),
+                total_even: subjects.iter().map(|s| s.even).sum(),
+                total_odd: subjects.iter().map(|s| s.odd).sum(),
+                subjects,
+            })
+        })
+        .collect();
     let classes: Vec<ClassReport> = project
         .classes
         .iter()
@@ -205,27 +363,34 @@ pub fn validate(project: &Project) -> Report {
             } else {
                 PlanningStatus::Complete
             };
+            let groups_remaining: Minutes = groups
+                .iter()
+                .filter(|g| project.audience_classes(Audience::Group(g.group_id)).contains(&class.id))
+                .map(|g| g.total_remaining)
+                .sum();
             ClassReport {
                 class_id: class.id,
                 status,
                 total_weekly_expected: subjects.iter().map(|s| s.weekly_expected).sum(),
                 total_even: subjects.iter().map(|s| s.even).sum(),
                 total_odd: subjects.iter().map(|s| s.odd).sum(),
-                total_remaining: subjects.iter().map(|s| s.remaining).sum(),
+                total_remaining: subjects.iter().map(|s| s.remaining).sum::<Minutes>() + groups_remaining,
+                groups_remaining,
                 subjects,
             }
         })
         .collect();
 
     let mut lunches = vec![];
-    for class in &project.classes {
+    for pop in project.all_pops() {
+        let class_id = ctx.pop_class.get(&pop).copied().unwrap_or(pop);
         for day in 0u8..7 {
             for w in Week::ALL {
-                let ls = ctx.day_lessons(class.id, day, w);
+                let ls = ctx.pop_day_lessons(pop, day, w);
                 if let crate::constraints::LunchState::Ok { start, end, between_lessons: true } =
                     lunch_for_day(&ls, &project.settings.lunch)
                 {
-                    lunches.push(LunchBlock { class_id: class.id, week: w, day, start, end });
+                    lunches.push(LunchBlock { class_id, pop, week: w, day, start, end });
                 }
             }
         }
@@ -251,7 +416,17 @@ pub fn validate(project: &Project) -> Report {
                 for (&sid, &tid) in &c.assignments {
                     if tid == t.id {
                         let weekly = project.subject(sid).map(|s| project.weekly_expected(c, s)).unwrap_or(0);
-                        assignments.push(TeacherAssignment { class_id: c.id, subject_id: sid, weekly });
+                        assignments.push(TeacherAssignment { class_id: c.id, group_id: None, subject_id: sid, weekly });
+                    }
+                }
+            }
+            // Un enseignement de groupe compte une seule fois, même si le groupe réunit
+            // des élèves de plusieurs classes.
+            for g in &project.groups {
+                for (&sid, gt) in &g.teachings {
+                    if gt.teacher_id == Some(t.id) {
+                        let class_id = project.audience_main_class(Audience::Group(g.id)).unwrap_or(0);
+                        assignments.push(TeacherAssignment { class_id, group_id: Some(g.id), subject_id: sid, weekly: gt.weekly });
                     }
                 }
             }
@@ -284,7 +459,15 @@ pub fn validate(project: &Project) -> Report {
         for s in &project.subjects {
             let weekly = project.weekly_expected(c, s);
             if weekly > 0 && !c.assignments.contains_key(&s.id) {
-                unassigned.push(UnassignedTeaching { class_id: c.id, subject_id: s.id, weekly });
+                unassigned.push(UnassignedTeaching { class_id: c.id, group_id: None, subject_id: s.id, weekly });
+            }
+        }
+    }
+    for g in &project.groups {
+        for (&sid, gt) in &g.teachings {
+            if gt.weekly > 0 && gt.teacher_id.is_none() && project.subject(sid).is_some() {
+                let class_id = project.audience_main_class(Audience::Group(g.id)).unwrap_or(0);
+                unassigned.push(UnassignedTeaching { class_id, group_id: Some(g.id), subject_id: sid, weekly: gt.weekly });
             }
         }
     }
@@ -302,6 +485,8 @@ pub fn validate(project: &Project) -> Report {
         preference_penalty: issues.iter().map(|i| i.penalty).sum(),
         issues,
         classes,
+        groups,
+        populations,
         lunches,
         error_count,
         incomplete_count,

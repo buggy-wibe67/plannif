@@ -51,6 +51,10 @@ pub struct LessonDraft {
     pub room_id: Option<u32>,
     #[serde(default)]
     pub room_fixed: bool,
+    /// Groupe (V2.3) : absent = classe entière. Pour un groupe, `class_id` est ignoré
+    /// (classe de rattachement calculée).
+    #[serde(default)]
+    pub group_id: Option<u32>,
 }
 
 /// Clé de comparaison avant / après pour détecter les violations nouvelles.
@@ -66,7 +70,7 @@ fn edit_key(i: &Issue) -> String {
 }
 
 /// Applique `change` sur une copie ; refuse si de nouvelles erreurs obligatoires apparaissent.
-fn guarded<T>(project: &mut Project, change: impl FnOnce(&mut Project) -> OpResult<T>) -> OpResult<T> {
+pub(crate) fn guarded<T>(project: &mut Project, change: impl FnOnce(&mut Project) -> OpResult<T>) -> OpResult<T> {
     let before: HashSet<String> = hard_issues(project).iter().filter(|i| i.severity == Severity::Error).map(edit_key).collect();
     let mut candidate = project.clone();
     let value = change(&mut candidate)?;
@@ -82,7 +86,11 @@ fn guarded<T>(project: &mut Project, change: impl FnOnce(&mut Project) -> OpResu
 }
 
 fn check_draft(project: &Project, d: &LessonDraft) -> OpResult<()> {
-    if project.class(d.class_id).is_none() {
+    if let Some(g) = d.group_id {
+        if project.group(g).is_none() {
+            return Err(Refusal::new(codes::INTROUVABLE, "Groupe introuvable."));
+        }
+    } else if project.class(d.class_id).is_none() {
         return Err(Refusal::new(codes::INTROUVABLE, "Classe introuvable."));
     }
     if project.subject(d.subject_id).is_none() {
@@ -108,11 +116,13 @@ fn locked_refusal(l: &Lesson) -> Refusal {
 /// Ajoute un cours. Retourne son identifiant.
 pub fn add_lesson(project: &mut Project, d: &LessonDraft) -> OpResult<u32> {
     check_draft(project, d)?;
+    let class_id = draft_class(project, d);
     guarded(project, |p| {
         let id = p.alloc_id();
         p.lessons.push(Lesson {
             id,
-            class_id: d.class_id,
+            class_id,
+            group_id: d.group_id,
             subject_id: d.subject_id,
             day: d.day,
             start: d.start,
@@ -121,16 +131,27 @@ pub fn add_lesson(project: &mut Project, d: &LessonDraft) -> OpResult<u32> {
             locked: d.locked,
             room_id: d.room_id,
             room_fixed: d.room_fixed && d.room_id.is_some(),
+            align_id: None,
         });
         Ok(id)
     })
+}
+
+/// Classe de rattachement d'un cours saisi (première classe du groupe).
+fn draft_class(project: &Project, d: &LessonDraft) -> u32 {
+    match d.group_id {
+        Some(g) => project.audience_main_class(Audience::Group(g)).unwrap_or(d.class_id),
+        None => d.class_id,
+    }
 }
 
 /// Modifie un cours (matière, jour, horaire, durée, occurrence, verrou).
 pub fn update_lesson(project: &mut Project, id: u32, d: &LessonDraft) -> OpResult<()> {
     check_draft(project, d)?;
     let current = project.lesson(id).cloned().ok_or_else(|| Refusal::new(codes::INTROUVABLE, "Cours introuvable."))?;
-    let changes_position = current.class_id != d.class_id
+    let class_id = draft_class(project, d);
+    let changes_position = current.class_id != class_id
+        || current.group_id != d.group_id
         || current.subject_id != d.subject_id
         || current.day != d.day
         || current.start != d.start
@@ -139,9 +160,38 @@ pub fn update_lesson(project: &mut Project, id: u32, d: &LessonDraft) -> OpResul
     if current.locked && changes_position {
         return Err(locked_refusal(&current));
     }
+    // Séance alignée (V2.3) : seuls le jour et l'heure peuvent changer, pour toute la
+    // séance à la fois ; la salle et le verrou restent propres à chaque cours.
+    if current.align_id.is_some() {
+        if current.group_id != d.group_id
+            || current.subject_id != d.subject_id
+            || current.duration != d.duration
+            || current.weeks != d.weeks
+            || (d.group_id.is_none() && current.class_id != d.class_id)
+        {
+            return Err(Refusal::new(
+                codes::ALIGNEMENT_ROMPU,
+                "Ce cours fait partie d'une séance alignée : son public, sa matière, sa durée et ses semaines sont fixés par l'alignement. Modifiez l'alignement, ou supprimez la séance alignée.",
+            ));
+        }
+        let mut candidate = project.clone();
+        if current.day != d.day || current.start != d.start {
+            crate::group_ops::move_aligned(&mut candidate, id, d.day, d.start)?;
+        }
+        guarded(&mut candidate, |p| {
+            let l = p.lessons.iter_mut().find(|l| l.id == id).expect("vérifié");
+            l.locked = d.locked;
+            l.room_id = d.room_id;
+            l.room_fixed = d.room_fixed && d.room_id.is_some();
+            Ok(())
+        })?;
+        *project = candidate;
+        return Ok(());
+    }
     guarded(project, |p| {
         let l = p.lessons.iter_mut().find(|l| l.id == id).expect("vérifié");
-        l.class_id = d.class_id;
+        l.class_id = class_id;
+        l.group_id = d.group_id;
         l.subject_id = d.subject_id;
         l.day = d.day;
         l.start = d.start;
@@ -246,7 +296,7 @@ pub fn delete_room(project: &mut Project, id: u32, confirm: bool) -> OpResult<us
             .map(|l| {
                 format!(
                     "{} {} {} {}",
-                    project.class(l.class_id).map(|c| c.name.as_str()).unwrap_or("?"),
+                    project.audience_name(l.audience()),
                     project.subject(l.subject_id).map(|s| s.short_name.as_str()).unwrap_or("?"),
                     crate::time::day_name(l.day),
                     fmt_time(l.start)
@@ -277,6 +327,11 @@ pub fn delete_room(project: &mut Project, id: u32, confirm: bool) -> OpResult<us
             v.retain(|&r| r != id);
         }
         c.allowed_rooms.retain(|_, v| !v.is_empty());
+    }
+    for g in &mut project.groups {
+        for t in g.teachings.values_mut() {
+            t.allowed_rooms.retain(|&r| r != id);
+        }
     }
     for t in &mut project.teachers {
         if t.home_room == Some(id) {
@@ -337,40 +392,55 @@ pub fn move_lesson(project: &mut Project, id: u32, day: u8, start: Minutes, week
         locked: current.locked,
         room_id: current.room_id,
         room_fixed: current.room_fixed,
+        group_id: current.group_id,
     };
     update_lesson(project, id, &draft)
 }
 
+/// Supprime un cours ; pour une séance alignée, toute la séance (tous ses cours) est
+/// supprimée, jamais un seul de ses cours.
 pub fn delete_lesson(project: &mut Project, id: u32) -> OpResult<()> {
     let current = project.lesson(id).cloned().ok_or_else(|| Refusal::new(codes::INTROUVABLE, "Cours introuvable."))?;
-    if current.locked {
-        return Err(locked_refusal(&current));
+    let ids: Vec<u32> = if current.align_id.is_some() { project.aligned_with(&current).iter().map(|l| l.id).collect() } else { vec![id] };
+    if let Some(l) = project.lessons.iter().find(|l| ids.contains(&l.id) && l.locked) {
+        return Err(locked_refusal(l));
     }
-    project.lessons.retain(|l| l.id != id);
+    project.lessons.retain(|l| !ids.contains(&l.id));
     Ok(())
 }
 
+/// Verrouille ou déverrouille un cours ; une séance alignée est (dé)verrouillée en entier.
 pub fn set_locked(project: &mut Project, id: u32, locked: bool) -> OpResult<()> {
-    let l = project.lessons.iter_mut().find(|l| l.id == id).ok_or_else(|| Refusal::new(codes::INTROUVABLE, "Cours introuvable."))?;
-    l.locked = locked;
+    let current = project.lesson(id).cloned().ok_or_else(|| Refusal::new(codes::INTROUVABLE, "Cours introuvable."))?;
+    let ids: Vec<u32> = if current.align_id.is_some() { project.aligned_with(&current).iter().map(|l| l.id).collect() } else { vec![id] };
+    for l in project.lessons.iter_mut().filter(|l| ids.contains(&l.id)) {
+        l.locked = locked;
+    }
     Ok(())
 }
 
-/// Verrouille ou déverrouille tous les cours d'une classe (ou de toutes si `None`).
-pub fn set_locked_all(project: &mut Project, class_id: Option<u32>, locked: bool) -> usize {
-    let mut n = 0;
-    for l in project.lessons.iter_mut().filter(|l| class_id.is_none_or(|c| l.class_id == c)) {
-        l.locked = locked;
-        n += 1;
-    }
-    n
+/// Le cours concerne-t-il la classe (classe entière, ou groupe comprenant des élèves de
+/// la classe) ?
+fn touches(project: &Project, l: &Lesson, class_id: u32) -> bool {
+    l.class_id == class_id || project.lesson_classes(l).contains(&class_id)
 }
 
-/// Supprime tous les cours non verrouillés d'une classe.
+/// Verrouille ou déverrouille tous les cours d'une classe, y compris ses cours de
+/// groupes (ou de toutes si `None`).
+pub fn set_locked_all(project: &mut Project, class_id: Option<u32>, locked: bool) -> usize {
+    let ids: Vec<u32> = project.lessons.iter().filter(|l| class_id.is_none_or(|c| touches(project, l, c))).map(|l| l.id).collect();
+    for l in project.lessons.iter_mut().filter(|l| ids.contains(&l.id)) {
+        l.locked = locked;
+    }
+    ids.len()
+}
+
+/// Supprime tous les cours non verrouillés d'une classe (y compris ses cours de groupes).
 pub fn clear_unlocked(project: &mut Project, class_id: Option<u32>) -> usize {
-    let before = project.lessons.len();
-    project.lessons.retain(|l| l.locked || class_id.is_some_and(|c| l.class_id != c));
-    before - project.lessons.len()
+    let ids: Vec<u32> =
+        project.lessons.iter().filter(|l| !l.locked && class_id.is_none_or(|c| touches(project, l, c))).map(|l| l.id).collect();
+    project.lessons.retain(|l| !ids.contains(&l.id));
+    ids.len()
 }
 
 // ---------------------------------------------------------------- classes
@@ -416,18 +486,45 @@ pub fn rename_class(project: &mut Project, id: u32, name: &str) -> OpResult<()> 
     Ok(())
 }
 
-/// Supprime une classe. Si elle a des cours, `confirm` doit être vrai.
+/// Supprime une classe. Si elle a des cours, `confirm` doit être vrai. Ses populations
+/// sont retirées des groupes ; un groupe qui n'a plus d'élèves est supprimé avec ses
+/// cours.
 pub fn delete_class(project: &mut Project, id: u32, confirm: bool) -> OpResult<usize> {
     let class = project.class(id).cloned().ok_or_else(|| Refusal::new(codes::INTROUVABLE, "Classe introuvable."))?;
-    let n = project.lessons_of_class(id).count();
+    let pops = project.class_pops(id);
+    let emptied: Vec<u32> =
+        project.groups.iter().filter(|g| project.expand_pops(&g.population_ids).iter().all(|k| pops.contains(k))).map(|g| g.id).collect();
+    let n = project
+        .lessons
+        .iter()
+        .filter(|l| (l.group_id.is_none() && l.class_id == id) || l.group_id.is_some_and(|g| emptied.contains(&g)))
+        .count();
     if n > 0 && !confirm {
         return Err(Refusal::new(
             codes::CONFIRMATION_REQUISE,
-            format!("La suppression de la classe {} effacera {} cours. Confirmez la suppression.", class.name, n),
+            format!(
+                "La suppression de la classe {} effacera {} cours{}. Confirmez la suppression.",
+                class.name,
+                n,
+                if emptied.is_empty() {
+                    String::new()
+                } else {
+                    format!(" (dont ceux de {} groupe(s) qui n'auraient plus d'élèves)", emptied.len())
+                }
+            ),
         ));
     }
-    project.lessons.retain(|l| l.class_id != id);
+    project.lessons.retain(|l| !((l.group_id.is_none() && l.class_id == id) || l.group_id.is_some_and(|g| emptied.contains(&g))));
+    crate::group_ops::remove_alignment_members(project, |m| {
+        m.audience == Audience::Class(id) || matches!(m.audience, Audience::Group(g) if emptied.contains(&g))
+    });
+    project.groups.retain(|g| !emptied.contains(&g.id));
+    for g in project.groups.iter_mut() {
+        g.population_ids.retain(|k| *k != id && !pops.contains(k));
+    }
+    project.populations.retain(|x| x.class_id != id);
     project.classes.retain(|c| c.id != id);
+    project.normalize_group_lessons();
     Ok(n)
 }
 
@@ -551,6 +648,10 @@ pub fn delete_subject(project: &mut Project, id: u32, confirm: bool) -> OpResult
     for t in &mut project.teachers {
         t.subject_ids.retain(|&s| s != id);
     }
+    for g in &mut project.groups {
+        g.teachings.remove(&id);
+    }
+    crate::group_ops::remove_alignment_members(project, |m| m.subject_id == id);
     Ok(n)
 }
 
@@ -669,27 +770,39 @@ pub fn delete_teacher(project: &mut Project, id: u32, confirm: bool) -> OpResult
     let t = project.teacher(id).cloned().ok_or_else(|| Refusal::new(codes::INTROUVABLE, "Professeur introuvable."))?;
     let assigned: Vec<(u32, u32)> =
         project.classes.iter().flat_map(|c| c.assignments.iter().filter(|(_, &tid)| tid == id).map(move |(&sid, _)| (c.id, sid))).collect();
-    if project.lessons.iter().any(|l| l.locked && assigned.contains(&(l.class_id, l.subject_id))) {
+    let group_assigned: Vec<(u32, u32)> = project
+        .groups
+        .iter()
+        .flat_map(|g| g.teachings.iter().filter(|(_, t)| t.teacher_id == Some(id)).map(move |(&sid, _)| (g.id, sid)))
+        .collect();
+    if project.lessons.iter().any(|l| l.locked && project.lesson_teacher(l) == Some(id)) {
         return Err(Refusal::new(
             codes::COURS_VERROUILLE,
             format!("Des cours verrouillés sont assurés par {} : déverrouillez-les avant de supprimer ce professeur.", t.name),
         ));
     }
-    if !assigned.is_empty() && !confirm {
+    let total = assigned.len() + group_assigned.len();
+    if total > 0 && !confirm {
         return Err(Refusal::new(
             codes::CONFIRMATION_REQUISE,
             format!(
                 "{} a {} affectation(s) ; elles seront retirées (les cours restent en place, sans professeur). Confirmez la suppression.",
-                t.name,
-                assigned.len()
+                t.name, total
             ),
         ));
     }
     for c in &mut project.classes {
         c.assignments.retain(|_, tid| *tid != id);
     }
+    for g in &mut project.groups {
+        for t in g.teachings.values_mut() {
+            if t.teacher_id == Some(id) {
+                t.teacher_id = None;
+            }
+        }
+    }
     project.teachers.retain(|x| x.id != id);
-    Ok(assigned.len())
+    Ok(total)
 }
 
 // ---------------------------------------------------------------- affectations
@@ -712,7 +825,7 @@ pub fn set_assignment(project: &mut Project, class_id: u32, subject_id: u32, tea
     if current == teacher_id {
         return Ok(());
     }
-    if project.lessons.iter().any(|l| l.locked && l.class_id == class_id && l.subject_id == subject_id) {
+    if project.lessons.iter().any(|l| l.locked && l.group_id.is_none() && l.class_id == class_id && l.subject_id == subject_id) {
         return Err(Refusal::new(
             codes::COURS_VERROUILLE,
             format!(

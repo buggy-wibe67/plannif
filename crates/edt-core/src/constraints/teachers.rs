@@ -47,6 +47,33 @@ impl Constraint for Assignments {
                 }
             }
         }
+        for g in &ctx.project.groups {
+            let classes = ctx.project.audience_classes(crate::model::Audience::Group(g.id));
+            for (&sid, gt) in &g.teachings {
+                let Some(tid) = gt.teacher_id else { continue };
+                let subject = ctx.subject_name(sid);
+                match ctx.teachers.get(&tid) {
+                    None => out.push(
+                        Issue::error(codes::REFERENCE_INVALIDE, format!("{} : l'enseignement de {} est affecté à un professeur inexistant.", g.name, subject))
+                            .classes(classes.iter().copied())
+                            .subject(sid),
+                    ),
+                    Some(t) if !t.teaches(sid) => out.push(
+                        Issue::error(
+                            codes::AFFECTATION_INCOMPATIBLE,
+                            format!(
+                                "{} : {} est affecté(e) en {} mais cette matière ne figure pas parmi ses matières. Ajoutez-la à ses matières ou choisissez un autre professeur.",
+                                g.name, t.name, subject
+                            ),
+                        )
+                        .classes(classes.iter().copied())
+                        .subject(sid)
+                        .teacher(tid),
+                    ),
+                    Some(_) => {}
+                }
+            }
+        }
     }
 }
 
@@ -54,9 +81,9 @@ impl Constraint for Assignments {
 fn by_teacher<'a>(ctx: &Context<'a>) -> BTreeMap<u32, Vec<&'a crate::model::Lesson>> {
     let mut map: BTreeMap<u32, Vec<&crate::model::Lesson>> = BTreeMap::new();
     for l in &ctx.project.lessons {
-        if let Some(tid) = ctx.classes.get(&l.class_id).and_then(|c| c.assignments.get(&l.subject_id)) {
-            if ctx.teachers.contains_key(tid) {
-                map.entry(*tid).or_default().push(l);
+        if let Some(tid) = ctx.project.lesson_teacher(l) {
+            if ctx.teachers.contains_key(&tid) {
+                map.entry(tid).or_default().push(l);
             }
         }
     }
@@ -93,11 +120,9 @@ impl Constraint for TeacherOverlap {
                     if b.day != a.day {
                         break;
                     }
-                    // Même classe : déjà signalé par la contrainte de chevauchement de la classe.
-                    if a.class_id == b.class_id
-                        || !a.weeks.intersects(b.weeks)
-                        || !crate::time::overlaps(a.start, a.end(), b.start, b.end())
-                    {
+                    // Population commune : déjà signalé par le chevauchement des élèves. Deux
+                    // groupes disjoints d'une même classe sont bien signalés ici.
+                    if ctx.share_pops(a, b) || !a.weeks.intersects(b.weeks) || !crate::time::overlaps(a.start, a.end(), b.start, b.end()) {
                         continue;
                     }
                     let week = match (a.weeks, b.weeks) {
@@ -116,16 +141,16 @@ impl Constraint for TeacherOverlap {
                                 fmt_range(start, end),
                                 week_suffix(week),
                                 ctx.subject_name(a.subject_id),
-                                ctx.class_name(a.class_id),
+                                ctx.audience_name(a),
                                 fmt_range(a.start, a.end()),
                                 ctx.subject_name(b.subject_id),
-                                ctx.class_name(b.class_id),
+                                ctx.audience_name(b),
                                 fmt_range(b.start, b.end())
                             ),
                         )
                         .teacher(tid)
-                        .class(a.class_id)
-                        .class(b.class_id)
+                        .classes(ctx.lesson_classes(a))
+                        .classes(ctx.lesson_classes(b))
                         .lessons([a.id, b.id])
                         .slot(a.day, start, end, week),
                     );
@@ -178,12 +203,12 @@ impl Constraint for TeacherAvailability {
                             fmt_time(first),
                             week_suffix(week),
                             ctx.subject_name(l.subject_id),
-                            ctx.class_name(l.class_id),
+                            ctx.audience_name(l),
                             fmt_range(l.start, l.end())
                         ),
                     )
                     .teacher(tid)
-                    .class(l.class_id)
+                    .classes(ctx.lesson_classes(l))
                     .lessons([l.id])
                     .slot(l.day, l.start, l.end(), week),
                 );

@@ -121,6 +121,7 @@ fn salle_attitree_occupee_autre_salle_sans_deplacer_l_autre_cours() {
             locked: true,
             room_id: Some(s.s12),
             room_fixed: true,
+            group_id: None,
         },
     )
     .unwrap();

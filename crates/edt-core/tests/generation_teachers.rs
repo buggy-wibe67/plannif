@@ -166,6 +166,8 @@ fn cours_verrouilles_incompatibles_entre_classes() {
             locked: true,
             room_id: None,
             room_fixed: false,
+            group_id: None,
+            align_id: None,
         });
     }
     p.normalize_next_id();

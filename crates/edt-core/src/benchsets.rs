@@ -79,6 +79,8 @@ fn lock_eps(p: &mut Project) {
             locked: true,
             room_id: None,
             room_fixed: false,
+            group_id: None,
+            align_id: None,
         });
     }
 }

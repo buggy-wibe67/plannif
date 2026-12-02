@@ -23,6 +23,8 @@ fn sample() -> Project {
         locked: false,
         room_id,
         room_fixed: false,
+        group_id: None,
+        align_id: None,
     };
     p.lessons = vec![mk(900, fra, 0, 8 * 60, WeekPattern::Both, Some(room)), mk(901, math, 1, 9 * 60, WeekPattern::Odd, None)];
     p

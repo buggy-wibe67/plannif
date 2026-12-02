@@ -79,6 +79,13 @@ impl Issue {
         self
     }
 
+    pub fn classes(mut self, ids: impl IntoIterator<Item = u32>) -> Self {
+        for id in ids {
+            self = self.class(id);
+        }
+        self
+    }
+
     pub fn lessons(mut self, ids: impl IntoIterator<Item = u32>) -> Self {
         for id in ids {
             if !self.lesson_ids.contains(&id) {
@@ -161,6 +168,14 @@ pub mod codes {
     pub const SALLE_CAPACITE: &str = "SALLE_CAPACITE";
     pub const SALLE_MANQUANTE: &str = "SALLE_MANQUANTE";
     pub const SALLE_AUCUNE_COMPATIBLE: &str = "SALLE_AUCUNE_COMPATIBLE";
+    // Groupes et alignements (V2.3)
+    pub const GROUPE_INVALIDE: &str = "GROUPE_INVALIDE";
+    pub const EFFECTIF_INCOHERENT: &str = "EFFECTIF_INCOHERENT";
+    pub const ALIGNEMENT_ROMPU: &str = "ALIGNEMENT_ROMPU";
+    pub const ALIGNEMENT_DEPASSE: &str = "ALIGNEMENT_DEPASSE";
+    pub const ALIGNEMENT_INCOMPLET: &str = "ALIGNEMENT_INCOMPLET";
+    pub const ALIGNEMENT_CONTRADICTOIRE: &str = "ALIGNEMENT_CONTRADICTOIRE";
+    pub const POPULATION_VOLUME_ECART: &str = "POPULATION_VOLUME_ECART";
     // Incomplétude
     pub const VOLUME_INCOMPLET: &str = "VOLUME_INCOMPLET";
     // Préférences

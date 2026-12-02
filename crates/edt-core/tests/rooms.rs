@@ -34,7 +34,7 @@ fn sid(p: &Project, short: &str) -> u32 {
 }
 
 fn draft(class_id: u32, subject_id: u32, day: u8, start: u32, weeks: WeekPattern, room_id: Option<u32>) -> LessonDraft {
-    LessonDraft { class_id, subject_id, day, start, duration: 60, weeks, locked: false, room_id, room_fixed: false }
+    LessonDraft { class_id, subject_id, day, start, duration: 60, weeks, locked: false, room_id, room_fixed: false, group_id: None }
 }
 
 fn codes_of(p: &Project) -> Vec<String> {

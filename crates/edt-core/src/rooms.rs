@@ -37,12 +37,20 @@ pub fn room_reasons(p: &Project, room: &Room, d: &LessonDraft, lesson_id: Option
             out.push(format!("type « {} » non prévu pour {}", room.kind.label(), s.name));
         }
     }
-    if let Some(allowed) = p.class(d.class_id).and_then(|c| c.allowed_rooms.get(&d.subject_id)).filter(|v| !v.is_empty()) {
+    let audience = match d.group_id {
+        Some(g) => Audience::Group(g),
+        None => Audience::Class(d.class_id),
+    };
+    let allowed: Option<Vec<u32>> = match audience {
+        Audience::Class(c) => p.class(c).and_then(|c| c.allowed_rooms.get(&d.subject_id)).cloned(),
+        Audience::Group(g) => p.group(g).and_then(|g| g.teachings.get(&d.subject_id)).map(|t| t.allowed_rooms.clone()),
+    };
+    if let Some(allowed) = allowed.filter(|v| !v.is_empty()) {
         if !allowed.contains(&room.id) {
             out.push("non autorisée pour cet enseignement".into());
         }
     }
-    if let (Some(cap), Some(n)) = (room.capacity, p.class(d.class_id).and_then(|c| c.headcount)) {
+    if let (Some(cap), Some(n)) = (room.capacity, p.audience_headcount(audience)) {
         if n > cap {
             out.push(format!("{cap} places pour {n} élèves"));
         }
@@ -68,7 +76,7 @@ pub fn room_reasons(p: &Project, room: &Room, d: &LessonDraft, lesson_id: Option
     {
         out.push(format!(
             "occupée par {} {} ({})",
-            p.class(o.class_id).map(|c| c.name.as_str()).unwrap_or("?"),
+            p.audience_name(o.audience()),
             p.subject(o.subject_id).map(|s| s.short_name.as_str()).unwrap_or("?"),
             fmt_range(o.start, o.end())
         ));
@@ -109,6 +117,7 @@ fn draft_of(l: &Lesson) -> LessonDraft {
         locked: l.locked,
         room_id: None,
         room_fixed: false,
+        group_id: l.group_id,
     }
 }
 
@@ -121,7 +130,7 @@ pub fn assign_rooms(p: &mut Project, targets: &[u32]) -> RoomAssignOutcome {
         .filter(|&&id| p.lesson(id).is_some_and(|l| l.room_id.is_none()))
         .map(|&id| {
             let l = p.lesson(id).expect("cours");
-            (p.compatible_rooms(l.class_id, l.subject_id).len(), id)
+            (p.compatible_rooms_for(l.audience(), l.subject_id).len(), id)
         })
         .collect();
     // Les plus contraints d'abord, puis les plus longs.
@@ -137,9 +146,12 @@ pub fn assign_rooms(p: &mut Project, targets: &[u32]) -> RoomAssignOutcome {
         let l = p.lesson(id).expect("cours").clone();
         let d = draft_of(&l);
         let same_subject: Vec<u32> =
-            p.lessons.iter().filter(|o| o.class_id == l.class_id && o.subject_id == l.subject_id).filter_map(|o| o.room_id).collect();
-        let mut cands: Vec<&Room> =
-            p.compatible_rooms(l.class_id, l.subject_id).into_iter().filter(|r| room_reasons(p, r, &d, Some(id)).is_empty()).collect();
+            p.lessons.iter().filter(|o| o.audience() == l.audience() && o.subject_id == l.subject_id).filter_map(|o| o.room_id).collect();
+        let mut cands: Vec<&Room> = p
+            .compatible_rooms_for(l.audience(), l.subject_id)
+            .into_iter()
+            .filter(|r| room_reasons(p, r, &d, Some(id)).is_empty())
+            .collect();
         cands.sort_by_key(|r| {
             (
                 !same_subject.contains(&r.id),

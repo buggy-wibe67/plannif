@@ -11,6 +11,7 @@ pub mod defaults;
 pub mod export;
 pub mod format;
 pub mod generator;
+pub mod group_ops;
 pub mod issues;
 pub mod metrics;
 pub mod model;

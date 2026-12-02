@@ -26,11 +26,29 @@ impl Constraint for References {
                         .lessons([l.id]),
                 );
             }
+            if let Some(g) = l.group_id {
+                if ctx.project.group(g).is_none() {
+                    out.push(
+                        Issue::error(codes::REFERENCE_INVALIDE, format!("Le cours #{} fait référence à un groupe inexistant.", l.id))
+                            .class(l.class_id)
+                            .lessons([l.id]),
+                    );
+                }
+            }
+            if let Some(a) = l.align_id {
+                if ctx.project.alignment(a).is_none() {
+                    out.push(
+                        Issue::error(codes::REFERENCE_INVALIDE, format!("Le cours #{} fait référence à un alignement inexistant.", l.id))
+                            .class(l.class_id)
+                            .lessons([l.id]),
+                    );
+                }
+            }
             if !ctx.subjects.contains_key(&l.subject_id) {
                 out.push(
                     Issue::error(
                         codes::REFERENCE_INVALIDE,
-                        format!("Le cours #{} de {} fait référence à une matière inexistante.", l.id, ctx.class_name(l.class_id)),
+                        format!("Le cours #{} de {} fait référence à une matière inexistante.", l.id, ctx.audience_name(l)),
                     )
                     .class(l.class_id)
                     .lessons([l.id]),
@@ -60,12 +78,18 @@ impl Constraint for OpenSlots {
             let who = format!(
                 "{} ({}, {} {})",
                 ctx.subject_name(l.subject_id),
-                ctx.class_name(l.class_id),
+                ctx.audience_name(l),
                 day_name(l.day),
                 fmt_range(l.start, l.end())
             );
+            let classes = ctx.lesson_classes(l);
             let base = |code: &str, msg: String| {
-                Issue::error(code, msg).class(l.class_id).lessons([l.id]).subject(l.subject_id).slot(l.day, l.start, l.end(), None)
+                Issue::error(code, msg).classes(classes.iter().copied()).lessons([l.id]).subject(l.subject_id).slot(
+                    l.day,
+                    l.start,
+                    l.end(),
+                    None,
+                )
             };
             if l.duration == 0 || l.start % step != 0 || l.duration % step != 0 {
                 out.push(base(
@@ -112,8 +136,14 @@ impl Constraint for Durations {
     fn check(&self, ctx: &Context, out: &mut Vec<Issue>) {
         for l in &ctx.project.lessons {
             let Some(subject) = ctx.subjects.get(&l.subject_id) else { continue };
+            let classes = ctx.lesson_classes(l);
             let issue = |code: &str, msg: String| {
-                Issue::error(code, msg).class(l.class_id).lessons([l.id]).subject(l.subject_id).slot(l.day, l.start, l.end(), None)
+                Issue::error(code, msg).classes(classes.iter().copied()).lessons([l.id]).subject(l.subject_id).slot(
+                    l.day,
+                    l.start,
+                    l.end(),
+                    None,
+                )
             };
             match subject.rule(l.duration) {
                 None => {
@@ -124,7 +154,7 @@ impl Constraint for Durations {
                             "Une séance de {} n'est pas autorisée en {} ({}). Durées autorisées : {}.",
                             fmt_duration(l.duration),
                             subject.name,
-                            ctx.class_name(l.class_id),
+                            ctx.audience_name(l),
                             if allowed.is_empty() { "aucune".to_string() } else { allowed.join(", ") }
                         ),
                     ));
@@ -137,7 +167,7 @@ impl Constraint for Durations {
                             "Une séance de {} de {} ({}) doit se terminer à {} ; elle se termine à {}.",
                             fmt_duration(l.duration),
                             subject.name,
-                            ctx.class_name(l.class_id),
+                            ctx.audience_name(l),
                             ends.join(" ou "),
                             fmt_time(l.end())
                         ),
@@ -163,15 +193,21 @@ impl Constraint for NoOverlap {
         ConstraintKind::Hard
     }
     fn check(&self, ctx: &Context, out: &mut Vec<Issue>) {
-        for (&class_id, lessons) in &ctx.by_class {
+        // V2.3 : deux cours sont en conflit s'ils ont au moins une population commune
+        // (classe entière contre sous-groupe, groupes qui se recoupent…). Chaque paire n'est
+        // signalée qu'une fois, avec les populations concernées.
+        let mut seen = std::collections::HashSet::new();
+        for lessons in ctx.by_pop.values() {
             for (i, a) in lessons.iter().enumerate() {
                 for b in lessons[i + 1..].iter() {
                     if b.day != a.day {
                         break; // triés par jour puis début
                     }
-                    if !a.conflicts_with(b) {
+                    if !a.overlaps_in_time(b) || !seen.insert((a.id.min(b.id), a.id.max(b.id))) {
                         continue;
                     }
+                    let shared: Vec<u32> = ctx.pops(a).iter().copied().filter(|p| ctx.pops(b).contains(p)).collect();
+                    let classes: Vec<u32> = shared.iter().filter_map(|p| ctx.pop_class.get(p).copied()).collect();
                     let week = match (a.weeks, b.weeks) {
                         (WeekPattern::Both, WeekPattern::Both) => None,
                         (WeekPattern::Even, _) | (_, WeekPattern::Even) => Some(Week::Even),
@@ -179,15 +215,22 @@ impl Constraint for NoOverlap {
                     };
                     let start = a.start.max(b.start);
                     let end = a.end().min(b.end());
+                    let who = |l: &Lesson| {
+                        if l.group_id.is_some() {
+                            format!("{} — {}", ctx.subject_name(l.subject_id), ctx.audience_name(l))
+                        } else {
+                            ctx.subject_name(l.subject_id)
+                        }
+                    };
                     out.push(
                         Issue::error(
                             codes::CHEVAUCHEMENT,
                             format!(
                                 "{} : {} ({}) et {} ({}) se chevauchent le {} de {}{}.",
-                                ctx.class_name(class_id),
-                                ctx.subject_name(a.subject_id),
+                                ctx.pops_label(&shared),
+                                who(a),
                                 fmt_range(a.start, a.end()),
-                                ctx.subject_name(b.subject_id),
+                                who(b),
                                 fmt_range(b.start, b.end()),
                                 day_name(a.day),
                                 fmt_range(start, end),
@@ -197,7 +240,7 @@ impl Constraint for NoOverlap {
                                 }
                             ),
                         )
-                        .class(class_id)
+                        .classes(classes)
                         .lessons([a.id, b.id])
                         .slot(a.day, start, end, week),
                     );
@@ -278,13 +321,17 @@ impl Constraint for Lunch {
     }
     fn check(&self, ctx: &Context, out: &mut Vec<Issue>) {
         let lunch = &ctx.project.settings.lunch;
-        for &class_id in ctx.by_class.keys() {
+        // V2.3 : calculée pour chaque population élémentaire, sur les cours qu'elle suit
+        // réellement (classe entière et groupes). Les populations ayant exactement le même
+        // problème sont signalées ensemble.
+        let mut found: Vec<((u8, Option<Week>, Vec<u32>, String), Vec<u32>)> = vec![];
+        for &pop in ctx.by_pop.keys() {
             for day in 0u8..7 {
                 // Même résultat les deux semaines si aucun cours n'est spécifique : on fusionne.
                 let states: Vec<(Week, LunchState, Vec<u32>)> = Week::ALL
                     .iter()
                     .map(|&w| {
-                        let ls = ctx.day_lessons(class_id, day, w);
+                        let ls = ctx.pop_day_lessons(pop, day, w);
                         let ids = ls.iter().map(|l| l.id).collect();
                         (w, lunch_for_day(&ls, lunch), ids)
                     })
@@ -301,29 +348,37 @@ impl Constraint for Lunch {
                         Some((s, e)) => format!("la plus longue plage libre est {} ({})", fmt_range(*s, *e), fmt_duration(e - s)),
                         None => "aucune plage n'est libre".to_string(),
                     };
-                    out.push(
-                        Issue::error(
-                            codes::PAUSE_DEJEUNER,
-                            format!(
-                                "{} : le {}{}, la pause déjeuner d'au moins {} entre {} et {} n'est pas respectée : {}.",
-                                ctx.class_name(class_id),
-                                day_name(day),
-                                match week {
-                                    None => String::new(),
-                                    Some(w) => format!(" ({})", w.label()),
-                                },
-                                fmt_duration(lunch.min_duration),
-                                fmt_time(lunch.window_start),
-                                fmt_time(lunch.window_end),
-                                detail
-                            ),
-                        )
-                        .class(class_id)
-                        .lessons(ids.iter().copied())
-                        .slot(day, lunch.window_start, lunch.window_end, week),
-                    );
+                    let key = (day, week, ids.clone(), detail);
+                    match found.iter_mut().find(|(k, _)| *k == key) {
+                        Some((_, pops)) => pops.push(pop),
+                        None => found.push((key, vec![pop])),
+                    }
                 }
             }
+        }
+        for ((day, week, ids, detail), pops) in found {
+            let classes: Vec<u32> = pops.iter().filter_map(|p| ctx.pop_class.get(p).copied()).collect();
+            out.push(
+                Issue::error(
+                    codes::PAUSE_DEJEUNER,
+                    format!(
+                        "{} : le {}{}, la pause déjeuner d'au moins {} entre {} et {} n'est pas respectée : {}.",
+                        ctx.pops_label(&pops),
+                        day_name(day),
+                        match week {
+                            None => String::new(),
+                            Some(w) => format!(" ({})", w.label()),
+                        },
+                        fmt_duration(lunch.min_duration),
+                        fmt_time(lunch.window_start),
+                        fmt_time(lunch.window_end),
+                        detail
+                    ),
+                )
+                .classes(classes)
+                .lessons(ids.iter().copied())
+                .slot(day, lunch.window_start, lunch.window_end, week),
+            );
         }
     }
 }
@@ -385,6 +440,65 @@ impl Constraint for Volumes {
                         )
                         .class(class.id)
                         .subject(subject.id),
+                    );
+                }
+            }
+        }
+        // V2.3 : enseignements des groupes (un cours commun compte une fois pour
+        // l'enseignement et pour chacune des populations du groupe).
+        for g in &ctx.project.groups {
+            let classes = ctx.project.audience_classes(Audience::Group(g.id));
+            let mut subjects: Vec<u32> = g.teachings.keys().copied().collect();
+            for l in ctx.project.lessons.iter().filter(|l| l.group_id == Some(g.id)) {
+                if !subjects.contains(&l.subject_id) {
+                    subjects.push(l.subject_id);
+                }
+            }
+            for sid in subjects {
+                let Some(subject) = ctx.subjects.get(&sid) else { continue };
+                let expected = 2 * ctx.project.teaching_weekly(Audience::Group(g.id), sid);
+                let mine: Vec<&Lesson> = ctx.project.lessons.iter().filter(|l| l.group_id == Some(g.id) && l.subject_id == sid).collect();
+                let placed: Minutes = mine.iter().map(|l| l.duration * l.weeks.multiplicity()).sum();
+                if placed > expected {
+                    let msg = if expected == 0 {
+                        format!(
+                            "{} : {} n'est pas un enseignement de ce groupe mais {} sont placées sur le cycle.",
+                            g.name,
+                            subject.name,
+                            fmt_duration(placed)
+                        )
+                    } else {
+                        format!(
+                            "{} : {} dépasse le volume attendu sur le cycle ({} placées pour {} attendues, soit {} de trop).",
+                            g.name,
+                            subject.name,
+                            fmt_duration(placed),
+                            fmt_duration(expected),
+                            fmt_duration(placed - expected)
+                        )
+                    };
+                    out.push(
+                        Issue::error(codes::VOLUME_DEPASSE, msg)
+                            .classes(classes.iter().copied())
+                            .subject(sid)
+                            .lessons(mine.iter().map(|l| l.id)),
+                    );
+                } else if placed < expected {
+                    out.push(
+                        Issue::new(
+                            codes::VOLUME_INCOMPLET,
+                            Severity::Incomplete,
+                            format!(
+                                "{} : il reste {} de {} à placer sur le cycle ({} placées sur {}).",
+                                g.name,
+                                fmt_duration(expected - placed),
+                                subject.name,
+                                fmt_duration(placed),
+                                fmt_duration(expected)
+                            ),
+                        )
+                        .classes(classes.iter().copied())
+                        .subject(sid),
                     );
                 }
             }

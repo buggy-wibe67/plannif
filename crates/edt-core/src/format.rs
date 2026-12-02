@@ -19,7 +19,7 @@ pub const FORMAT_NAME: &str = "edt-college";
 /// pause des professeurs, fenêtre déjeuner 11h00–13h30 par défaut) ; 3 = V2.1 (poids des
 /// préférences dans `settings.preferences.weights`, valeurs par défaut si absents) ; 4 = V2.2
 /// (salles, effectif des classes, salles des cours, besoins en salles, mode avec salles).
-pub const FORMAT_VERSION: u32 = 5;
+pub const FORMAT_VERSION: u32 = 6;
 
 #[derive(Serialize, Deserialize)]
 pub struct ProjectFile {
@@ -44,6 +44,9 @@ fn migrate(mut doc: Value, from: u32) -> Result<Value, String> {
                 p.entry("teachers").or_insert_with(|| Value::Array(vec![]));
             }
         }
+        // V5 -> V6 : aucune population déclarée (chaque classe forme une population
+        // entière), aucun groupe ni alignement, cours de classe entière
+        // (`#[serde(default)]`) : les emplois du temps sont inchangés.
         // V4 -> V5 : aucune salle attitrée, poids par défaut (`#[serde(default)]`).
         // V3 -> V4 : aucune salle, mode « sans salles », effectifs inconnus (valeurs par
         // défaut `#[serde(default)]`). V2 -> V3 : les poids des préférences absents prennent leurs valeurs par défaut
@@ -65,6 +68,9 @@ pub fn check_integrity(p: &Project) -> Result<(), String> {
         .chain(p.lessons.iter().map(|l| l.id))
         .chain(p.teachers.iter().map(|t| t.id))
         .chain(p.rooms.iter().map(|r| r.id))
+        .chain(p.populations.iter().map(|x| x.id))
+        .chain(p.groups.iter().map(|g| g.id))
+        .chain(p.alignments.iter().map(|a| a.id))
     {
         if !ids.insert(id) {
             return Err(format!("identifiant {id} utilisé plusieurs fois"));
@@ -76,6 +82,42 @@ pub fn check_integrity(p: &Project) -> Result<(), String> {
         }
         if p.subject(l.subject_id).is_none() {
             return Err(format!("le cours {} référence une matière inexistante ({})", l.id, l.subject_id));
+        }
+    }
+    for x in &p.populations {
+        if p.class(x.class_id).is_none() {
+            return Err(format!("la population {} référence une classe inexistante", x.name));
+        }
+    }
+    for g in &p.groups {
+        for &k in &g.population_ids {
+            if p.population(k).is_none() && p.class(k).is_none() {
+                return Err(format!("le groupe {} référence une population inexistante ({k})", g.name));
+            }
+        }
+        for (sid, t) in &g.teachings {
+            if p.subject(*sid).is_none() || t.teacher_id.is_some_and(|tid| p.teacher(tid).is_none()) {
+                return Err(format!("enseignement invalide dans le groupe {} (matière {sid})", g.name));
+            }
+        }
+    }
+    for l in &p.lessons {
+        if l.group_id.is_some_and(|g| p.group(g).is_none()) {
+            return Err(format!("le cours {} référence un groupe inexistant", l.id));
+        }
+        if l.align_id.is_some_and(|a| p.alignment(a).is_none()) {
+            return Err(format!("le cours {} référence un alignement inexistant", l.id));
+        }
+    }
+    for a in &p.alignments {
+        for m in &a.members {
+            let ok = match m.audience {
+                crate::model::Audience::Class(c) => p.class(c).is_some(),
+                crate::model::Audience::Group(g) => p.group(g).is_some(),
+            };
+            if !ok || p.subject(m.subject_id).is_none() {
+                return Err(format!("l'alignement {} référence un enseignement inexistant", a.name));
+            }
         }
     }
     for c in &p.classes {

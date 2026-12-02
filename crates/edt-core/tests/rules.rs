@@ -30,7 +30,7 @@ fn subject_id(p: &Project, short: &str) -> u32 {
 }
 
 fn draft(class_id: u32, subject_id: u32, day: u8, start: u32, duration: u32, weeks: WeekPattern) -> LessonDraft {
-    LessonDraft { class_id, subject_id, day, start, duration, weeks, locked: false, room_id: None, room_fixed: false }
+    LessonDraft { class_id, subject_id, day, start, duration, weeks, locked: false, room_id: None, room_fixed: false, group_id: None }
 }
 
 fn codes_of(p: &Project) -> Vec<String> {
@@ -96,6 +96,8 @@ fn chevauchements_selon_les_occurrences() {
         locked: false,
         room_id: None,
         room_fixed: false,
+        group_id: None,
+        align_id: None,
     });
     assert!(codes_of(&q).contains(&codes::CHEVAUCHEMENT.to_string()));
 }
@@ -140,6 +142,8 @@ fn with_lessons(spec: &[(u8, u32, u32, WeekPattern)]) -> (Project, u32) {
             locked: false,
             room_id: None,
             room_fixed: false,
+            group_id: None,
+            align_id: None,
         });
     }
     (p, c)

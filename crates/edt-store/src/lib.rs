@@ -124,6 +124,42 @@ pub const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE teachers ADD COLUMN home_room INTEGER;
     "#,
+    // Version 6 : populations élémentaires, groupes, alignements (V2.3) ; public et
+    // alignement des cours. Les anciens cours restent des cours de classe entière.
+    r#"
+    CREATE TABLE populations (
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        id INTEGER NOT NULL,
+        position INTEGER NOT NULL,
+        class_id INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        headcount INTEGER,
+        PRIMARY KEY (project_id, id)
+    );
+    CREATE TABLE student_groups (
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        id INTEGER NOT NULL,
+        position INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        short_name TEXT NOT NULL,
+        populations_json TEXT NOT NULL,
+        teachings_json TEXT NOT NULL,
+        PRIMARY KEY (project_id, id)
+    );
+    CREATE TABLE alignments (
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        id INTEGER NOT NULL,
+        position INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        members_json TEXT NOT NULL,
+        duration_min INTEGER NOT NULL,
+        weeks TEXT NOT NULL,
+        sessions INTEGER NOT NULL,
+        PRIMARY KEY (project_id, id)
+    );
+    ALTER TABLE lessons ADD COLUMN group_id INTEGER;
+    ALTER TABLE lessons ADD COLUMN align_id INTEGER;
+    "#,
 ];
 
 #[derive(Serialize, Deserialize, Default)]
@@ -330,8 +366,8 @@ impl Store {
                 }
             }
             let mut ins_lesson = tx.prepare(
-                "INSERT INTO lessons (project_id, id, class_id, subject_id, day, start_min, duration_min, weeks, locked, room_id, room_fixed)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                "INSERT INTO lessons (project_id, id, class_id, subject_id, day, start_min, duration_min, weeks, locked, room_id, room_fixed, group_id, align_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             )?;
             for l in &p.lessons {
                 ins_lesson.execute(params![
@@ -345,7 +381,43 @@ impl Store {
                     weeks_str(l.weeks),
                     l.locked,
                     l.room_id,
-                    l.room_fixed
+                    l.room_fixed,
+                    l.group_id,
+                    l.align_id
+                ])?;
+            }
+            let mut ins_pop = tx
+                .prepare("INSERT INTO populations (project_id, id, position, class_id, name, headcount) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
+            for (pos, x) in p.populations.iter().enumerate() {
+                ins_pop.execute(params![p.id, x.id, pos as u32, x.class_id, x.name, x.headcount])?;
+            }
+            let mut ins_group = tx.prepare(
+                "INSERT INTO student_groups (project_id, id, position, name, short_name, populations_json, teachings_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            )?;
+            for (pos, g) in p.groups.iter().enumerate() {
+                ins_group.execute(params![
+                    p.id,
+                    g.id,
+                    pos as u32,
+                    g.name,
+                    g.short_name,
+                    serde_json::to_string(&g.population_ids)?,
+                    serde_json::to_string(&g.teachings)?
+                ])?;
+            }
+            let mut ins_align = tx.prepare(
+                "INSERT INTO alignments (project_id, id, position, name, members_json, duration_min, weeks, sessions) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            )?;
+            for (pos, a) in p.alignments.iter().enumerate() {
+                ins_align.execute(params![
+                    p.id,
+                    a.id,
+                    pos as u32,
+                    a.name,
+                    serde_json::to_string(&a.members)?,
+                    a.duration,
+                    weeks_str(a.weeks),
+                    a.sessions
                 ])?;
             }
             let mut ins_teacher = tx.prepare(
@@ -491,7 +563,7 @@ impl Store {
         let mut lessons = vec![];
         {
             let mut stmt = self.conn.prepare(
-                "SELECT id, class_id, subject_id, day, start_min, duration_min, weeks, locked, room_id, room_fixed FROM lessons WHERE project_id = ?1 ORDER BY class_id, day, start_min, id",
+                "SELECT id, class_id, subject_id, day, start_min, duration_min, weeks, locked, room_id, room_fixed, group_id, align_id FROM lessons WHERE project_id = ?1 ORDER BY class_id, day, start_min, id",
             )?;
             let rows = stmt.query_map([id], |r| {
                 Ok((
@@ -505,10 +577,12 @@ impl Store {
                     r.get::<_, bool>(7)?,
                     r.get::<_, Option<u32>>(8)?,
                     r.get::<_, bool>(9)?,
+                    r.get::<_, Option<u32>>(10)?,
+                    r.get::<_, Option<u32>>(11)?,
                 ))
             })?;
             for row in rows {
-                let (lid, class_id, subject_id, day, start, duration, weeks, locked, room_id, room_fixed) = row?;
+                let (lid, class_id, subject_id, day, start, duration, weeks, locked, room_id, room_fixed, group_id, align_id) = row?;
                 lessons.push(Lesson {
                     id: lid,
                     class_id,
@@ -520,6 +594,64 @@ impl Store {
                     locked,
                     room_id,
                     room_fixed,
+                    group_id,
+                    align_id,
+                });
+            }
+        }
+        let mut populations = vec![];
+        {
+            let mut stmt =
+                self.conn.prepare("SELECT id, class_id, name, headcount FROM populations WHERE project_id = ?1 ORDER BY position")?;
+            let rows =
+                stmt.query_map([id], |r| Ok(Population { id: r.get(0)?, class_id: r.get(1)?, name: r.get(2)?, headcount: r.get(3)? }))?;
+            for row in rows {
+                populations.push(row?);
+            }
+        }
+        let mut groups = vec![];
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, name, short_name, populations_json, teachings_json FROM student_groups WHERE project_id = ?1 ORDER BY position",
+            )?;
+            let rows = stmt.query_map([id], |r| {
+                Ok((r.get::<_, u32>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?))
+            })?;
+            for row in rows {
+                let (gid, name, short_name, pops, teachings) = row?;
+                groups.push(Group {
+                    id: gid,
+                    name,
+                    short_name,
+                    population_ids: serde_json::from_str(&pops)?,
+                    teachings: serde_json::from_str(&teachings)?,
+                });
+            }
+        }
+        let mut alignments = vec![];
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, name, members_json, duration_min, weeks, sessions FROM alignments WHERE project_id = ?1 ORDER BY position",
+            )?;
+            let rows = stmt.query_map([id], |r| {
+                Ok((
+                    r.get::<_, u32>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, u32>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, u32>(5)?,
+                ))
+            })?;
+            for row in rows {
+                let (aid, name, members, duration, weeks, sessions) = row?;
+                alignments.push(Alignment {
+                    id: aid,
+                    name,
+                    members: serde_json::from_str(&members)?,
+                    duration,
+                    weeks: weeks_from(&weeks)?,
+                    sessions,
                 });
             }
         }
@@ -595,6 +727,9 @@ impl Store {
             lessons,
             teachers,
             rooms,
+            populations,
+            groups,
+            alignments,
             next_id: head.2,
         };
         p.normalize_next_id();
@@ -632,6 +767,7 @@ mod tests {
                 locked: true,
                 room_id: None,
                 room_fixed: false,
+                group_id: None,
             },
         )
         .unwrap();
@@ -647,6 +783,7 @@ mod tests {
                 locked: false,
                 room_id: None,
                 room_fixed: false,
+                group_id: None,
             },
         )
         .unwrap();

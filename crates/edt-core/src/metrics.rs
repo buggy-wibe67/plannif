@@ -238,7 +238,7 @@ pub struct ScoreParts {
 /// Le cours est-il placé hors de la salle attitrée de son professeur alors que
 /// celle-ci convenait ? (Une salle imposée au cours n'est jamais pénalisée.)
 pub fn is_home_room_miss(project: &Project, l: &Lesson) -> bool {
-    !l.room_fixed && project.home_room_for(l.class_id, l.subject_id).is_some_and(|h| l.room_id != Some(h))
+    !l.room_fixed && project.home_room_for_audience(l.audience(), l.subject_id).is_some_and(|h| l.room_id != Some(h))
 }
 
 /// Écart entre les semaines compté dans le score (créneaux au-delà de la tolérance).
@@ -317,24 +317,41 @@ fn quality_impl(project: &Project, w: &PreferenceWeights, include_teachers: bool
     let mut class_spans = vec![];
     let mut teacher_spans = vec![];
 
-    // Masques des professeurs.
+    // Masques des professeurs : chaque cours compte une seule fois, même s'il réunit
+    // des élèves de plusieurs classes.
     let mut tmask: BTreeMap<u32, [Vec<u128>; 2]> = BTreeMap::new();
-    for class in &project.classes {
-        let lessons: Vec<&Lesson> = project.lessons_of_class(class.id).collect();
+    if include_teachers {
+        for l in &project.lessons {
+            let Some(di) = day_index(l.day) else { continue };
+            let Some(t) = project.lesson_teacher(l).filter(|t| project.teacher(*t).is_some()) else { continue };
+            let mask = bits(l.start / step, l.end() / step);
+            for wk in Week::ALL {
+                if l.weeks.includes(wk) {
+                    tmask.entry(t).or_insert_with(|| [vec![0u128; nd], vec![0u128; nd]])[wk.index()][di] |= mask;
+                }
+            }
+        }
+    }
+    // V2.3 : trous, amplitudes, répartition et équilibre sont calculés pour chaque
+    // population élémentaire, sur les cours qu'elle suit réellement (classe entière et
+    // groupes). Une classe non découpée est une population : résultat identique à la V2.2.
+    let mut pop_lessons: BTreeMap<u32, Vec<&Lesson>> = BTreeMap::new();
+    for l in &project.lessons {
+        for pop in project.lesson_pops(l) {
+            pop_lessons.entry(pop).or_default().push(l);
+        }
+    }
+    for pop in project.all_pops() {
+        let lessons: &[&Lesson] = pop_lessons.get(&pop).map(|v| v.as_slice()).unwrap_or(&[]);
         let mut cmask = [vec![0u128; nd], vec![0u128; nd]];
         let mut subj: [Vec<BTreeMap<u32, u32>>; 2] = [vec![BTreeMap::new(); nd], vec![BTreeMap::new(); nd]];
-        for l in &lessons {
+        for l in lessons {
             let Some(di) = day_index(l.day) else { continue };
             let mask = bits(l.start / step, l.end() / step);
             for wk in Week::ALL {
                 if l.weeks.includes(wk) {
                     cmask[wk.index()][di] |= mask;
                     *subj[wk.index()][di].entry(l.subject_id).or_default() += 1;
-                    if let Some(t) = project.lesson_teacher(l).filter(|_| include_teachers) {
-                        if project.teacher(t).is_some() {
-                            tmask.entry(t).or_insert_with(|| [vec![0u128; nd], vec![0u128; nd]])[wk.index()][di] |= mask;
-                        }
-                    }
                 }
             }
         }
@@ -368,18 +385,29 @@ fn quality_impl(project: &Project, w: &PreferenceWeights, include_teachers: bool
         m.week_imbalance_minutes += week_load[0].abs_diff(week_load[1]) * step;
         parts.week_balance +=
             w.week_balance as u64 * week_excess_slots(week_load[0], week_load[1], s.preferences.week_balance_tolerance, step) as u64;
-        // Volumes et fractionnements.
-        for subject in &project.subjects {
-            let expected = project.cycle_expected(class, subject);
-            let mine: Vec<&&Lesson> = lessons.iter().filter(|l| l.subject_id == subject.id).collect();
-            let placed: Minutes = mine.iter().map(|l| l.duration * l.weeks.multiplicity()).sum();
-            m.placed_minutes += placed.min(expected);
-            m.remaining_minutes += expected.saturating_sub(placed);
-            let sessions: u32 = mine.iter().map(|l| l.weeks.multiplicity()).sum();
-            let extra = extra_sessions(subject, placed, sessions, step);
-            m.extra_sessions += extra;
-            parts.splits += w.splits as u64 * extra as u64;
+    }
+    // Volumes et fractionnements, par enseignement (classe entière ou groupe).
+    let mut by_teaching: BTreeMap<TeachingRef, Vec<&Lesson>> = BTreeMap::new();
+    for l in &project.lessons {
+        by_teaching.entry(l.teaching()).or_default().push(l);
+    }
+    let mut teachings = project.teachings();
+    for t in by_teaching.keys() {
+        if !teachings.contains(t) {
+            teachings.push(*t);
         }
+    }
+    for t in teachings {
+        let Some(subject) = project.subject(t.subject_id) else { continue };
+        let expected = 2 * project.teaching_weekly(t.audience, t.subject_id);
+        let mine: &[&Lesson] = by_teaching.get(&t).map(|v| v.as_slice()).unwrap_or(&[]);
+        let placed: Minutes = mine.iter().map(|l| l.duration * l.weeks.multiplicity()).sum();
+        m.placed_minutes += placed.min(expected);
+        m.remaining_minutes += expected.saturating_sub(placed);
+        let sessions: u32 = mine.iter().map(|l| l.weeks.multiplicity()).sum();
+        let extra = extra_sessions(subject, placed, sessions, step);
+        m.extra_sessions += extra;
+        parts.splits += w.splits as u64 * extra as u64;
     }
     for masks in tmask.values() {
         for wk in masks {
