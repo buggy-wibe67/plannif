@@ -21,6 +21,7 @@ pub fn default_settings() -> Settings {
         generation: GenerationSettings { time_limit_seconds: 20 },
         preferences: PreferenceSettings { week_balance_tolerance: 60, weights: PreferenceWeights::default() },
         teacher_lunch: TeacherLunchSettings::default(),
+        rooms: RoomSettings::default(),
     }
 }
 
@@ -87,6 +88,7 @@ pub fn default_subjects() -> Vec<Subject> {
                 color: color.to_string(),
                 volumes,
                 durations: default_durations(*eps),
+                room_kinds: vec![],
             }
         })
         .collect()
@@ -140,6 +142,7 @@ pub fn new_project(id: String, input: &NewProjectInput) -> Project {
         classes: vec![],
         lessons: vec![],
         teachers: vec![],
+        rooms: vec![],
     };
     for (lvl, &count) in Level::ALL.iter().zip(input.class_counts.iter()) {
         for i in 0..count {
@@ -150,6 +153,8 @@ pub fn new_project(id: String, input: &NewProjectInput) -> Project {
                 level: *lvl,
                 overrides: BTreeMap::new(),
                 assignments: BTreeMap::new(),
+                headcount: None,
+                allowed_rooms: BTreeMap::new(),
             });
         }
     }
@@ -335,5 +340,68 @@ pub fn demo_project(id: String) -> Project {
             _ => {}
         }
     }
+    p
+}
+
+/// Démonstration V2.2 : 8 classes (2 par niveau), professeurs partagés et **salles
+/// partagées** : salles ordinaires, laboratoires de sciences, technologie, arts,
+/// musique, informatique, gymnase et plateau sportif. Mode « avec salles » activé.
+pub fn demo_rooms_project(id: String) -> Project {
+    let mut p = new_project(
+        id,
+        &NewProjectInput {
+            name: "Collège de démonstration (salles)".into(),
+            school_year: "2026-2027".into(),
+            class_counts: [2, 2, 2, 2],
+            wednesday_afternoon_off: true,
+        },
+    );
+    demo_staffing(&mut p, 18 * 60);
+    let kinds = |short: &str| -> Vec<RoomKind> {
+        match short {
+            "SCI" | "SVT" | "PC" => vec![RoomKind::Science],
+            "TECH" => vec![RoomKind::Technology, RoomKind::Computer],
+            "AP" => vec![RoomKind::Arts],
+            "MUS" => vec![RoomKind::Music],
+            "EPS" => vec![RoomKind::Sports],
+            _ => vec![],
+        }
+    };
+    for s in p.subjects.iter_mut() {
+        s.room_kinds = kinds(&s.short_name);
+    }
+    for (i, c) in p.classes.iter_mut().enumerate() {
+        c.headcount = Some(24 + (i as u32 * 3) % 6);
+    }
+    let room = |name: &str, short: &str, kind: RoomKind, capacity: Option<u32>| Room {
+        id: 0,
+        name: name.into(),
+        short_name: short.into(),
+        kind,
+        capacity,
+        active: true,
+        unavailable_even: vec![],
+        unavailable_odd: vec![],
+    };
+    let mut rooms = vec![];
+    for n in 1..=8 {
+        rooms.push(room(&format!("Salle {n}"), &format!("S{n}"), RoomKind::Ordinary, Some(30)));
+    }
+    rooms.push(room("Laboratoire 1", "LAB1", RoomKind::Science, Some(30)));
+    rooms.push(room("Laboratoire 2", "LAB2", RoomKind::Science, Some(28)));
+    rooms.push(room("Atelier technologie", "TECH", RoomKind::Technology, Some(30)));
+    rooms.push(room("Salle informatique", "INFO", RoomKind::Computer, Some(30)));
+    rooms.push(room("Salle d'arts plastiques", "ARTS", RoomKind::Arts, Some(30)));
+    rooms.push(room("Salle de musique", "MUS", RoomKind::Music, Some(30)));
+    let mut gym = room("Gymnase", "GYM", RoomKind::Sports, None);
+    // Gymnase réservé au club le vendredi après-midi en semaine impaire.
+    gym.unavailable_odd = (13 * 60 + 30..17 * 60).step_by(30).map(|start| SlotPos { day: 4, start }).collect();
+    rooms.push(gym);
+    rooms.push(room("Plateau sportif", "PLAT", RoomKind::Sports, None));
+    for mut r in rooms {
+        r.id = p.alloc_id();
+        p.rooms.push(r);
+    }
+    p.settings.rooms.enabled = true;
     p
 }

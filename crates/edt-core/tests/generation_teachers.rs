@@ -163,6 +163,8 @@ fn cours_verrouilles_incompatibles_entre_classes() {
             duration: 60,
             weeks: WeekPattern::Both,
             locked: true,
+            room_id: None,
+            room_fixed: false,
         });
     }
     p.normalize_next_id();

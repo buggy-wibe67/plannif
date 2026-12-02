@@ -42,6 +42,9 @@ pub struct Issue {
     pub subject_ids: Vec<u32>,
     #[serde(default)]
     pub teacher_ids: Vec<u32>,
+    /// Salles concernées (V2.2).
+    #[serde(default)]
+    pub room_ids: Vec<u32>,
     #[serde(default)]
     pub slots: Vec<SlotRef>,
     /// Pénalité de préférence (0 pour les contraintes obligatoires).
@@ -59,6 +62,7 @@ impl Issue {
             lesson_ids: vec![],
             subject_ids: vec![],
             teacher_ids: vec![],
+            room_ids: vec![],
             slots: vec![],
             penalty: 0,
         }
@@ -95,6 +99,13 @@ impl Issue {
     pub fn teacher(mut self, id: u32) -> Self {
         if !self.teacher_ids.contains(&id) {
             self.teacher_ids.push(id);
+        }
+        self
+    }
+
+    pub fn room(mut self, id: u32) -> Self {
+        if !self.room_ids.contains(&id) {
+            self.room_ids.push(id);
         }
         self
     }
@@ -140,6 +151,15 @@ pub mod codes {
     pub const CAPACITE_PROFESSEUR: &str = "CAPACITE_PROFESSEUR";
     pub const PROF_AUCUN_CRENEAU: &str = "PROF_AUCUN_CRENEAU";
     pub const SERVICE_ECART: &str = "SERVICE_ECART";
+    // Salles (V2.2)
+    pub const SALLE_INCONNUE: &str = "SALLE_INCONNUE";
+    pub const SALLE_INACTIVE: &str = "SALLE_INACTIVE";
+    pub const SALLE_CHEVAUCHEMENT: &str = "SALLE_CHEVAUCHEMENT";
+    pub const SALLE_INDISPONIBLE: &str = "SALLE_INDISPONIBLE";
+    pub const SALLE_TYPE_INCOMPATIBLE: &str = "SALLE_TYPE_INCOMPATIBLE";
+    pub const SALLE_NON_AUTORISEE: &str = "SALLE_NON_AUTORISEE";
+    pub const SALLE_CAPACITE: &str = "SALLE_CAPACITE";
+    pub const SALLE_MANQUANTE: &str = "SALLE_MANQUANTE";
     // Incomplétude
     pub const VOLUME_INCOMPLET: &str = "VOLUME_INCOMPLET";
     // Préférences

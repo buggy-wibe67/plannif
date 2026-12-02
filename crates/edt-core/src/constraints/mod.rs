@@ -6,6 +6,7 @@
 //! validation) l'utilise automatiquement.
 
 mod hard;
+mod rooms;
 mod soft;
 mod teachers;
 
@@ -113,6 +114,8 @@ pub fn registry() -> Vec<Box<dyn Constraint>> {
         Box::new(teachers::TeacherOverlap),
         Box::new(teachers::TeacherAvailability),
         Box::new(teachers::TeacherLunch),
+        Box::new(rooms::RoomAssignment),
+        Box::new(rooms::RoomOverlap),
         Box::new(soft::Gaps),
         Box::new(soft::WeekBalance),
         Box::new(soft::SubjectSpread),

@@ -77,6 +77,8 @@ fn lock_eps(p: &mut Project) {
             duration: 120,
             weeks: WeekPattern::Both,
             locked: true,
+            room_id: None,
+            room_fixed: false,
         });
     }
 }

@@ -17,8 +17,9 @@ use crate::model::Project;
 pub const FORMAT_NAME: &str = "edt-college";
 /// Historique : 1 = V1 (classes seules) ; 2 = V2 (professeurs, affectations,
 /// pause des professeurs, fenêtre déjeuner 11h00–13h30 par défaut) ; 3 = V2.1 (poids des
-/// préférences dans `settings.preferences.weights`, valeurs par défaut si absents).
-pub const FORMAT_VERSION: u32 = 3;
+/// préférences dans `settings.preferences.weights`, valeurs par défaut si absents) ; 4 = V2.2
+/// (salles, effectif des classes, salles des cours, besoins en salles, mode avec salles).
+pub const FORMAT_VERSION: u32 = 4;
 
 #[derive(Serialize, Deserialize)]
 pub struct ProjectFile {
@@ -43,7 +44,8 @@ fn migrate(mut doc: Value, from: u32) -> Result<Value, String> {
                 p.entry("teachers").or_insert_with(|| Value::Array(vec![]));
             }
         }
-        // V2 -> V3 : les poids des préférences absents prennent leurs valeurs par défaut
+        // V3 -> V4 : aucune salle, mode « sans salles », effectifs inconnus (valeurs par
+        // défaut `#[serde(default)]`). V2 -> V3 : les poids des préférences absents prennent leurs valeurs par défaut
         // (`#[serde(default)]`) ; aucune autre transformation.
         v += 1;
         doc["format_version"] = Value::from(v);
@@ -61,6 +63,7 @@ pub fn check_integrity(p: &Project) -> Result<(), String> {
         .chain(p.classes.iter().map(|c| c.id))
         .chain(p.lessons.iter().map(|l| l.id))
         .chain(p.teachers.iter().map(|t| t.id))
+        .chain(p.rooms.iter().map(|r| r.id))
     {
         if !ids.insert(id) {
             return Err(format!("identifiant {id} utilisé plusieurs fois"));

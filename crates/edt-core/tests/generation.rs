@@ -162,7 +162,17 @@ fn cours_verrouilles_conserves() {
     let c = p.classes[0].id;
     let fr = p.subjects.iter().find(|s| s.short_name == "FRA").unwrap().id;
     let eps = p.subjects.iter().find(|s| s.short_name == "EPS").unwrap().id;
-    let mut d = LessonDraft { class_id: c, subject_id: fr, day: 4, start: h(15, 0), duration: 60, weeks: WeekPattern::Odd, locked: true };
+    let mut d = LessonDraft {
+        class_id: c,
+        subject_id: fr,
+        day: 4,
+        start: h(15, 0),
+        duration: 60,
+        weeks: WeekPattern::Odd,
+        locked: true,
+        room_id: None,
+        room_fixed: false,
+    };
     let a = ops::add_lesson(&mut p, &d).unwrap();
     d.subject_id = eps;
     d.day = 1;
@@ -203,6 +213,8 @@ fn verrous_incompatibles_detectes_avant_la_recherche() {
             duration: 60,
             weeks: WeekPattern::Both,
             locked: true,
+            room_id: None,
+            room_fixed: false,
         });
     }
     p.normalize_next_id();
@@ -223,7 +235,17 @@ fn generation_d_une_seule_classe_ne_touche_pas_les_autres() {
     let fr = p.subjects.iter().find(|s| s.short_name == "FRA").unwrap().id;
     ops::add_lesson(
         &mut p,
-        &LessonDraft { class_id: other, subject_id: fr, day: 0, start: h(8, 0), duration: 60, weeks: WeekPattern::Both, locked: false },
+        &LessonDraft {
+            class_id: other,
+            subject_id: fr,
+            day: 0,
+            start: h(8, 0),
+            duration: 60,
+            weeks: WeekPattern::Both,
+            locked: false,
+            room_id: None,
+            room_fixed: false,
+        },
     )
     .unwrap();
     let r = generate(

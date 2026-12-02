@@ -309,24 +309,49 @@ pub fn validate(project: &Project) -> Report {
     }
 }
 
-/// Vérifie que tous les cours verrouillés de `base` sont présents à l'identique dans `result`.
+/// Vérifie que tous les cours verrouillés de `base` sont présents à l'identique dans `result`
+/// (position, matière, occurrence) et que les salles imposées sont conservées. Un cours
+/// verrouillé **sans salle** peut recevoir une salle (V2.2) ; une salle déjà affectée à un
+/// cours verrouillé est conservée.
 pub fn check_locked_preserved(base: &Project, result: &Project) -> Vec<Issue> {
-    base.lessons
+    let same = |a: &Lesson, b: &Lesson| {
+        let mut x = b.clone();
+        if a.room_id.is_none() {
+            x.room_id = None;
+            x.room_fixed = false;
+        }
+        *a == x
+    };
+    let mut out: Vec<Issue> = base
+        .lessons
         .iter()
-        .filter(|l| l.locked)
-        .filter(|l| result.lesson(l.id) != Some(*l))
+        .filter(|l| l.room_fixed && !l.locked)
+        .filter(|l| result.lesson(l.id).is_none_or(|r| r.room_id != l.room_id))
         .map(|l| {
-            Issue::error(
-                codes::VERROU_NON_RESPECTE,
-                format!(
-                    "Le cours verrouillé #{} ({} {}) n'a pas été conservé à l'identique.",
-                    l.id,
-                    crate::time::day_name(l.day),
-                    fmt_range(l.start, l.end())
-                ),
-            )
-            .class(l.class_id)
-            .lessons([l.id])
+            Issue::error(codes::VERROU_NON_RESPECTE, format!("La salle imposée du cours #{} n'a pas été conservée.", l.id))
+                .class(l.class_id)
+                .lessons([l.id])
         })
-        .collect()
+        .collect();
+    out.extend(
+        base.lessons
+            .iter()
+            .filter(|l| l.locked)
+            .filter(|l| !result.lesson(l.id).is_some_and(|r| same(l, r)))
+            .map(|l| {
+                Issue::error(
+                    codes::VERROU_NON_RESPECTE,
+                    format!(
+                        "Le cours verrouillé #{} ({} {}) n'a pas été conservé à l'identique.",
+                        l.id,
+                        crate::time::day_name(l.day),
+                        fmt_range(l.start, l.end())
+                    ),
+                )
+                .class(l.class_id)
+                .lessons([l.id])
+            })
+            .collect::<Vec<_>>(),
+    );
+    out
 }

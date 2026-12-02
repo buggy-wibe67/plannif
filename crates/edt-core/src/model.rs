@@ -211,6 +211,93 @@ pub struct Settings {
     /// Règle de pause des professeurs (distincte de celle des élèves, désactivée par défaut).
     #[serde(default)]
     pub teacher_lunch: TeacherLunchSettings,
+    /// Gestion des salles (V2.2). Désactivée pour les projets existants.
+    #[serde(default)]
+    pub rooms: RoomSettings,
+}
+
+/// Mode « avec salles » : chaque cours doit avoir une salle valide pour que le planning
+/// soit complet. Désactivé (« sans salles ») par défaut et pour les anciens projets ;
+/// les salles déjà affectées sont toujours contrôlées.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoomSettings {
+    pub enabled: bool,
+}
+
+/// Type de salle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoomKind {
+    Ordinary,
+    Science,
+    Technology,
+    Computer,
+    Arts,
+    Music,
+    Sports,
+    Other,
+}
+
+impl RoomKind {
+    pub const ALL: [RoomKind; 8] = [
+        RoomKind::Ordinary,
+        RoomKind::Science,
+        RoomKind::Technology,
+        RoomKind::Computer,
+        RoomKind::Arts,
+        RoomKind::Music,
+        RoomKind::Sports,
+        RoomKind::Other,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            RoomKind::Ordinary => "ordinaire",
+            RoomKind::Science => "sciences",
+            RoomKind::Technology => "technologie",
+            RoomKind::Computer => "informatique",
+            RoomKind::Arts => "arts",
+            RoomKind::Music => "musique",
+            RoomKind::Sports => "installation sportive",
+            RoomKind::Other => "autre",
+        }
+    }
+}
+
+/// Salle (V2.2). Une salle désactivée reste référencée par l'historique mais ne doit plus
+/// recevoir de cours.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Room {
+    pub id: u32,
+    pub name: String,
+    pub short_name: String,
+    pub kind: RoomKind,
+    /// Capacité (places) ; inconnue si absente.
+    #[serde(default)]
+    pub capacity: Option<u32>,
+    #[serde(default = "yes")]
+    pub active: bool,
+    #[serde(default)]
+    pub unavailable_even: Vec<SlotPos>,
+    #[serde(default)]
+    pub unavailable_odd: Vec<SlotPos>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Room {
+    pub fn unavailable(&self, week: Week) -> &[SlotPos] {
+        match week {
+            Week::Even => &self.unavailable_even,
+            Week::Odd => &self.unavailable_odd,
+        }
+    }
+
+    pub fn is_available(&self, week: Week, day: u8, start: Minutes) -> bool {
+        !self.unavailable(week).contains(&SlotPos { day, start })
+    }
 }
 
 /// Pause déjeuner des professeurs : règle distincte de celle des élèves, **désactivée par
@@ -266,6 +353,9 @@ pub struct Subject {
     #[serde(default)]
     pub volumes: BTreeMap<Level, Minutes>,
     pub durations: Vec<DurationRule>,
+    /// Types de salles compatibles (alternatives). Vide = tout type convient.
+    #[serde(default)]
+    pub room_kinds: Vec<RoomKind>,
 }
 
 impl Subject {
@@ -290,6 +380,13 @@ pub struct Class {
     /// Affectations : matière -> professeur (un seul professeur par enseignement en V2).
     #[serde(default)]
     pub assignments: BTreeMap<u32, u32>,
+    /// Effectif (élèves) ; inconnu si absent (jamais assimilé à zéro).
+    #[serde(default)]
+    pub headcount: Option<u32>,
+    /// Salles autorisées pour un enseignement (matière -> salles). Absent ou vide = pas de
+    /// restriction propre à la classe.
+    #[serde(default)]
+    pub allowed_rooms: BTreeMap<u32, Vec<u32>>,
 }
 
 /// Créneau de grille (début) d'un jour.
@@ -350,8 +447,15 @@ pub struct Lesson {
     pub start: Minutes,
     pub duration: Minutes,
     pub weeks: WeekPattern,
+    /// Position verrouillée (jour, horaire, occurrence).
     #[serde(default)]
     pub locked: bool,
+    /// Salle du cours (au plus une).
+    #[serde(default)]
+    pub room_id: Option<u32>,
+    /// Salle imposée : conservée par la génération. Distincte du verrouillage de position.
+    #[serde(default)]
+    pub room_fixed: bool,
 }
 
 impl Lesson {
@@ -381,6 +485,9 @@ pub struct Project {
     /// Professeurs (absents des projets V1 : liste vide).
     #[serde(default)]
     pub teachers: Vec<Teacher>,
+    /// Salles (absentes des projets antérieurs à la V2.2 : liste vide).
+    #[serde(default)]
+    pub rooms: Vec<Room>,
     /// Prochain identifiant libre (classes, matières, cours).
     pub next_id: u32,
 }
@@ -401,6 +508,7 @@ impl Project {
             .chain(self.classes.iter().map(|c| c.id))
             .chain(self.lessons.iter().map(|l| l.id))
             .chain(self.teachers.iter().map(|t| t.id))
+            .chain(self.rooms.iter().map(|r| r.id))
             .max()
             .unwrap_or(0);
         if self.next_id <= max {
@@ -410,6 +518,21 @@ impl Project {
 
     pub fn class(&self, id: u32) -> Option<&Class> {
         self.classes.iter().find(|c| c.id == id)
+    }
+
+    pub fn room(&self, id: u32) -> Option<&Room> {
+        self.rooms.iter().find(|r| r.id == id)
+    }
+
+    /// Salles autorisées pour l'enseignement (classe, matière) : actives, de type compatible
+    /// et dans la liste propre à la classe si elle existe.
+    pub fn compatible_rooms(&self, class_id: u32, subject_id: u32) -> Vec<&Room> {
+        let kinds = self.subject(subject_id).map(|s| s.room_kinds.clone()).unwrap_or_default();
+        let only = self.class(class_id).and_then(|c| c.allowed_rooms.get(&subject_id)).filter(|v| !v.is_empty());
+        self.rooms
+            .iter()
+            .filter(|r| r.active && (kinds.is_empty() || kinds.contains(&r.kind)) && only.is_none_or(|v| v.contains(&r.id)))
+            .collect()
     }
 
     pub fn teacher(&self, id: u32) -> Option<&Teacher> {

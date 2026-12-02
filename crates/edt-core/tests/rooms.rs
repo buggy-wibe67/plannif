@@ -1,0 +1,299 @@
+//! Salles (V2.2) : validation, affectation manuelle, génération en mode avec salles.
+
+use edt_core::defaults::{demo_rooms_project, new_project, NewProjectInput};
+use edt_core::format::{export_json, import_json};
+use edt_core::generator::{generate, GenerationControl, GenerationMode, GenerationRequest, Outcome};
+use edt_core::issues::codes;
+use edt_core::model::*;
+use edt_core::ops::{self, LessonDraft};
+use edt_core::rooms::room_options;
+use edt_core::validate::{validate, PlanningStatus};
+
+fn project(classes: u32) -> Project {
+    new_project(
+        "r".into(),
+        &NewProjectInput { name: "R".into(), school_year: "2026".into(), class_counts: [classes, 0, 0, 0], wednesday_afternoon_off: true },
+    )
+}
+
+fn room(name: &str, kind: RoomKind, capacity: Option<u32>) -> Room {
+    Room {
+        id: 0,
+        name: name.into(),
+        short_name: name.into(),
+        kind,
+        capacity,
+        active: true,
+        unavailable_even: vec![],
+        unavailable_odd: vec![],
+    }
+}
+
+fn sid(p: &Project, short: &str) -> u32 {
+    p.subjects.iter().find(|s| s.short_name == short).unwrap().id
+}
+
+fn draft(class_id: u32, subject_id: u32, day: u8, start: u32, weeks: WeekPattern, room_id: Option<u32>) -> LessonDraft {
+    LessonDraft { class_id, subject_id, day, start, duration: 60, weeks, locked: false, room_id, room_fixed: false }
+}
+
+fn codes_of(p: &Project) -> Vec<String> {
+    validate(p).issues.into_iter().map(|i| i.code).collect()
+}
+
+#[test]
+fn conflit_de_salle_entre_classes_et_paire_impaire() {
+    let mut p = project(3);
+    let r = ops::upsert_room(&mut p, room("S1", RoomKind::Ordinary, None)).unwrap();
+    let (a, b) = (p.classes[0].id, p.classes[1].id);
+    let fra = sid(&p, "FRA");
+    ops::add_lesson(&mut p, &draft(a, fra, 0, 8 * 60, WeekPattern::Even, Some(r))).unwrap();
+    // Semaine impaire : pas de semaine commune, accepté.
+    ops::add_lesson(&mut p, &draft(b, fra, 0, 8 * 60, WeekPattern::Odd, Some(r))).unwrap();
+    // Toutes les semaines : conflit avec la semaine paire, refusé avec diagnostic.
+    let third = p.classes[2].id;
+    let err = ops::add_lesson(&mut p, &draft(third, fra, 0, 8 * 60 + 30, WeekPattern::Both, Some(r))).unwrap_err();
+    assert_eq!(err.code, codes::SALLE_CHEVAUCHEMENT, "{}", err.message);
+    // Un conflit importé est signalé par la validation.
+    let mut q = p.clone();
+    let l = q.lessons.iter_mut().find(|l| l.class_id == b).unwrap();
+    l.weeks = WeekPattern::Both;
+    let issues = validate(&q).issues;
+    let i = issues.iter().find(|i| i.code == codes::SALLE_CHEVAUCHEMENT).unwrap();
+    assert_eq!(i.room_ids, vec![r]);
+    assert_eq!(i.lesson_ids.len(), 2);
+}
+
+#[test]
+fn capacite_connue_ou_inconnue() {
+    let mut p = project(1);
+    let small = ops::upsert_room(&mut p, room("Petite", RoomKind::Ordinary, Some(20))).unwrap();
+    let unknown = ops::upsert_room(&mut p, room("Inconnue", RoomKind::Ordinary, None)).unwrap();
+    let c = p.classes[0].id;
+    let fra = sid(&p, "FRA");
+    // Effectif inconnu : aucune contrainte de capacité.
+    assert_eq!(p.classes[0].headcount, None);
+    ops::add_lesson(&mut p, &draft(c, fra, 0, 8 * 60, WeekPattern::Both, Some(small))).unwrap();
+    // Effectif connu > capacité connue : bloquant.
+    ops::set_class_headcount(&mut p, c, Some(25)).unwrap();
+    assert!(codes_of(&p).contains(&codes::SALLE_CAPACITE.to_string()));
+    // Capacité inconnue : pas de contrainte.
+    let err = ops::add_lesson(&mut p, &draft(c, fra, 1, 8 * 60, WeekPattern::Both, Some(small))).unwrap_err();
+    assert_eq!(err.code, codes::SALLE_CAPACITE);
+    ops::add_lesson(&mut p, &draft(c, fra, 1, 8 * 60, WeekPattern::Both, Some(unknown))).unwrap();
+    // Effectif redevenu inconnu : plus d'erreur. Zéro refusé.
+    ops::set_class_headcount(&mut p, c, None).unwrap();
+    assert!(!codes_of(&p).contains(&codes::SALLE_CAPACITE.to_string()));
+    assert!(ops::set_class_headcount(&mut p, c, Some(0)).is_err());
+}
+
+#[test]
+fn salle_indisponible_type_et_salle_imposee() {
+    let mut p = project(1);
+    let mut lab = room("Labo", RoomKind::Science, None);
+    lab.unavailable_odd = vec![SlotPos { day: 1, start: 9 * 60 }];
+    let lab = ops::upsert_room(&mut p, lab).unwrap();
+    let s1 = ops::upsert_room(&mut p, room("S1", RoomKind::Ordinary, None)).unwrap();
+    let c = p.classes[0].id;
+    let sci = sid(&p, "SCI");
+    ops::set_subject_room_kinds(&mut p, sci, vec![RoomKind::Science]).unwrap();
+    // Indisponible en semaine impaire seulement.
+    let err = ops::add_lesson(&mut p, &draft(c, sci, 1, 9 * 60, WeekPattern::Both, Some(lab))).unwrap_err();
+    assert_eq!(err.code, codes::SALLE_INDISPONIBLE);
+    ops::add_lesson(&mut p, &draft(c, sci, 1, 9 * 60, WeekPattern::Even, Some(lab))).unwrap();
+    // Type incompatible : diagnostic précis, y compris pour une salle imposée.
+    let mut d = draft(c, sci, 2, 8 * 60, WeekPattern::Both, Some(s1));
+    d.room_fixed = true;
+    let err = ops::add_lesson(&mut p, &d).unwrap_err();
+    assert_eq!(err.code, codes::SALLE_TYPE_INCOMPATIBLE);
+    assert!(err.message.contains("salle imposée") && err.message.contains("sciences"), "{}", err.message);
+    // Les autres matières ne sont pas contraintes (pas de salle spécialisée par défaut).
+    let fra = sid(&p, "FRA");
+    ops::add_lesson(&mut p, &draft(c, fra, 2, 8 * 60, WeekPattern::Both, Some(lab))).unwrap();
+    // Liste de salles autorisées pour l'enseignement.
+    ops::set_allowed_rooms(&mut p, c, fra, vec![s1]).unwrap();
+    assert!(codes_of(&p).contains(&codes::SALLE_NON_AUTORISEE.to_string()));
+    // Options proposées à l'interface.
+    let opts = room_options(&p, &draft(c, sci, 1, 9 * 60, WeekPattern::Odd, None), None);
+    assert!(opts.iter().all(|o| !o.ok), "{opts:?}");
+}
+
+#[test]
+fn position_verrouillee_avec_salle_libre() {
+    let mut p = project(1);
+    let r = ops::upsert_room(&mut p, room("S1", RoomKind::Ordinary, None)).unwrap();
+    let c = p.classes[0].id;
+    let mut d = draft(c, sid(&p, "FRA"), 0, 8 * 60, WeekPattern::Both, None);
+    d.locked = true;
+    let id = ops::add_lesson(&mut p, &d).unwrap();
+    // Position verrouillée : la salle reste affectable, puis imposable.
+    ops::set_lesson_room(&mut p, id, Some(r), true).unwrap();
+    let l = p.lesson(id).unwrap();
+    assert!(l.locked && l.room_fixed && l.room_id == Some(r));
+    // Le déplacement reste refusé (position verrouillée).
+    assert_eq!(ops::move_lesson(&mut p, id, 1, 8 * 60, None).unwrap_err().code, codes::COURS_VERROUILLE);
+}
+
+#[test]
+fn suppression_et_desactivation_sans_reference_invalide() {
+    let mut p = project(1);
+    let r = ops::upsert_room(&mut p, room("S1", RoomKind::Ordinary, None)).unwrap();
+    let c = p.classes[0].id;
+    let fra = sid(&p, "FRA");
+    ops::add_lesson(&mut p, &draft(c, fra, 0, 8 * 60, WeekPattern::Both, Some(r))).unwrap();
+    ops::set_allowed_rooms(&mut p, c, fra, vec![r]).unwrap();
+    // Désactivation : la salle reste référencée, la validation signale le cours.
+    let mut off = p.room(r).unwrap().clone();
+    off.active = false;
+    ops::upsert_room(&mut p, off).unwrap();
+    assert!(codes_of(&p).contains(&codes::SALLE_INACTIVE.to_string()));
+    // Suppression : confirmation qui cite les cours, puis retrait des affectations.
+    let err = ops::delete_room(&mut p, r, false).unwrap_err();
+    assert_eq!(err.code, codes::CONFIRMATION_REQUISE);
+    assert!(err.message.contains("1 cours"), "{}", err.message);
+    assert_eq!(ops::delete_room(&mut p, r, true).unwrap(), 1);
+    assert!(p.lessons.iter().all(|l| l.room_id.is_none()));
+    assert!(p.classes[0].allowed_rooms.is_empty());
+    assert_eq!(validate(&p).error_count, 0);
+}
+
+#[test]
+fn saisie_rapide_de_plusieurs_salles() {
+    let mut p = project(1);
+    let mut t = room("modèle", RoomKind::Science, Some(28));
+    t.unavailable_even = vec![SlotPos { day: 0, start: 8 * 60 }];
+    let ids = ops::add_rooms(&mut p, &t, "Labo ", 1, 3).unwrap();
+    assert_eq!(ids.len(), 3);
+    let names: Vec<&str> = p.rooms.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(names, ["Labo 1", "Labo 2", "Labo 3"]);
+    assert!(p.rooms.iter().all(|r| r.kind == RoomKind::Science && r.capacity == Some(28) && r.unavailable_even.len() == 1));
+    // Doublon : rien n'est créé.
+    assert!(ops::add_rooms(&mut p, &t, "Labo ", 3, 2).is_err());
+    assert_eq!(p.rooms.len(), 3);
+}
+
+#[test]
+fn ancien_projet_sans_salles_et_format() {
+    let v1 = include_str!("fixtures/projet-v1.edt.json");
+    let p = import_json(v1).unwrap();
+    assert!(p.rooms.is_empty());
+    assert!(!p.settings.rooms.enabled);
+    assert!(p.lessons.iter().all(|l| l.room_id.is_none()));
+    assert!(p.classes.iter().all(|c| c.headcount.is_none()));
+    assert!(!codes_of(&p).contains(&codes::SALLE_MANQUANTE.to_string()));
+    // Aller-retour JSON avec salles.
+    let demo = demo_rooms_project("d".into());
+    let back = import_json(&export_json(&demo)).unwrap();
+    assert_eq!(back, demo);
+}
+
+#[test]
+fn mode_avec_salles_complet_seulement_si_toutes_les_salles() {
+    let mut p = project(1);
+    let c = p.classes[0].id;
+    let fra = sid(&p, "FRA");
+    ops::add_lesson(&mut p, &draft(c, fra, 0, 8 * 60, WeekPattern::Both, None)).unwrap();
+    assert!(!codes_of(&p).contains(&codes::SALLE_MANQUANTE.to_string()));
+    p.settings.rooms.enabled = true;
+    let rep = validate(&p);
+    assert!(rep.issues.iter().any(|i| i.code == codes::SALLE_MANQUANTE && i.severity == edt_core::Severity::Incomplete));
+    assert_eq!(rep.error_count, 0);
+}
+
+#[test]
+fn generation_avec_salles_partagees() {
+    let p = demo_rooms_project("d".into());
+    let r = generate(
+        &p,
+        &GenerationRequest {
+            class_ids: None,
+            time_limit_ms: 30_000,
+            mode: GenerationMode::WithTeachers,
+            optimization_effort: Some(2_000),
+            ..Default::default()
+        },
+        &GenerationControl::default(),
+    );
+    let mut q = p.clone();
+    q.lessons = r.proposal.clone().expect("proposition").lessons;
+    let rep = validate(&q);
+    assert_eq!(rep.error_count, 0, "{:?}", rep.errors().collect::<Vec<_>>());
+    // Résultat honnête : complet seulement si toutes les salles sont affectées.
+    let missing = q.lessons.iter().filter(|l| l.room_id.is_none()).count();
+    assert_eq!(missing, r.rooms_missing);
+    if missing == 0 {
+        assert_eq!(r.outcome, Outcome::Complete, "{}", r.message);
+        assert!(r.proposal_complete);
+        assert_eq!(rep.status, PlanningStatus::Complete);
+    } else {
+        assert_eq!(r.outcome, Outcome::Partial);
+        assert!(r.message.contains("pas une preuve d'impossibilité"));
+    }
+    // Les salles spécialisées sont partagées entre classes sans conflit.
+    let sci = sid(&p, "EPS");
+    let gyms: std::collections::BTreeSet<u32> = q.lessons.iter().filter(|l| l.subject_id == sci).filter_map(|l| l.room_id).collect();
+    assert!(!gyms.is_empty());
+    assert!(q
+        .lessons
+        .iter()
+        .filter(|l| l.subject_id == sci)
+        .filter_map(|l| l.room_id)
+        .all(|r| q.room(r).unwrap().kind == RoomKind::Sports));
+}
+
+#[test]
+fn salle_imposee_et_verrou_conserves_par_la_generation() {
+    let mut p = demo_rooms_project("d".into());
+    let c = p.classes[0].id;
+    let lab = p.rooms.iter().find(|r| r.kind == RoomKind::Science).unwrap().id;
+    let mut d = draft(c, sid(&p, "SCI"), 1, 8 * 60, WeekPattern::Both, Some(lab));
+    d.locked = true;
+    d.room_fixed = true;
+    let fixed = ops::add_lesson(&mut p, &d).unwrap();
+    // Position verrouillée sans salle : la génération lui en affecte une.
+    let mut d2 = draft(c, sid(&p, "FRA"), 2, 8 * 60, WeekPattern::Both, None);
+    d2.locked = true;
+    let free = ops::add_lesson(&mut p, &d2).unwrap();
+    let r = generate(
+        &p,
+        &GenerationRequest {
+            class_ids: None,
+            time_limit_ms: 30_000,
+            mode: GenerationMode::WithTeachers,
+            optimization_effort: Some(1_000),
+            ..Default::default()
+        },
+        &GenerationControl::default(),
+    );
+    let lessons = r.proposal.unwrap_or_else(|| panic!("{} : {}", r.title, r.message)).lessons;
+    let f = lessons.iter().find(|l| l.id == fixed).unwrap();
+    assert_eq!(f.room_id, Some(lab));
+    assert!(f.room_fixed && f.locked);
+    let g = lessons.iter().find(|l| l.id == free).unwrap();
+    assert!(g.locked && g.day == 2 && g.start == 8 * 60);
+    assert!(g.room_id.is_some(), "salle affectée à une position verrouillée");
+}
+
+#[test]
+fn salle_imposee_sans_verrou_conservee() {
+    let mut p = demo_rooms_project("d".into());
+    let c = p.classes[0].id;
+    let music = p.rooms.iter().find(|r| r.kind == RoomKind::Music).unwrap().id;
+    let mut d = draft(c, sid(&p, "MUS"), 3, 10 * 60, WeekPattern::Both, Some(music));
+    d.room_fixed = true;
+    let id = ops::add_lesson(&mut p, &d).unwrap();
+    let r = generate(
+        &p,
+        &GenerationRequest {
+            class_ids: Some(vec![c]),
+            time_limit_ms: 20_000,
+            mode: GenerationMode::WithTeachers,
+            optimization_effort: Some(500),
+            ..Default::default()
+        },
+        &GenerationControl::default(),
+    );
+    let lessons = r.proposal.unwrap_or_else(|| panic!("{} : {}", r.title, r.message)).lessons;
+    let l = lessons.iter().find(|l| l.id == id).expect("cours à salle imposée conservé");
+    assert_eq!((l.room_id, l.room_fixed, l.day, l.start), (Some(music), true, 3, 10 * 60));
+}

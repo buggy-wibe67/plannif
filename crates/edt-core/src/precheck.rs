@@ -211,7 +211,7 @@ pub fn class_checks(project: &Project, class: &Class) -> Vec<Issue> {
     let mut out = vec![];
 
     // Cours verrouillés : cohérents entre eux et avec les règles.
-    let locked: Vec<Lesson> = project.lessons.iter().filter(|l| l.class_id == class.id && l.locked).cloned().collect();
+    let locked: Vec<Lesson> = project.lessons.iter().filter(|l| l.class_id == class.id && (l.locked || l.room_fixed)).cloned().collect();
     let mut locked_only = project.clone();
     locked_only.lessons = locked.clone();
     locked_only.classes.retain(|c| c.id == class.id);
@@ -400,16 +400,18 @@ pub fn precheck_mode(project: &Project, class_ids: &[u32], mode: GenerationMode)
     Precheck { global, per_class, per_teacher: BTreeMap::new(), capacity: vec![] }
 }
 
-/// Cours conservés par une génération des classes `scope` : cours des autres classes et
-/// cours verrouillés.
+/// Cours conservés par une génération des classes `scope` : cours des autres classes,
+/// cours verrouillés et cours à salle imposée (V2.2 : la recherche ne déplace pas encore
+/// les cours avec leur salle ; un cours à salle imposée garde donc aussi sa position).
 pub fn fixed_lessons<'a>(project: &'a Project, scope: &[u32]) -> Vec<&'a Lesson> {
-    project.lessons.iter().filter(|l| !scope.contains(&l.class_id) || l.locked).collect()
+    project.lessons.iter().filter(|l| !scope.contains(&l.class_id) || l.locked || l.room_fixed).collect()
 }
 
 /// Conflits entre cours verrouillés de classes différentes (ou avec les cours conservés
 /// des autres classes), notamment via un professeur commun.
 fn locked_cross_checks(project: &Project, scope: &[u32], mode: GenerationMode) -> Vec<Issue> {
-    let locked: Vec<u32> = project.lessons.iter().filter(|l| l.locked && scope.contains(&l.class_id)).map(|l| l.id).collect();
+    let locked: Vec<u32> =
+        project.lessons.iter().filter(|l| (l.locked || l.room_fixed) && scope.contains(&l.class_id)).map(|l| l.id).collect();
     if locked.is_empty() {
         return vec![];
     }

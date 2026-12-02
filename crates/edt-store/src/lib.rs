@@ -100,6 +100,26 @@ pub const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (project_id, class_id, subject_id)
     );
     "#,
+    // Version 4 : salles (V2.2), effectif des classes, salles des cours, besoins en salles.
+    r#"
+    CREATE TABLE rooms (
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        id INTEGER NOT NULL,
+        position INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        short_name TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        capacity INTEGER,
+        active INTEGER NOT NULL DEFAULT 1,
+        unavailable_json TEXT NOT NULL,
+        PRIMARY KEY (project_id, id)
+    );
+    ALTER TABLE lessons ADD COLUMN room_id INTEGER;
+    ALTER TABLE lessons ADD COLUMN room_fixed INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE classes ADD COLUMN headcount INTEGER;
+    ALTER TABLE classes ADD COLUMN allowed_rooms_json TEXT NOT NULL DEFAULT '{}';
+    ALTER TABLE subjects ADD COLUMN room_kinds_json TEXT NOT NULL DEFAULT '[]';
+    "#,
 ];
 
 #[derive(Serialize, Deserialize, Default)]
@@ -267,7 +287,7 @@ impl Store {
         )?;
         {
             let mut ins_subject = tx.prepare(
-                "INSERT INTO subjects (project_id, id, position, name, short_name, color, durations_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT INTO subjects (project_id, id, position, name, short_name, color, durations_json, room_kinds_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             )?;
             let mut ins_volume =
                 tx.prepare("INSERT INTO subject_volumes (project_id, subject_id, level, minutes) VALUES (?1, ?2, ?3, ?4)")?;
@@ -279,24 +299,35 @@ impl Store {
                     s.name,
                     s.short_name,
                     s.color,
-                    serde_json::to_string(&s.durations)?
+                    serde_json::to_string(&s.durations)?,
+                    serde_json::to_string(&s.room_kinds)?
                 ])?;
                 for (lvl, m) in &s.volumes {
                     ins_volume.execute(params![p.id, s.id, lvl.label(), m])?;
                 }
             }
-            let mut ins_class = tx.prepare("INSERT INTO classes (project_id, id, position, name, level) VALUES (?1, ?2, ?3, ?4, ?5)")?;
+            let mut ins_class = tx.prepare(
+                "INSERT INTO classes (project_id, id, position, name, level, headcount, allowed_rooms_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            )?;
             let mut ins_override =
                 tx.prepare("INSERT INTO class_overrides (project_id, class_id, subject_id, minutes) VALUES (?1, ?2, ?3, ?4)")?;
             for (pos, c) in p.classes.iter().enumerate() {
-                ins_class.execute(params![p.id, c.id, pos as u32, c.name, c.level.label()])?;
+                ins_class.execute(params![
+                    p.id,
+                    c.id,
+                    pos as u32,
+                    c.name,
+                    c.level.label(),
+                    c.headcount,
+                    serde_json::to_string(&c.allowed_rooms)?
+                ])?;
                 for (sid, m) in &c.overrides {
                     ins_override.execute(params![p.id, c.id, sid, m])?;
                 }
             }
             let mut ins_lesson = tx.prepare(
-                "INSERT INTO lessons (project_id, id, class_id, subject_id, day, start_min, duration_min, weeks, locked)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                "INSERT INTO lessons (project_id, id, class_id, subject_id, day, start_min, duration_min, weeks, locked, room_id, room_fixed)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             )?;
             for l in &p.lessons {
                 ins_lesson.execute(params![
@@ -308,7 +339,9 @@ impl Store {
                     l.start,
                     l.duration,
                     weeks_str(l.weeks),
-                    l.locked
+                    l.locked,
+                    l.room_id,
+                    l.room_fixed
                 ])?;
             }
             let mut ins_teacher = tx.prepare(
@@ -321,6 +354,24 @@ impl Store {
                 for (sid, tid) in &c.assignments {
                     ins_assignment.execute(params![p.id, c.id, sid, tid])?;
                 }
+            }
+            let mut ins_room = tx.prepare(
+                "INSERT INTO rooms (project_id, id, position, name, short_name, kind, capacity, active, unavailable_json)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            )?;
+            for (pos, r) in p.rooms.iter().enumerate() {
+                let unavailable = UnavailableJson { even: r.unavailable_even.clone(), odd: r.unavailable_odd.clone() };
+                ins_room.execute(params![
+                    p.id,
+                    r.id,
+                    pos as u32,
+                    r.name,
+                    r.short_name,
+                    serde_json::to_string(&r.kind)?,
+                    r.capacity,
+                    r.active,
+                    serde_json::to_string(&unavailable)?
+                ])?;
             }
             for (pos, t) in p.teachers.iter().enumerate() {
                 let unavailable = UnavailableJson { even: t.unavailable_even.clone(), odd: t.unavailable_odd.clone() };
@@ -361,14 +412,21 @@ impl Store {
         }
         let mut subjects = vec![];
         {
-            let mut stmt = self
-                .conn
-                .prepare("SELECT id, name, short_name, color, durations_json FROM subjects WHERE project_id = ?1 ORDER BY position")?;
+            let mut stmt = self.conn.prepare(
+                "SELECT id, name, short_name, color, durations_json, room_kinds_json FROM subjects WHERE project_id = ?1 ORDER BY position",
+            )?;
             let rows = stmt.query_map([id], |r| {
-                Ok((r.get::<_, u32>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?))
+                Ok((
+                    r.get::<_, u32>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?,
+                ))
             })?;
             for row in rows {
-                let (sid, name, short_name, color, durations) = row?;
+                let (sid, name, short_name, color, durations, kinds) = row?;
                 subjects.push(Subject {
                     id: sid,
                     name,
@@ -376,6 +434,7 @@ impl Store {
                     color,
                     volumes: volumes.remove(&sid).unwrap_or_default(),
                     durations: serde_json::from_str(&durations)?,
+                    room_kinds: serde_json::from_str(&kinds)?,
                 });
             }
         }
@@ -399,23 +458,35 @@ impl Store {
         }
         let mut classes = vec![];
         {
-            let mut stmt = self.conn.prepare("SELECT id, name, level FROM classes WHERE project_id = ?1 ORDER BY position")?;
-            let rows = stmt.query_map([id], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
+            let mut stmt = self
+                .conn
+                .prepare("SELECT id, name, level, headcount, allowed_rooms_json FROM classes WHERE project_id = ?1 ORDER BY position")?;
+            let rows = stmt.query_map([id], |r| {
+                Ok((
+                    r.get::<_, u32>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, Option<u32>>(3)?,
+                    r.get::<_, String>(4)?,
+                ))
+            })?;
             for row in rows {
-                let (cid, name, level) = row?;
+                let (cid, name, level, headcount, allowed) = row?;
                 classes.push(Class {
                     id: cid,
                     name,
                     level: level_from(&level)?,
                     overrides: overrides.remove(&cid).unwrap_or_default(),
                     assignments: assignments.remove(&cid).unwrap_or_default(),
+                    headcount,
+                    allowed_rooms: serde_json::from_str(&allowed)?,
                 });
             }
         }
         let mut lessons = vec![];
         {
             let mut stmt = self.conn.prepare(
-                "SELECT id, class_id, subject_id, day, start_min, duration_min, weeks, locked FROM lessons WHERE project_id = ?1 ORDER BY class_id, day, start_min, id",
+                "SELECT id, class_id, subject_id, day, start_min, duration_min, weeks, locked, room_id, room_fixed FROM lessons WHERE project_id = ?1 ORDER BY class_id, day, start_min, id",
             )?;
             let rows = stmt.query_map([id], |r| {
                 Ok((
@@ -427,11 +498,24 @@ impl Store {
                     r.get::<_, u32>(5)?,
                     r.get::<_, String>(6)?,
                     r.get::<_, bool>(7)?,
+                    r.get::<_, Option<u32>>(8)?,
+                    r.get::<_, bool>(9)?,
                 ))
             })?;
             for row in rows {
-                let (lid, class_id, subject_id, day, start, duration, weeks, locked) = row?;
-                lessons.push(Lesson { id: lid, class_id, subject_id, day, start, duration, weeks: weeks_from(&weeks)?, locked });
+                let (lid, class_id, subject_id, day, start, duration, weeks, locked, room_id, room_fixed) = row?;
+                lessons.push(Lesson {
+                    id: lid,
+                    class_id,
+                    subject_id,
+                    day,
+                    start,
+                    duration,
+                    weeks: weeks_from(&weeks)?,
+                    locked,
+                    room_id,
+                    room_fixed,
+                });
             }
         }
         let mut teachers = vec![];
@@ -463,6 +547,37 @@ impl Store {
                 });
             }
         }
+        let mut rooms = vec![];
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, name, short_name, kind, capacity, active, unavailable_json FROM rooms WHERE project_id = ?1 ORDER BY position",
+            )?;
+            let rows = stmt.query_map([id], |r| {
+                Ok((
+                    r.get::<_, u32>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, Option<u32>>(4)?,
+                    r.get::<_, bool>(5)?,
+                    r.get::<_, String>(6)?,
+                ))
+            })?;
+            for row in rows {
+                let (rid, name, short_name, kind, capacity, active, unavailable) = row?;
+                let u: UnavailableJson = serde_json::from_str(&unavailable)?;
+                rooms.push(Room {
+                    id: rid,
+                    name,
+                    short_name,
+                    kind: serde_json::from_str(&kind)?,
+                    capacity,
+                    active,
+                    unavailable_even: u.even,
+                    unavailable_odd: u.odd,
+                });
+            }
+        }
         let mut p = Project {
             id: id.to_string(),
             name: head.0,
@@ -472,6 +587,7 @@ impl Store {
             classes,
             lessons,
             teachers,
+            rooms,
             next_id: head.2,
         };
         p.normalize_next_id();
@@ -499,12 +615,32 @@ mod tests {
         let fr = p.subjects[0].id;
         ops::add_lesson(
             &mut p,
-            &LessonDraft { class_id: c, subject_id: fr, day: 0, start: 600, duration: 90, weeks: WeekPattern::Both, locked: true },
+            &LessonDraft {
+                class_id: c,
+                subject_id: fr,
+                day: 0,
+                start: 600,
+                duration: 90,
+                weeks: WeekPattern::Both,
+                locked: true,
+                room_id: None,
+                room_fixed: false,
+            },
         )
         .unwrap();
         ops::add_lesson(
             &mut p,
-            &LessonDraft { class_id: c, subject_id: fr, day: 1, start: 480, duration: 60, weeks: WeekPattern::Odd, locked: false },
+            &LessonDraft {
+                class_id: c,
+                subject_id: fr,
+                day: 1,
+                start: 480,
+                duration: 60,
+                weeks: WeekPattern::Odd,
+                locked: false,
+                room_id: None,
+                room_fixed: false,
+            },
         )
         .unwrap();
         ops::set_class_override(&mut p, c, fr, Some(300)).unwrap();

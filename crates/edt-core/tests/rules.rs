@@ -30,7 +30,7 @@ fn subject_id(p: &Project, short: &str) -> u32 {
 }
 
 fn draft(class_id: u32, subject_id: u32, day: u8, start: u32, duration: u32, weeks: WeekPattern) -> LessonDraft {
-    LessonDraft { class_id, subject_id, day, start, duration, weeks, locked: false }
+    LessonDraft { class_id, subject_id, day, start, duration, weeks, locked: false, room_id: None, room_fixed: false }
 }
 
 fn codes_of(p: &Project) -> Vec<String> {
@@ -94,6 +94,8 @@ fn chevauchements_selon_les_occurrences() {
         duration: 60,
         weeks: WeekPattern::Both,
         locked: false,
+        room_id: None,
+        room_fixed: false,
     });
     assert!(codes_of(&q).contains(&codes::CHEVAUCHEMENT.to_string()));
 }
@@ -127,7 +129,18 @@ fn with_lessons(spec: &[(u8, u32, u32, WeekPattern)]) -> (Project, u32) {
     let (mut p, c) = project_5e();
     let fr = subject_id(&p, "FRA");
     for (i, &(day, start, duration, weeks)) in spec.iter().enumerate() {
-        p.lessons.push(Lesson { id: 1000 + i as u32, class_id: c, subject_id: fr, day, start, duration, weeks, locked: false });
+        p.lessons.push(Lesson {
+            id: 1000 + i as u32,
+            class_id: c,
+            subject_id: fr,
+            day,
+            start,
+            duration,
+            weeks,
+            locked: false,
+            room_id: None,
+            room_fixed: false,
+        });
     }
     (p, c)
 }

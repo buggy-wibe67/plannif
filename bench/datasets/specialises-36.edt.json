@@ -1,6 +1,6 @@
 {
   "format": "edt-college",
-  "format_version": 3,
+  "format_version": 4,
   "project": {
     "id": "specialises-36",
     "name": "Banc d'essai specialises-36",
@@ -85,6 +85,9 @@
       "teacher_lunch": {
         "enabled": false,
         "min_duration": 60
+      },
+      "rooms": {
+        "enabled": false
       }
     },
     "subjects": [
@@ -122,7 +125,8 @@
             "enabled": false,
             "allowed_ends": []
           }
-        ]
+        ],
+        "room_kinds": []
       },
       {
         "id": 2,
@@ -158,7 +162,8 @@
             "enabled": false,
             "allowed_ends": []
           }
-        ]
+        ],
+        "room_kinds": []
       },
       {
         "id": 3,
@@ -194,7 +199,8 @@
             "enabled": false,
             "allowed_ends": []
           }
-        ]
+        ],
+        "room_kinds": []
       },
       {
         "id": 4,
@@ -230,7 +236,8 @@
             "enabled": false,
             "allowed_ends": []
           }
-        ]
+        ],
+        "room_kinds": []
       },
       {
         "id": 5,
@@ -265,7 +272,8 @@
             "enabled": false,
             "allowed_ends": []
           }
-        ]
+        ],
+        "room_kinds": []
       },
       {
         "id": 6,
@@ -298,7 +306,8 @@
             "enabled": false,
             "allowed_ends": []
           }
-        ]
+        ],
+        "room_kinds": []
       },
       {
         "id": 7,
@@ -333,7 +342,8 @@
             "enabled": false,
             "allowed_ends": []
           }
-        ]
+        ],
+        "room_kinds": []
       },
       {
         "id": 8,
@@ -368,7 +378,8 @@
             "enabled": false,
             "allowed_ends": []
           }
-        ]
+        ],
+        "room_kinds": []
       },
       {
         "id": 9,
@@ -403,7 +414,8 @@
             "enabled": false,
             "allowed_ends": []
           }
-        ]
+        ],
+        "room_kinds": []
       },
       {
         "id": 10,
@@ -439,7 +451,8 @@
             "enabled": false,
             "allowed_ends": []
           }
-        ]
+        ],
+        "room_kinds": []
       },
       {
         "id": 11,
@@ -475,7 +488,8 @@
             "enabled": false,
             "allowed_ends": []
           }
-        ]
+        ],
+        "room_kinds": []
       },
       {
         "id": 12,
@@ -511,7 +525,8 @@
             "enabled": true,
             "allowed_ends": []
           }
-        ]
+        ],
+        "room_kinds": []
       }
     ],
     "classes": [
@@ -529,7 +544,9 @@
           "10": 94,
           "11": 96,
           "12": 98
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 14,
@@ -545,7 +562,9 @@
           "10": 94,
           "11": 96,
           "12": 98
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 15,
@@ -561,7 +580,9 @@
           "10": 94,
           "11": 96,
           "12": 98
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 16,
@@ -577,7 +598,9 @@
           "10": 94,
           "11": 96,
           "12": 98
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 17,
@@ -593,7 +616,9 @@
           "10": 94,
           "11": 96,
           "12": 99
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 18,
@@ -609,7 +634,9 @@
           "10": 94,
           "11": 96,
           "12": 99
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 19,
@@ -625,7 +652,9 @@
           "10": 94,
           "11": 96,
           "12": 99
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 20,
@@ -641,7 +670,9 @@
           "10": 94,
           "11": 96,
           "12": 99
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 21,
@@ -657,7 +688,9 @@
           "10": 94,
           "11": 96,
           "12": 100
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 22,
@@ -676,7 +709,9 @@
           "10": 94,
           "11": 96,
           "12": 100
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 23,
@@ -695,7 +730,9 @@
           "10": 94,
           "11": 96,
           "12": 100
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 24,
@@ -714,7 +751,9 @@
           "10": 94,
           "11": 96,
           "12": 100
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 25,
@@ -733,7 +772,9 @@
           "10": 94,
           "11": 96,
           "12": 100
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 26,
@@ -752,7 +793,9 @@
           "10": 94,
           "11": 96,
           "12": 101
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 27,
@@ -771,7 +814,9 @@
           "10": 94,
           "11": 96,
           "12": 101
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 28,
@@ -790,7 +835,9 @@
           "10": 94,
           "11": 96,
           "12": 101
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 29,
@@ -809,7 +856,9 @@
           "10": 94,
           "11": 96,
           "12": 101
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 30,
@@ -828,7 +877,9 @@
           "10": 94,
           "11": 96,
           "12": 101
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 31,
@@ -847,7 +898,9 @@
           "10": 95,
           "11": 97,
           "12": 101
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 32,
@@ -866,7 +919,9 @@
           "10": 95,
           "11": 97,
           "12": 102
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 33,
@@ -885,7 +940,9 @@
           "10": 95,
           "11": 97,
           "12": 102
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 34,
@@ -904,7 +961,9 @@
           "10": 95,
           "11": 97,
           "12": 102
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 35,
@@ -923,7 +982,9 @@
           "10": 95,
           "11": 97,
           "12": 102
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 36,
@@ -942,7 +1003,9 @@
           "10": 95,
           "11": 97,
           "12": 102
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 37,
@@ -961,7 +1024,9 @@
           "10": 95,
           "11": 97,
           "12": 102
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 38,
@@ -980,7 +1045,9 @@
           "10": 95,
           "11": 97,
           "12": 103
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 39,
@@ -999,7 +1066,9 @@
           "10": 95,
           "11": 97,
           "12": 103
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 40,
@@ -1018,7 +1087,9 @@
           "10": 95,
           "11": 97,
           "12": 103
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 41,
@@ -1037,7 +1108,9 @@
           "10": 95,
           "11": 97,
           "12": 103
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 42,
@@ -1056,7 +1129,9 @@
           "10": 95,
           "11": 97,
           "12": 103
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 43,
@@ -1075,7 +1150,9 @@
           "10": 95,
           "11": 97,
           "12": 103
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 44,
@@ -1094,7 +1171,9 @@
           "10": 95,
           "11": 97,
           "12": 104
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 45,
@@ -1113,7 +1192,9 @@
           "10": 95,
           "11": 97,
           "12": 104
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 46,
@@ -1132,7 +1213,9 @@
           "10": 95,
           "11": 97,
           "12": 104
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 47,
@@ -1151,7 +1234,9 @@
           "10": 95,
           "11": 97,
           "12": 104
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       },
       {
         "id": 48,
@@ -1170,7 +1255,9 @@
           "10": 95,
           "11": 97,
           "12": 104
-        }
+        },
+        "headcount": null,
+        "allowed_rooms": {}
       }
     ],
     "lessons": [
@@ -1182,7 +1269,9 @@
         "start": 810,
         "duration": 120,
         "weeks": "both",
-        "locked": true
+        "locked": true,
+        "room_id": null,
+        "room_fixed": false
       },
       {
         "id": 106,
@@ -1192,7 +1281,9 @@
         "start": 810,
         "duration": 120,
         "weeks": "both",
-        "locked": true
+        "locked": true,
+        "room_id": null,
+        "room_fixed": false
       },
       {
         "id": 107,
@@ -1202,7 +1293,9 @@
         "start": 810,
         "duration": 120,
         "weeks": "both",
-        "locked": true
+        "locked": true,
+        "room_id": null,
+        "room_fixed": false
       },
       {
         "id": 108,
@@ -1212,7 +1305,9 @@
         "start": 810,
         "duration": 120,
         "weeks": "both",
-        "locked": true
+        "locked": true,
+        "room_id": null,
+        "room_fixed": false
       }
     ],
     "teachers": [
@@ -3847,6 +3942,7 @@
         ]
       }
     ],
+    "rooms": [],
     "next_id": 109
   }
 }

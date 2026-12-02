@@ -62,7 +62,7 @@ use crate::model::*;
 use crate::optimize::{optimize, OptRequest, OptStop, PlacedLesson};
 use crate::precheck::{fixed_lessons, is_teacher_code, precheck_mode, TeacherCapacity};
 use crate::time::{fmt_duration, Minutes};
-use crate::validate::{check_locked_preserved, validate, PlanningStatus, Report};
+use crate::validate::{check_locked_preserved, validate, Report};
 
 pub use crate::model::GenerationMode;
 
@@ -219,6 +219,9 @@ pub struct GenerationResult {
     /// (aucune heure restante, aucune classe exclue).
     #[serde(default)]
     pub proposal_complete: bool,
+    /// Mode avec salles : cours du périmètre restés sans salle dans la proposition.
+    #[serde(default)]
+    pub rooms_missing: usize,
 }
 
 /// Classes exclues d'une génération : impossibilité démontrée pour leur composante.
@@ -1070,6 +1073,7 @@ fn blank(mode: GenerationMode, precheck: Vec<Issue>, capacity: Vec<TeacherCapaci
         optimization: None,
         comparison: None,
         proposal_complete: false,
+        rooms_missing: 0,
     }
 }
 
@@ -1307,18 +1311,43 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
     // ---------------------------------------------------------------- proposition
     // Cours conservés : verrouillés, autres classes, et tout le planning actuel des
     // classes exclues (génération partielle).
-    let kept: Vec<&Lesson> =
-        project.lessons.iter().filter(|l| !scope.contains(&l.class_id) || l.locked || excluded_classes.contains(&l.class_id)).collect();
+    let kept: Vec<&Lesson> = project
+        .lessons
+        .iter()
+        .filter(|l| !scope.contains(&l.class_id) || l.locked || l.room_fixed || excluded_classes.contains(&l.class_id))
+        .collect();
     let assemble = |sets: &[Vec<PlacedLesson>]| -> Project {
         let mut candidate = project.clone();
         candidate.lessons = kept.iter().map(|l| (*l).clone()).collect();
         for set in sets {
             for &(class_id, subject_id, day, start, duration, weeks) in set {
                 let id = candidate.alloc_id();
-                candidate.lessons.push(Lesson { id, class_id, subject_id, day, start, duration, weeks, locked: false });
+                candidate.lessons.push(Lesson {
+                    id,
+                    class_id,
+                    subject_id,
+                    day,
+                    start,
+                    duration,
+                    weeks,
+                    locked: false,
+                    room_id: None,
+                    room_fixed: false,
+                });
             }
         }
         candidate.lessons.sort_by_key(|l| (l.class_id, l.day, l.start, l.id));
+        // Mode « avec salles » : salles des cours placés du périmètre (y compris les cours
+        // verrouillés sans salle), sans déplacer de cours.
+        if project.settings.rooms.enabled {
+            let targets: Vec<u32> = candidate
+                .lessons
+                .iter()
+                .filter(|l| scope.contains(&l.class_id) && !excluded_classes.contains(&l.class_id) && l.room_id.is_none())
+                .map(|l| l.id)
+                .collect();
+            crate::rooms::assign_rooms(&mut candidate, &targets);
+        }
         candidate
     };
     let mut base_fixed = project.clone();
@@ -1337,7 +1366,9 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
                 continue;
             }
             for &cid in comp {
-                if report.class(cid).map(|c| c.status) == Some(PlanningStatus::Incomplete) {
+                // Les salles manquantes (mode avec salles) sont traitées à part : seul le
+                // volume placé est contrôlé ici.
+                if report.class(cid).is_some_and(|c| c.total_remaining > 0) {
                     let name = project.class(cid).map(|c| c.name.clone()).unwrap_or_default();
                     problems.push(Issue::error(
                         codes::ERREUR_INTERNE,
@@ -1446,7 +1477,17 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
     let teacher_conflicts = report.issues.iter().filter(|i| i.severity == Severity::Error && is_teacher_code(&i.code)).count();
     let searched_complete =
         !any(&res, ClassStatus::Infeasible) && !any(&res, ClassStatus::TimeLimit) && !any(&res, ClassStatus::NotSearched);
-    res.proposal_complete = searched_complete && res.excluded.is_empty();
+    let rooms_missing = if project.settings.rooms.enabled {
+        candidate
+            .lessons
+            .iter()
+            .filter(|l| scope.contains(&l.class_id) && !excluded_classes.contains(&l.class_id) && l.room_id.is_none())
+            .count()
+    } else {
+        0
+    };
+    res.rooms_missing = rooms_missing;
+    res.proposal_complete = searched_complete && res.excluded.is_empty() && rooms_missing == 0;
     res.comparison = Some(Comparison { current: plan_side(project, &current_report), proposed: plan_side(&candidate, &report) });
     let opt_note = |s: &Option<OptimizationSummary>| -> String {
         match s {
@@ -1482,6 +1523,17 @@ pub fn generate(project: &Project, req: &GenerationRequest, ctrl: &GenerationCon
         res.title = "Génération annulée — meilleure proposition disponible".into();
         res.message = format!(
             "La génération a été annulée pendant l'amélioration. La meilleure proposition complète obtenue jusque-là peut être consultée ; elle n'est appliquée que si vous l'acceptez.{note}"
+        );
+        res.proposal = Some(proposal);
+        res.report = Some(report);
+        return done(res, nodes);
+    }
+    if searched_complete && res.excluded.is_empty() && rooms_missing > 0 {
+        // Mode avec salles : les cours sont placés mais certains n'ont pas de salle.
+        res.outcome = Outcome::Partial;
+        res.title = "Proposition partielle : salles manquantes".into();
+        res.message = format!(
+            "Ce n'est pas une solution complète : tous les volumes sont placés mais {rooms_missing} cours n'ont pas de salle. Les salles sont affectées après le placement, sans déplacer les cours : ce n'est pas une preuve d'impossibilité. Affectez-les manuellement ou ajoutez des salles compatibles.{note}"
         );
         res.proposal = Some(proposal);
         res.report = Some(report);

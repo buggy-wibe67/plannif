@@ -16,6 +16,7 @@ pub mod model;
 pub mod ops;
 pub mod optimize;
 pub mod precheck;
+pub mod rooms;
 pub mod time;
 pub mod validate;
 

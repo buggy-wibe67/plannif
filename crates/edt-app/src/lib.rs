@@ -354,6 +354,23 @@ impl AppService {
         Ok(self.set_open(p))
     }
 
+    /// Démonstration avec salles partagées (V2.2), générée en mode « avec professeurs »
+    /// puis salles affectées ; la proposition est appliquée même si des salles manquent.
+    pub fn create_demo_rooms_project(&self) -> ApiResult<StateView> {
+        let mut p = edt_core::defaults::demo_rooms_project(self.new_project_id());
+        let r = generate(
+            &p,
+            &GenerationRequest { class_ids: None, time_limit_ms: 20_000, mode: GenerationMode::WithTeachers, ..Default::default() },
+            &GenerationControl::default(),
+        );
+        if let Some(prop) = r.proposal {
+            p.lessons = prop.lessons;
+            p.next_id = prop.next_id;
+        }
+        self.save_project(&p)?;
+        Ok(self.set_open(p))
+    }
+
     pub fn open_project(&self, id: &str) -> ApiResult<StateView> {
         let p = lock(&self.store).load(id)?;
         Ok(self.set_open(p))
@@ -574,6 +591,7 @@ impl AppService {
                 Ok(json!(self.create_project(&p.input)?))
             }
             "create_demo_project" => Ok(json!(self.create_demo_project()?)),
+            "create_demo_rooms_project" => Ok(json!(self.create_demo_rooms_project()?)),
             "open_project" => {
                 let p: IdParam = param(params)?;
                 Ok(json!(self.open_project(&p.id)?))
@@ -820,6 +838,117 @@ impl AppService {
                     ops::clear_unlocked(pr, p.class_id);
                     Ok(())
                 })
+            }
+            // Salles (V2.2)
+            "upsert_room" => {
+                #[derive(Deserialize)]
+                struct P {
+                    room: Room,
+                }
+                let p: P = param(params)?;
+                let label = if p.room.id == 0 { "Création d'une salle" } else { "Modification d'une salle" };
+                self.state_json(label, |pr| ops::upsert_room(pr, p.room).map(|_| ()))
+            }
+            "add_rooms" => {
+                #[derive(Deserialize)]
+                struct P {
+                    template: Room,
+                    prefix: String,
+                    first: u32,
+                    count: u32,
+                }
+                let p: P = param(params)?;
+                self.state_json("Création de plusieurs salles", |pr| {
+                    ops::add_rooms(pr, &p.template, &p.prefix, p.first, p.count).map(|_| ())
+                })
+            }
+            "delete_room" => {
+                #[derive(Deserialize)]
+                struct P {
+                    id: u32,
+                    #[serde(default)]
+                    confirm: bool,
+                }
+                let p: P = param(params)?;
+                self.state_json("Suppression d'une salle", |pr| ops::delete_room(pr, p.id, p.confirm).map(|_| ()))
+            }
+            "set_lesson_room" => {
+                #[derive(Deserialize)]
+                struct P {
+                    id: u32,
+                    room_id: Option<u32>,
+                    #[serde(default)]
+                    fixed: bool,
+                }
+                let p: P = param(params)?;
+                self.state_json("Affectation d'une salle", |pr| ops::set_lesson_room(pr, p.id, p.room_id, p.fixed))
+            }
+            "set_class_headcount" => {
+                #[derive(Deserialize)]
+                struct P {
+                    class_id: u32,
+                    headcount: Option<u32>,
+                }
+                let p: P = param(params)?;
+                self.state_json("Modification d'un effectif", |pr| ops::set_class_headcount(pr, p.class_id, p.headcount))
+            }
+            "set_subject_room_kinds" => {
+                #[derive(Deserialize)]
+                struct P {
+                    subject_id: u32,
+                    kinds: Vec<RoomKind>,
+                }
+                let p: P = param(params)?;
+                self.state_json("Besoins en salles d'une matière", |pr| ops::set_subject_room_kinds(pr, p.subject_id, p.kinds))
+            }
+            "set_allowed_rooms" => {
+                #[derive(Deserialize)]
+                struct P {
+                    class_id: u32,
+                    subject_id: u32,
+                    rooms: Vec<u32>,
+                }
+                let p: P = param(params)?;
+                self.state_json("Salles autorisées d'un enseignement", |pr| ops::set_allowed_rooms(pr, p.class_id, p.subject_id, p.rooms))
+            }
+            "set_rooms_mode" => {
+                #[derive(Deserialize)]
+                struct P {
+                    enabled: bool,
+                }
+                let p: P = param(params)?;
+                let label = if p.enabled { "Activation du mode avec salles" } else { "Retour au mode sans salles" };
+                self.state_json(label, |pr| {
+                    pr.settings.rooms.enabled = p.enabled;
+                    Ok(())
+                })
+            }
+            "assign_rooms" => {
+                #[derive(Deserialize)]
+                struct P {
+                    class_id: Option<u32>,
+                }
+                let p: P = param(params)?;
+                let ((outcome, view), _) = (
+                    self.mutate("Affectation automatique des salles", |pr| {
+                        let ids: Vec<u32> =
+                            pr.lessons.iter().filter(|l| p.class_id.is_none_or(|c| l.class_id == c)).map(|l| l.id).collect();
+                        Ok(edt_core::rooms::assign_rooms(pr, &ids))
+                    })?,
+                    (),
+                );
+                Ok(json!({ "state": view, "assigned": outcome.assigned, "unassigned": outcome.unassigned }))
+            }
+            "room_options" => {
+                #[derive(Deserialize)]
+                struct P {
+                    draft: LessonDraft,
+                    lesson_id: Option<u32>,
+                }
+                let p: P = param(params)?;
+                let guard = lock(&self.open);
+                let o = guard.as_ref().ok_or_else(no_project)?;
+                Ok(json!(edt_core::rooms::room_options(&o.project, &p.draft, p.lesson_id)))
             }
             // Validation et génération
             "precheck" => {
@@ -1154,5 +1283,49 @@ mod tests {
         let keep = |x: &Project| -> Vec<Lesson> { x.lessons.iter().filter(|l| excluded.contains(&l.class_id)).cloned().collect() };
         assert_eq!(keep(&st.project), keep(&before));
         assert_eq!(st.report.error_count, 0);
+    }
+
+    #[test]
+    fn salles_persistance_annuler_retablir() {
+        let svc = AppService::in_memory().unwrap();
+        let st = svc.create_demo_rooms_project().unwrap();
+        let p0 = st.project.clone();
+        assert!(p0.settings.rooms.enabled && p0.rooms.len() >= 10);
+        assert!(p0.classes.iter().all(|c| c.headcount.is_some()));
+        assert_eq!(st.report.error_count, 0, "{:?}", st.report.errors().collect::<Vec<_>>());
+        let with_room = p0.lessons.iter().filter(|l| l.room_id.is_some()).count();
+        assert!(with_room > p0.lessons.len() * 9 / 10, "{with_room}/{}", p0.lessons.len());
+        // Sauvegarde et réouverture : salles, effectifs, besoins et salles des cours relus.
+        svc.dispatch("close_project", Value::Null).unwrap();
+        let back = svc.open_project(&p0.id).unwrap();
+        assert_eq!(back.project, p0);
+        // Retrait de la salle d'un cours puis annuler / rétablir.
+        let l = p0.lessons.iter().find(|l| l.room_id.is_some()).unwrap().clone();
+        svc.dispatch("set_lesson_room", json!({"id": l.id, "room_id": null})).unwrap();
+        let s1 = svc.state().unwrap();
+        assert!(s1.report.issues.iter().any(|i| i.code == codes::SALLE_MANQUANTE && i.lesson_ids == vec![l.id]));
+        assert_eq!(s1.history.undo_label.as_deref(), Some("Affectation d'une salle"));
+        assert_eq!(svc.undo().unwrap().project, p0);
+        svc.redo().unwrap();
+        // Réaffectation automatique des salles des cours placés.
+        let r = svc.dispatch("assign_rooms", json!({"class_id": l.class_id})).unwrap();
+        assert_eq!(r["assigned"], 1);
+        // Suppression d'une salle utilisée : confirmation, puis plus aucune référence.
+        let rid = l.room_id.unwrap();
+        let err = svc.dispatch("delete_room", json!({"id": rid})).unwrap_err();
+        assert_eq!(err.code, codes::CONFIRMATION_REQUISE);
+        svc.dispatch("delete_room", json!({"id": rid, "confirm": true})).unwrap();
+        let st = svc.state().unwrap();
+        assert!(st.project.lessons.iter().all(|x| x.room_id != Some(rid)));
+        assert_eq!(st.report.error_count, 0);
+        svc.undo().unwrap();
+        assert!(svc.state().unwrap().project.room(rid).is_some());
+        // Export / import JSON avec salles.
+        svc.save().unwrap();
+        let exported = svc.dispatch("export_project_json", Value::Null).unwrap();
+        let summary = svc.import_json(exported["content"].as_str().unwrap()).unwrap();
+        let imported = svc.open_project(&summary.id).unwrap();
+        assert_eq!(imported.project.rooms, svc.state().unwrap().project.rooms);
+        assert_eq!(imported.project.lessons.len(), p0.lessons.len());
     }
 }

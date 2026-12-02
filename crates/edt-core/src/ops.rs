@@ -46,6 +46,11 @@ pub struct LessonDraft {
     pub weeks: WeekPattern,
     #[serde(default)]
     pub locked: bool,
+    /// Salle du cours (V2.2) ; la position verrouillée n'empêche pas de la changer.
+    #[serde(default)]
+    pub room_id: Option<u32>,
+    #[serde(default)]
+    pub room_fixed: bool,
 }
 
 /// Clé de comparaison avant / après pour détecter les violations nouvelles.
@@ -114,6 +119,8 @@ pub fn add_lesson(project: &mut Project, d: &LessonDraft) -> OpResult<u32> {
             duration: d.duration,
             weeks: d.weeks,
             locked: d.locked,
+            room_id: d.room_id,
+            room_fixed: d.room_fixed && d.room_id.is_some(),
         });
         Ok(id)
     })
@@ -141,8 +148,173 @@ pub fn update_lesson(project: &mut Project, id: u32, d: &LessonDraft) -> OpResul
         l.duration = d.duration;
         l.weeks = d.weeks;
         l.locked = d.locked;
+        l.room_id = d.room_id;
+        l.room_fixed = d.room_fixed && d.room_id.is_some();
         Ok(())
     })
+}
+
+/// Affecte (ou retire) la salle d'un cours, et l'impose éventuellement. Autorisé même si la
+/// position du cours est verrouillée. Refusé si une nouvelle violation obligatoire apparaît
+/// (salle occupée, indisponible, incompatible, trop petite…).
+pub fn set_lesson_room(project: &mut Project, id: u32, room_id: Option<u32>, fixed: bool) -> OpResult<()> {
+    project.lesson(id).ok_or_else(|| Refusal::new(codes::INTROUVABLE, "Cours introuvable."))?;
+    if let Some(r) = room_id {
+        let room = project.room(r).ok_or_else(|| Refusal::new(codes::INTROUVABLE, "Salle introuvable."))?;
+        if !room.active {
+            return Err(Refusal::new(codes::SALLE_INACTIVE, format!("La salle {} est désactivée.", room.name)));
+        }
+    }
+    guarded(project, |p| {
+        let l = p.lessons.iter_mut().find(|l| l.id == id).expect("vérifié");
+        l.room_id = room_id;
+        l.room_fixed = fixed && room_id.is_some();
+        Ok(())
+    })
+}
+
+// ---------------------------------------------------------------- salles
+
+fn check_room(project: &Project, r: &Room) -> OpResult<()> {
+    if r.name.trim().is_empty() || r.short_name.trim().is_empty() {
+        return Err(Refusal::new(codes::SAISIE_INVALIDE, "Indiquez le nom et le libellé court de la salle."));
+    }
+    if project.rooms.iter().any(|x| x.id != r.id && x.name.trim() == r.name.trim()) {
+        return Err(Refusal::new(codes::SAISIE_INVALIDE, format!("Une salle s'appelle déjà « {} ».", r.name.trim())));
+    }
+    if r.capacity == Some(0) {
+        return Err(Refusal::new(codes::SAISIE_INVALIDE, "La capacité doit être positive (laisser vide si inconnue)."));
+    }
+    Ok(())
+}
+
+/// Ajoute (id = 0) ou met à jour une salle. Une modification n'est jamais refusée pour
+/// des cours existants : la validation signale ensuite les cours devenus incompatibles.
+pub fn upsert_room(project: &mut Project, mut r: Room) -> OpResult<u32> {
+    check_room(project, &r)?;
+    r.name = r.name.trim().to_string();
+    r.short_name = r.short_name.trim().to_string();
+    for v in [&mut r.unavailable_even, &mut r.unavailable_odd] {
+        v.sort_unstable();
+        v.dedup();
+    }
+    if r.id == 0 || project.room(r.id).is_none() {
+        r.id = project.alloc_id();
+        let id = r.id;
+        project.rooms.push(r);
+        Ok(id)
+    } else {
+        let id = r.id;
+        *project.rooms.iter_mut().find(|x| x.id == id).expect("vérifié") = r;
+        Ok(id)
+    }
+}
+
+/// Crée `count` salles sur le modèle de `template` (type, capacité, disponibilités) :
+/// noms « préfixe + numéro » à partir de `first`. Renvoie les identifiants créés.
+pub fn add_rooms(project: &mut Project, template: &Room, prefix: &str, first: u32, count: u32) -> OpResult<Vec<u32>> {
+    if count == 0 || count > 100 {
+        return Err(Refusal::new(codes::SAISIE_INVALIDE, "Nombre de salles entre 1 et 100."));
+    }
+    let mut candidate = project.clone();
+    let mut ids = vec![];
+    for n in first..first + count {
+        let mut r = template.clone();
+        r.id = 0;
+        r.name = format!("{prefix}{n}");
+        r.short_name = format!("{}{}", prefix.trim().chars().take(4).collect::<String>(), n);
+        ids.push(upsert_room(&mut candidate, r)?);
+    }
+    *project = candidate;
+    Ok(ids)
+}
+
+/// Supprime une salle. Si des cours l'utilisent, confirmation requise : leur affectation
+/// de salle est alors retirée (les cours restent en place). Aucune référence invalide ne
+/// subsiste (cours, salles autorisées des classes).
+pub fn delete_room(project: &mut Project, id: u32, confirm: bool) -> OpResult<usize> {
+    let room = project.room(id).cloned().ok_or_else(|| Refusal::new(codes::INTROUVABLE, "Salle introuvable."))?;
+    let used: Vec<u32> = project.lessons.iter().filter(|l| l.room_id == Some(id)).map(|l| l.id).collect();
+    if !used.is_empty() && !confirm {
+        let mut details: Vec<String> = project
+            .lessons
+            .iter()
+            .filter(|l| l.room_id == Some(id))
+            .take(6)
+            .map(|l| {
+                format!(
+                    "{} {} {} {}",
+                    project.class(l.class_id).map(|c| c.name.as_str()).unwrap_or("?"),
+                    project.subject(l.subject_id).map(|s| s.short_name.as_str()).unwrap_or("?"),
+                    crate::time::day_name(l.day),
+                    fmt_time(l.start)
+                )
+            })
+            .collect();
+        if used.len() > 6 {
+            details.push("…".into());
+        }
+        let mut r = Refusal::new(
+            codes::CONFIRMATION_REQUISE,
+            format!(
+                "{} cours utilisent la salle {} ({}). Confirmer retire leur affectation de salle (les cours restent en place). Pour garder l'historique, désactivez plutôt la salle.",
+                used.len(),
+                room.name,
+                details.join(", ")
+            ),
+        );
+        r.issues = vec![Issue::new(codes::CONFIRMATION_REQUISE, Severity::Warning, "Cours concernés").lessons(used.iter().copied())];
+        return Err(r);
+    }
+    for l in project.lessons.iter_mut().filter(|l| l.room_id == Some(id)) {
+        l.room_id = None;
+        l.room_fixed = false;
+    }
+    for c in &mut project.classes {
+        for v in c.allowed_rooms.values_mut() {
+            v.retain(|&r| r != id);
+        }
+        c.allowed_rooms.retain(|_, v| !v.is_empty());
+    }
+    project.rooms.retain(|r| r.id != id);
+    Ok(used.len())
+}
+
+/// Effectif d'une classe (`None` = inconnu).
+pub fn set_class_headcount(project: &mut Project, class_id: u32, headcount: Option<u32>) -> OpResult<()> {
+    if headcount == Some(0) {
+        return Err(Refusal::new(codes::SAISIE_INVALIDE, "L'effectif doit être positif (laisser vide si inconnu)."));
+    }
+    let c = project.classes.iter_mut().find(|c| c.id == class_id).ok_or_else(|| Refusal::new(codes::INTROUVABLE, "Classe introuvable."))?;
+    c.headcount = headcount;
+    Ok(())
+}
+
+/// Types de salles compatibles avec une matière (vide = tout type).
+pub fn set_subject_room_kinds(project: &mut Project, subject_id: u32, mut kinds: Vec<RoomKind>) -> OpResult<()> {
+    kinds.sort_unstable();
+    kinds.dedup();
+    let s =
+        project.subjects.iter_mut().find(|s| s.id == subject_id).ok_or_else(|| Refusal::new(codes::INTROUVABLE, "Matière introuvable."))?;
+    s.room_kinds = kinds;
+    Ok(())
+}
+
+/// Salles autorisées pour un enseignement d'une classe (vide = pas de restriction).
+pub fn set_allowed_rooms(project: &mut Project, class_id: u32, subject_id: u32, mut rooms: Vec<u32>) -> OpResult<()> {
+    if let Some(bad) = rooms.iter().find(|&&r| project.room(r).is_none()) {
+        return Err(Refusal::new(codes::INTROUVABLE, format!("Salle #{bad} introuvable.")));
+    }
+    project.subject(subject_id).ok_or_else(|| Refusal::new(codes::INTROUVABLE, "Matière introuvable."))?;
+    rooms.sort_unstable();
+    rooms.dedup();
+    let c = project.classes.iter_mut().find(|c| c.id == class_id).ok_or_else(|| Refusal::new(codes::INTROUVABLE, "Classe introuvable."))?;
+    if rooms.is_empty() {
+        c.allowed_rooms.remove(&subject_id);
+    } else {
+        c.allowed_rooms.insert(subject_id, rooms);
+    }
+    Ok(())
 }
 
 /// Déplace un cours (glisser-déposer ou formulaire).
@@ -156,6 +328,8 @@ pub fn move_lesson(project: &mut Project, id: u32, day: u8, start: Minutes, week
         duration: current.duration,
         weeks: weeks.unwrap_or(current.weeks),
         locked: current.locked,
+        room_id: current.room_id,
+        room_fixed: current.room_fixed,
     };
     update_lesson(project, id, &draft)
 }
@@ -213,7 +387,18 @@ pub fn add_class(project: &mut Project, level: Level, name: Option<&str>) -> OpR
     let id = project.alloc_id();
     // Insère après la dernière classe du même niveau pour garder l'ordre 6e → 3e.
     let pos = project.classes.iter().rposition(|c| c.level <= level).map(|i| i + 1).unwrap_or(0);
-    project.classes.insert(pos, Class { id, name, level, overrides: BTreeMap::new(), assignments: BTreeMap::new() });
+    project.classes.insert(
+        pos,
+        Class {
+            id,
+            name,
+            level,
+            overrides: BTreeMap::new(),
+            assignments: BTreeMap::new(),
+            headcount: None,
+            allowed_rooms: BTreeMap::new(),
+        },
+    );
     Ok(id)
 }
 
