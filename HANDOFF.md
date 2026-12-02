@@ -1,7 +1,73 @@
 # HANDOFF — état vérifié et reprise
 
-Dernière mise à jour : 2026-12-02 vers 15h45 (session Claude, **V2.2 : corrections du
-générateur et salles attitrées**, branche `v2.2-salles`).
+Dernière mise à jour : 2026-12-02 vers 19h50 (session Claude, **préparation d'un poste
+Debian 13 et correction du test e2e des salles**, branche `v2.2-salles`).
+
+## Préparation du poste « ServeurIA » (2026-12-02 soir)
+
+### Environnement réellement utilisé
+
+Les commandes de cette session ont été exécutées sur la machine **ServeurIA**
+(Debian 13 trixie, noyau 6.12, x86_64), compte `ia`, dépôt
+`/home/ia/Musique/plannif`, session GNOME Wayland (`DISPLAY=:0`). Ce n'est **pas** le
+terminal de l'utilisateur (`/home/ghost/Musique/plannif`), qui n'existe pas sur cette
+machine : rien n'a été exécuté dans l'environnement `/home/ghost`.
+
+| Outil | Version observée |
+|---|---|
+| Git | 2.47.3 |
+| Rust (défaut rustup) | 1.85.1 — **trop ancien** (`rust-version` 1.89, 1.92 pour `src-tauri`) |
+| Rust utilisé | `stable` = **1.99.0**, par surcharge rustup limitée au dossier (`rustup override set stable`, enregistrée dans `~/.rustup/settings.toml`, hors dépôt) ; défaut 1.85.1 inchangé pour les autres projets ; `cargo` lancé en sous-processus (Playwright, `tauri dev`) depuis le dépôt utilise aussi 1.99.0 ; `RUSTUP_TOOLCHAIN=stable` passé en plus explicitement |
+| Node / npm | 22.23.2 / 10.9.8 |
+| WebKitGTK 4.1, libxdo, ayatana-appindicator, librsvg (`-dev`) | installés (absents en début de session, installés ensuite par l'utilisateur) |
+| Navigateur e2e | Chromium Debian 156 (`/usr/bin/chromium`), pas de Chromium Playwright téléchargé |
+
+### Correction du test e2e `salles.spec.ts` (« génération en mode avec salles et contrôle »)
+
+- **Symptôme** : 1 échec, 3 tests suivants non lancés (mode série). L'assertion globale
+  `.issue-error .issue-code` /^SALLE_/ → 0 trouvait `SALLE_AUCUNE_COMPATIBLE`.
+- **Comportement réel vérifié** (instantané de la page) : après acceptation de la
+  proposition partielle, « Contraintes obligatoires » = 0 violation (aucune erreur de
+  salle dans le planning) ; `SALLE_AUCUNE_COMPATIBLE` (6A, SVT, labo de 24 places pour 28
+  élèves) apparaît **uniquement** dans « Contrôles avant génération », ce qui est attendu.
+  Le moteur était correct ; le test mélangeait planning actuel et contrôles préalables, et
+  ne passait que si la vérification précédait la réponse asynchrone de `precheck`.
+- **Interface** (`ValidationScreen.tsx`) : sections nommées (`aria-label`) ; contrôles
+  préalables avec état de chargement explicite (`aria-busy`, « Vérification… »), erreur
+  affichée (« Contrôles indisponibles ») au lieu d'une section vide, réponse périmée
+  ignorée, mention « Concernent une nouvelle génération, pas le planning actuel ».
+- **Test** : assertions ciblées — planning : message « toutes les contraintes
+  obligatoires… respectées » et aucun code `SALLE_` ; contrôles : attente de
+  `aria-busy="false"`, exactement un problème `SALLE_`, code `SALLE_AUCUNE_COMPATIBLE`,
+  pour 6A et SVT. Aucun délai fixe.
+- `playwright.config.ts` : `EDT_E2E_EXECUTABLE` pour utiliser un Chromium du système.
+
+### Vérifications réellement exécutées sur ServeurIA
+
+| Vérification | Commande | Résultat |
+|---|---|---|
+| Dépendances front | `npm ci` | OK (lockfile respecté, 0 vulnérabilité) |
+| Formatage | `cargo fmt --all --check` | OK |
+| Tests Rust | `cargo test --locked --workspace --exclude edt-college` (1.99.0) | **107 réussis** |
+| Interface | `npm run build` | OK |
+| Tests e2e (avant correction) | Chromium système | 7 réussis, 1 échec, 3 non lancés |
+| Tests e2e (après correction) | `RUSTUP_TOOLCHAIN=stable EDT_E2E_EXECUTABLE=/usr/bin/chromium npm run test:e2e` | **11 réussis**, puis 11 / 11 sur deux relances |
+| Application de bureau | `cargo +stable build --locked -p edt-college` | OK (3 min 33 s) |
+| Fenêtre de développement | `RUSTUP_TOOLCHAIN=stable XDG_DATA_HOME=<temporaire> npm run tauri dev` (Wayland, puis `GDK_BACKEND=x11`) | processus lancé sans erreur ; base SQLite créée dans le dossier temporaire ; fenêtre « Emplois du temps – Collège » 1360×860 affichée (XWayland) ; la WebView a chargé l'interface depuis Vite (cache WebKit) |
+
+Données utilisateur : `~/.local/share/fr.edtcollege.app` non créé ni modifié (dossier
+de données temporaire pour `tauri dev`, base temporaire pour les e2e).
+
+### Non vérifié (à faire par l'utilisateur, devant l'écran)
+
+- **Contenu visuel** de la fenêtre Tauri : la capture d'écran sous GNOME Wayland renvoie
+  une image uniforme (rendu WebKit composité) ; ni l'affichage de l'interface ni une
+  interaction (créer le projet de démonstration, générer, enregistrer, rouvrir) n'ont
+  été observés.
+- Boîtes de dialogue natives (export / import JSON), `npm run tauri build -- --bundles
+  deb`, lancement de l'exécutable release.
+- Tout ce qui concerne le poste `/home/ghost` (autre machine ou compte) : versions des
+  outils, tests, fenêtre.
 
 ## V2.2 — corrections du générateur (salle imposée, retour arrière) et salles attitrées
 

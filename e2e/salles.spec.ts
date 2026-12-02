@@ -105,9 +105,21 @@ test("génération en mode avec salles et contrôle", async () => {
   const n = await lessons().count();
   expect(n).toBeGreaterThan(0);
   for (let i = 0; i < n; i++) await expect(lessons().nth(i)).toContainText("6B");
-  // Contrôle : aucune erreur de salle (conflit, capacité, type) dans la validation.
+  // Contrôle du planning actuel : aucune contrainte obligatoire violée, donc aucune
+  // erreur de salle (conflit, capacité, type, disponibilité…).
   await nav("Validation").click();
-  await expect(page.locator(".issue-error .issue-code", { hasText: /^SALLE_/ })).toHaveCount(0);
+  const planning = page.getByRole("region", { name: "Contraintes obligatoires" });
+  await expect(planning.getByText("Toutes les contraintes obligatoires des classes sont respectées.")).toBeVisible();
+  await expect(planning.locator(".issue-code", { hasText: /^SALLE_/ })).toHaveCount(0);
+  // Contrôles préalables à une nouvelle génération (chargés à part) : l'impossibilité
+  // démontrée pour 6A (labo trop petit) reste signalée, et elle seule.
+  const precheck = page.getByRole("region", { name: "Contrôles avant génération" });
+  await expect(precheck).toHaveAttribute("aria-busy", "false");
+  const roomIssues = precheck.locator(".issue", { has: page.locator(".issue-code", { hasText: /^SALLE_/ }) });
+  await expect(roomIssues).toHaveCount(1);
+  await expect(roomIssues.locator(".issue-code")).toHaveText("SALLE_AUCUNE_COMPATIBLE");
+  await expect(roomIssues).toContainText("6A");
+  await expect(roomIssues).toContainText("SVT et physique-chimie");
 });
 
 test("salle attitrée d'un professeur (préférence)", async () => {

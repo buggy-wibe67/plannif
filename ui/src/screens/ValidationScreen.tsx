@@ -8,9 +8,19 @@ import { IssueList } from "./SettingsScreen";
 
 export function ValidationScreen() {
   const { state, setScreen, setSelectedClassId, focusIssue } = useStore();
-  const [pre, setPre] = useState<Issue[] | null>(null);
+  // null : chargement en cours ; "error" : contrôles indisponibles.
+  const [pre, setPre] = useState<Issue[] | "error" | null>(null);
   useEffect(() => {
-    if (state) api.precheck(undefined, state.project.teachers.length > 0 ? "with_teachers" : "classes_only").then(setPre).catch(() => setPre(null));
+    if (!state) return;
+    let current = true;
+    setPre(null);
+    api
+      .precheck(undefined, state.project.teachers.length > 0 ? "with_teachers" : "classes_only")
+      .then((issues) => current && setPre(issues))
+      .catch(() => current && setPre("error"));
+    return () => {
+      current = false;
+    };
   }, [state?.revision]);
   if (!state) return null;
   const { report, project } = state;
@@ -85,7 +95,7 @@ export function ValidationScreen() {
         </table>
       </section>
 
-      <section className="card">
+      <section className="card" aria-label="Contraintes obligatoires">
         <h2>Contraintes obligatoires</h2>
         <IssueList issues={errors} onOpen={focusIssue} empty="Toutes les contraintes obligatoires des classes sont respectées." />
       </section>
@@ -114,9 +124,16 @@ export function ValidationScreen() {
         <p className="muted small">Les préférences ne rendent jamais un planning invalide. Pénalité totale : {report.preference_penalty}.</p>
         <IssueList issues={warnings} onOpen={focusIssue} empty="Toutes les préférences sont satisfaites." />
       </section>
-      <section className="card">
+      <section className="card" aria-label="Contrôles avant génération" aria-busy={pre === null}>
         <h2>Contrôles avant génération</h2>
-        {pre && <IssueList issues={pre} empty="Paramètres cohérents : aucune impossibilité évidente." />}
+        <p className="muted small">Concernent une nouvelle génération, pas le planning actuel.</p>
+        {pre === null ? (
+          <p className="muted">Vérification…</p>
+        ) : pre === "error" ? (
+          <p className="warn-box small">Contrôles indisponibles.</p>
+        ) : (
+          <IssueList issues={pre} empty="Paramètres cohérents : aucune impossibilité évidente." />
+        )}
       </section>
     </div>
   );
