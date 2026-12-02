@@ -416,7 +416,7 @@ impl AppService {
     pub fn export_json(&self) -> ApiResult<(String, String)> {
         let guard = lock(&self.open);
         let o = guard.as_ref().ok_or_else(no_project)?;
-        let safe: String = o.project.name.chars().map(|c| if c.is_alphanumeric() || c == '-' { c } else { '_' }).collect();
+        let safe: String = o.project.name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
         Ok((format!("{safe}.edt.json"), export_json(&o.project)))
     }
 
@@ -632,6 +632,51 @@ impl AppService {
                 std::fs::write(&p.path, content)
                     .map_err(|e| ApiError::new("EXPORT", format!("Impossible d'écrire {} : {e}", p.path.display())))?;
                 Ok(Value::Null)
+            }
+            "export_timetable" | "export_timetable_file" => {
+                #[derive(Deserialize)]
+                struct P {
+                    format: String,
+                    #[serde(default = "default_view")]
+                    view: edt_core::export::ExportView,
+                    #[serde(default = "default_weeks")]
+                    weeks: edt_core::export::ExportWeeks,
+                    #[serde(default)]
+                    date: String,
+                    path: Option<PathBuf>,
+                }
+                fn default_view() -> edt_core::export::ExportView {
+                    edt_core::export::ExportView::Class
+                }
+                fn default_weeks() -> edt_core::export::ExportWeeks {
+                    edt_core::export::ExportWeeks::Both
+                }
+                let p: P = param(params)?;
+                let (name, content) = {
+                    let guard = lock(&self.open);
+                    let o = guard.as_ref().ok_or_else(no_project)?;
+                    let safe: String =
+                        o.project.name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
+                    match p.format.as_str() {
+                        "csv" => (format!("{safe}-emplois-du-temps.csv"), edt_core::export::timetable_csv(&o.project)),
+                        "html" => {
+                            let v = match p.view {
+                                edt_core::export::ExportView::Class => "classes",
+                                edt_core::export::ExportView::Teacher => "professeurs",
+                                edt_core::export::ExportView::Room => "salles",
+                            };
+                            (format!("{safe}-{v}.html"), edt_core::export::timetable_html(&o.project, p.view, p.weeks, &p.date))
+                        }
+                        other => return Err(ApiError::new(codes::SAISIE_INVALIDE, format!("Format d'export inconnu : {other}"))),
+                    }
+                };
+                if method == "export_timetable_file" {
+                    let path = p.path.ok_or_else(|| ApiError::new(codes::SAISIE_INVALIDE, "Chemin manquant."))?;
+                    std::fs::write(&path, content)
+                        .map_err(|e| ApiError::new("EXPORT", format!("Impossible d'écrire {} : {e}", path.display())))?;
+                    return Ok(Value::Null);
+                }
+                Ok(json!({ "filename": name, "content": content }))
             }
             "import_project_json" => {
                 #[derive(Deserialize)]

@@ -23,6 +23,8 @@ export function outcomeKind(r: GenerationResult): string {
       return "Limite de temps atteinte (pas une preuve d'impossibilité)";
     case "cancelled":
       return r.proposal ? "Annulée — meilleure proposition disponible" : "Annulée";
+    case "not_found":
+      return "Aucune solution trouvée avec les salles (pas une preuve d'impossibilité)";
     case "internal_error":
       return "Erreur interne";
   }
@@ -34,6 +36,7 @@ const OUTCOME_CLASS: Record<Outcome, string> = {
   infeasible: "bad",
   time_limit: "warn",
   cancelled: "neutral",
+  not_found: "warn",
   internal_error: "bad",
 };
 
@@ -44,6 +47,7 @@ const CLASS_STATUS: Record<string, string> = {
   cancelled: "Annulé",
   not_searched: "Non traité",
   excluded: "Exclue (planning actuel conservé)",
+  unproven: "Non trouvé (sans preuve)",
 };
 
 export function GenerationDialog({ classId, onClose, onPreview }: { classId: number | null; onClose: () => void; onPreview: () => void }) {
@@ -123,6 +127,17 @@ export function GenerationDialog({ classId, onClose, onPreview }: { classId: num
                 {!hasTeachers && <span className="muted small"> — aucun professeur</span>}
               </label>
             </fieldset>
+            <p className="muted small">
+              Salles :{" "}
+              {project.settings.rooms.enabled ? (
+                <strong>mode avec salles</strong>
+              ) : (
+                <strong>mode sans salles</strong>
+              )}{" "}
+              {project.settings.rooms.enabled
+                ? "— chaque cours reçoit une salle compatible et libre pendant la recherche ; les salles imposées sont conservées."
+                : "— les cours générés n'ont pas de salle (réglage dans l'écran « Salles »)."}
+            </p>
             {mode === "with_teachers" && missing.length > 0 && (
               <p className="warn-box">
                 {missing.length === 1 ? "Une classe a" : `${missing.length} classes ont`} des enseignements sans professeur : ils seront placés sans

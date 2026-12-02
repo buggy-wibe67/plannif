@@ -5,6 +5,7 @@ import { StatusBadge } from "../App";
 import { GenerationDialog, outcomeKind } from "../components/GenerationDialog";
 import { ComparisonTable } from "../components/ComparisonTable";
 import { kindLabel } from "./RoomsScreen";
+import { ExportDialog } from "../components/ExportDialog";
 import { LessonForm } from "../components/LessonForm";
 import { TimetableGrid } from "../components/TimetableGrid";
 import { VolumePanel } from "../components/VolumePanel";
@@ -61,6 +62,7 @@ export function TimetableScreen() {
   const [week, setWeek] = useState<Week>("even");
   const [form, setForm] = useState<{ lesson: Lesson | null; initial: { day: number; start: number; weeks: WeekPattern } | null } | null>(null);
   const [genOpen, setGenOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [preview, setPreview] = useState(false);
   const [highlightIds, setHighlightIds] = useState<Set<number>>(new Set());
   const [selectedRoomId, setSelectedRoomId] = useState<number | null>(null);
@@ -260,6 +262,9 @@ export function TimetableScreen() {
                 </button>
               </>
             )}
+            <button className="btn" onClick={() => setExportOpen(true)}>
+              Exporter…
+            </button>
             <button className="btn primary" onClick={() => setGenOpen(true)}>
               Générer…
             </button>
@@ -398,6 +403,7 @@ export function TimetableScreen() {
           onClose={() => setForm(null)}
         />
       )}
+      {exportOpen && <ExportDialog initialView={roomView ? "room" : teacherView ? "teacher" : "class"} onClose={() => setExportOpen(false)} />}
       {genOpen && <GenerationDialog classId={otherView ? null : selectedClassId} onClose={() => setGenOpen(false)} onPreview={() => setPreview(true)} />}
     </div>
   );

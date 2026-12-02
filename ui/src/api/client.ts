@@ -35,6 +35,10 @@ export const api = {
   setAllowedRooms: (class_id: number, subject_id: number, rooms: number[]) => call<StateView>("set_allowed_rooms", { class_id, subject_id, rooms }),
   setRoomsMode: (enabled: boolean) => call<StateView>("set_rooms_mode", { enabled }),
   assignRooms: (class_id: number | null) => call<{ state: StateView; assigned: number; unassigned: number[] }>("assign_rooms", { class_id }),
+  exportTimetable: (format: "csv" | "html", view: "class" | "teacher" | "room", weeks: "even" | "odd" | "both", date: string) =>
+    call<{ filename: string; content: string }>("export_timetable", { format, view, weeks, date }),
+  exportTimetableFile: (path: string, format: "csv" | "html", view: "class" | "teacher" | "room", weeks: "even" | "odd" | "both", date: string) =>
+    call<null>("export_timetable_file", { path, format, view, weeks, date }),
   roomOptions: (draft: LessonDraft, lesson_id: number | null) => call<RoomOption[]>("room_options", { draft, lesson_id }),
   openProject: (id: string) => call<StateView>("open_project", { id }),
   closeProject: () => call<null>("close_project"),

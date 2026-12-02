@@ -8,6 +8,7 @@
 pub mod benchsets;
 pub mod constraints;
 pub mod defaults;
+pub mod export;
 pub mod format;
 pub mod generator;
 pub mod issues;

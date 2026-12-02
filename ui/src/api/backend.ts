@@ -57,15 +57,20 @@ export async function call<T>(method: string, params: Record<string, unknown> = 
 }
 
 /** Enregistre un fichier texte choisi par l'utilisateur. Retourne false si annulé. */
-export async function saveTextFile(filename: string, content: string, exportViaPath: (path: string) => Promise<void>): Promise<boolean> {
+export async function saveTextFile(
+  filename: string,
+  content: string,
+  exportViaPath: (path: string) => Promise<void>,
+  filter: { name: string; extension: string; mime: string } = { name: "Projet JSON", extension: "json", mime: "application/json" },
+): Promise<boolean> {
   if (isTauri()) {
     const { save } = await import("@tauri-apps/plugin-dialog");
-    const path = await save({ defaultPath: filename, filters: [{ name: "Projet JSON", extensions: ["json"] }] });
+    const path = await save({ defaultPath: filename, filters: [{ name: filter.name, extensions: [filter.extension] }] });
     if (!path) return false;
     await exportViaPath(path);
     return true;
   }
-  const blob = new Blob([content], { type: "application/json" });
+  const blob = new Blob([content], { type: filter.mime });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

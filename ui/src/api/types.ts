@@ -267,8 +267,8 @@ export interface NewProjectInput {
 
 export type GenerationMode = "classes_only" | "with_teachers";
 
-export type Outcome = "complete" | "partial" | "infeasible" | "time_limit" | "cancelled" | "internal_error";
-export type ClassStatus = "complete" | "infeasible" | "time_limit" | "cancelled" | "not_searched" | "excluded";
+export type Outcome = "complete" | "partial" | "infeasible" | "time_limit" | "cancelled" | "not_found" | "internal_error";
+export type ClassStatus = "complete" | "infeasible" | "time_limit" | "cancelled" | "not_searched" | "unproven" | "excluded";
 
 export interface ClassResult {
   class_id: number;

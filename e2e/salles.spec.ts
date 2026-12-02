@@ -128,3 +128,23 @@ test("sauvegarde et réouverture avec salles", async () => {
   await nav("Classes").click();
   await expect(page.getByLabel("Effectif de 6A")).toHaveValue("28");
 });
+
+test("exports CSV et HTML imprimable", async () => {
+  await nav("Emplois du temps").click();
+  await page.getByRole("button", { name: "Exporter…" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel(/Par salle/).check();
+  await dialog.getByLabel("Semaine paire", { exact: true }).check();
+  const [html] = await Promise.all([page.waitForEvent("download"), dialog.getByRole("button", { name: "Exporter" }).click()]);
+  const htmlText = await (await html.createReadStream()).toArray().then((chunks) => Buffer.concat(chunks).toString("utf8"));
+  expect(html.suggestedFilename()).toMatch(/-salles\.html$/);
+  expect(htmlText).toContain("<!DOCTYPE html>");
+  expect(htmlText).toContain("Salle Labo");
+  expect(htmlText).toContain("semaine paire");
+  await page.getByRole("button", { name: "Exporter…" }).click();
+  await page.getByRole("dialog").getByLabel(/CSV pour tableur/).check();
+  const [csv] = await Promise.all([page.waitForEvent("download"), page.getByRole("dialog").getByRole("button", { name: "Exporter" }).click()]);
+  const csvText = await (await csv.createReadStream()).toArray().then((chunks) => Buffer.concat(chunks).toString("utf8"));
+  expect(csvText.replace(/^﻿/, "").split("\r\n")[0]).toBe("Classe;Professeur;Salle;Jour;Début;Fin;Matière;Occurrence");
+  expect(csvText).toContain(";Labo;");
+});
