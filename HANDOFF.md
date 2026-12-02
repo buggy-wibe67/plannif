@@ -100,6 +100,21 @@ solution 7 / 20 / 72 / 288 ms). Sans groupes, mêmes solutions et scores qu'en V
   non vérifié sur ce poste (capture impossible sous Wayland) ; à regarder à l'écran.
 - Établissements réels avec options multiples : non mesurés.
 
+### Livraison
+
+- Branche `v2.3-groupes` (locale) ; `main` non modifiée ; aucun push forcé.
+- **Push impossible depuis ServeurIA** : `git push -u origin v2.3-groupes` → « could not
+  read Username for 'https://github.com' » (aucun identifiant GitHub ni `gh`).
+- Bundle Git complet (historique de `v2.3-groupes` et `v2.2-salles`) :
+  `/home/ia/Musique/plannif-v2.3-groupes.bundle`, vérifié par `git bundle verify` et
+  par un clone de contrôle (même commit que la branche). Pour publier depuis un poste
+  authentifié :
+
+```bash
+git fetch /chemin/plannif-v2.3-groupes.bundle v2.3-groupes:v2.3-groupes
+git push -u origin v2.3-groupes
+```
+
 ### Commandes
 
 ```bash
