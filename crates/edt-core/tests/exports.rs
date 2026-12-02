@@ -35,7 +35,7 @@ fn csv_utf8_et_echappement() {
     let csv = timetable_csv(&sample());
     assert!(csv.starts_with('\u{feff}'));
     let lines: Vec<&str> = csv.trim_start_matches('\u{feff}').split("\r\n").filter(|l| !l.is_empty()).collect();
-    assert_eq!(lines[0], "Classe;Professeur;Salle;Jour;Début;Fin;Matière;Occurrence");
+    assert_eq!(lines[0], "Classe;Professeur;Salle;Jour;Début;Fin;Matière;Occurrence;Public;Groupe;Alignement");
     assert_eq!(lines.len(), 3);
     assert!(lines[1].starts_with("\"6A;bis\";"), "{}", lines[1]);
     assert!(lines[1].contains(";Salle 1;Lundi;08h00;09h00;Français;toutes les semaines"), "{}", lines[1]);

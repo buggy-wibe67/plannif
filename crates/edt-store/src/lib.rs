@@ -824,6 +824,25 @@ mod tests {
     }
 
     #[test]
+    fn groupes_et_alignements_aller_retour() {
+        // V2.3 : populations, groupes (enseignements, professeurs, salles autorisées),
+        // alignements et cours de groupe / alignés sont relus à l'identique.
+        let mut store = Store::open_in_memory().unwrap();
+        let mut p = edt_core::defaults::demo_groups_project("g1".into());
+        let a = p.alignments[0].id;
+        edt_core::group_ops::add_aligned_session(&mut p, a, 0, 8 * 60, true).unwrap();
+        let g = p.groups.iter().find(|g| g.name.starts_with("LV2")).unwrap().id;
+        let sid = *p.group(g).unwrap().teachings.keys().next().unwrap();
+        let room = p.rooms[0].id;
+        p.groups.iter_mut().find(|x| x.id == g).unwrap().teachings.get_mut(&sid).unwrap().allowed_rooms = vec![room];
+        assert!(!p.populations.is_empty() && !p.alignments.is_empty());
+        store.save(&p, "incomplete").unwrap();
+        let q = store.load("g1").unwrap();
+        assert_eq!(p, q);
+        assert!(q.lessons.iter().all(|l| l.align_id == Some(a) && l.group_id.is_some() && l.locked));
+    }
+
+    #[test]
     fn sauvegarde_et_reouverture() {
         let mut store = Store::open_in_memory().unwrap();
         assert_eq!(store.schema_version().unwrap(), MIGRATIONS.len() as u32);

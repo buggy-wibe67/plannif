@@ -156,3 +156,48 @@ fn plusieurs_paires_de_classes() {
     assert_eq!(r.outcome, Outcome::Complete, "{}", r.message);
     check_complete(&apply(&p, &r));
 }
+
+fn generated_demo() -> Project {
+    let p = demo_groups_project("e".into());
+    let r = run(&p, req(Some(0)));
+    apply(&p, &r)
+}
+
+#[test]
+fn exports_avec_groupes() {
+    use edt_core::export::{timetable_csv, timetable_html, ExportView, ExportWeeks};
+    let q = generated_demo();
+    let csv = timetable_csv(&q);
+    let lines: Vec<&str> = csv.trim_start_matches('\u{feff}').split("\r\n").filter(|l| !l.is_empty()).collect();
+    assert_eq!(lines.len(), q.lessons.len() + 1, "une ligne par cours : pas de doublon pour un cours commun");
+    let common = lines.iter().find(|l| l.contains("LV2 espagnol")).expect("cours de langue");
+    assert!(common.starts_with("\"5A, 5B\";"), "classes d'origine : {common}");
+    assert!(common.contains(";groupe;LV2 espagnol 5A-5B;") || common.contains("Barrette"), "{common}");
+    // Vue classe : le cours commun apparaît dans les deux classes ; les cours parallèles
+    // des demi-groupes ne sont pas présentés comme un conflit.
+    let html = timetable_html(&q, ExportView::Class, ExportWeeks::Even, "");
+    assert!(!html.contains(" conflict\""), "aucun conflit dans un planning valide");
+    assert!(html.contains("class=\"lesson multi"), "cours parallèles regroupés");
+    let groups = timetable_html(&q, ExportView::Group, ExportWeeks::Both, "");
+    assert_eq!(groups.matches("<section class=\"sheet\">").count(), 2 * q.groups.len());
+    assert!(groups.contains("⇄ Barrette LV2"));
+}
+
+#[test]
+fn json_aller_retour_et_ancien_format() {
+    use edt_core::format::{export_json, import_json};
+    let q = generated_demo();
+    let back = import_json(&export_json(&q)).unwrap();
+    assert_eq!(back, q, "populations, groupes, alignements et cours conservés");
+    // Un fichier au format 5 (V2.2) s'ouvre sans modification de ses cours : chaque
+    // classe forme une population entière.
+    let old = edt_core::defaults::demo_rooms_project("v".into());
+    let json = export_json(&old).replace("\"format_version\": 6", "\"format_version\": 5");
+    assert!(json.contains("\"format_version\": 5"));
+    let imported = import_json(&json).unwrap();
+    assert_eq!(imported.lessons, old.lessons);
+    assert!(imported.populations.is_empty() && imported.groups.is_empty() && imported.alignments.is_empty());
+    for c in &imported.classes {
+        assert_eq!(imported.class_pops(c.id), vec![c.id]);
+    }
+}

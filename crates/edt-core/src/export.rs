@@ -1,8 +1,10 @@
 //! Exports des emplois du temps (V2.2) : CSV et page HTML autonome imprimable.
 //!
 //! - **CSV** : UTF-8 avec BOM (ouverture directe dans un tableur), séparateur `;`,
-//!   champs entre guillemets si nécessaire (guillemets doublés). Une ligne par cours :
-//!   classe, professeur, salle, jour, début, fin, matière, occurrence.
+//!   champs entre guillemets si nécessaire (guillemets doublés). Une ligne par cours —
+//!   un cours commun à plusieurs classes n'apparaît qu'une fois : classe(s) d'origine,
+//!   professeur, salle, jour, début, fin, matière, occurrence, public (classe entière
+//!   ou groupe), groupe, alignement (V2.3).
 //! - **HTML** : une page sans dépendance (styles intégrés, aucune ressource externe),
 //!   une grille par classe, professeur ou salle, pour la semaine paire, impaire ou les
 //!   deux ; titre, établissement, légende, date d'export ; mise en page adaptée à
@@ -20,6 +22,8 @@ pub enum ExportView {
     Class,
     Teacher,
     Room,
+    /// Une grille par groupe (V2.3).
+    Group,
 }
 
 /// Semaines exportées.
@@ -55,19 +59,22 @@ fn occurrence(w: WeekPattern) -> &'static str {
     }
 }
 
-/// CSV de tous les cours (tri : classe, jour, début).
+/// CSV de tous les cours (tri : classe, jour, début). Un cours commun à plusieurs
+/// classes n'apparaît qu'une fois, avec toutes ses classes d'origine.
 pub fn timetable_csv(p: &Project) -> String {
-    let mut out = String::from("\u{feff}Classe;Professeur;Salle;Jour;Début;Fin;Matière;Occurrence\r\n");
+    let mut out = String::from("\u{feff}Classe;Professeur;Salle;Jour;Début;Fin;Matière;Occurrence;Public;Groupe;Alignement\r\n");
     let mut lessons: Vec<&Lesson> = p.lessons.iter().collect();
     let class_pos = |id: u32| p.classes.iter().position(|c| c.id == id).unwrap_or(usize::MAX);
-    lessons.sort_by_key(|l| (class_pos(l.class_id), l.day, l.start, l.id));
+    lessons.sort_by_key(|l| (class_pos(l.class_id), l.day, l.start, l.group_id.is_some(), l.id));
     for l in lessons {
-        let class = p.class(l.class_id).map(|c| c.name.as_str()).unwrap_or("");
+        let classes: Vec<String> = p.lesson_classes(l).iter().filter_map(|&c| p.class(c)).map(|c| c.name.clone()).collect();
         let teacher = p.lesson_teacher(l).and_then(|t| p.teacher(t)).map(|t| t.name.as_str()).unwrap_or("");
         let room = l.room_id.and_then(|r| p.room(r)).map(|r| r.name.as_str()).unwrap_or("");
         let subject = p.subject(l.subject_id).map(|s| s.name.as_str()).unwrap_or("");
+        let group = l.group_id.and_then(|g| p.group(g)).map(|g| g.name.as_str()).unwrap_or("");
+        let align = l.align_id.and_then(|a| p.alignment(a)).map(|a| a.name.as_str()).unwrap_or("");
         let fields = [
-            class.to_string(),
+            classes.join(", "),
             teacher.to_string(),
             room.to_string(),
             capitalize(day_name(l.day)),
@@ -75,6 +82,9 @@ pub fn timetable_csv(p: &Project) -> String {
             fmt_time(l.end()),
             subject.to_string(),
             occurrence(l.weeks).to_string(),
+            if l.group_id.is_some() { "groupe".to_string() } else { "classe entière".to_string() },
+            group.to_string(),
+            align.to_string(),
         ];
         out.push_str(&fields.iter().map(|f| csv_field(f)).collect::<Vec<_>>().join(";"));
         out.push_str("\r\n");
@@ -129,8 +139,39 @@ fn entities(p: &Project, view: ExportView) -> Vec<Entity> {
             .iter()
             .map(|c| Entity {
                 title: format!("Classe {}", c.name),
-                subtitle: c.headcount.map(|n| format!("{n} élèves")).unwrap_or_default(),
-                lessons: p.lessons.iter().filter(|l| l.class_id == c.id).cloned().collect(),
+                subtitle: {
+                    let mut parts: Vec<String> = c.headcount.map(|n| format!("{n} élèves")).into_iter().collect();
+                    if p.is_divided(c.id) {
+                        parts.push(format!(
+                            "populations : {}",
+                            p.class_pops(c.id).iter().map(|&k| p.pop_name(k)).collect::<Vec<_>>().join(", ")
+                        ));
+                    }
+                    parts.join(" · ")
+                },
+                // Cours de la classe entière et de ses groupes (y compris communs).
+                lessons: p.lessons_touching_class(c.id).into_iter().cloned().collect(),
+            })
+            .collect(),
+        ExportView::Group => p
+            .groups
+            .iter()
+            .map(|g| Entity {
+                title: format!("Groupe {}", g.name),
+                subtitle: {
+                    let a = Audience::Group(g.id);
+                    let pops = p.audience_pops(a);
+                    let mut parts = vec![format!("élèves : {}", pops.iter().map(|&k| p.pop_name(k)).collect::<Vec<_>>().join(", "))];
+                    if let Some(n) = p.audience_headcount(a) {
+                        parts.push(format!("{n} élèves"));
+                    }
+                    parts.join(" · ")
+                },
+                // Cours suivis par au moins un élève du groupe.
+                lessons: {
+                    let pops = p.audience_pops(Audience::Group(g.id));
+                    p.lessons.iter().filter(|l| p.lesson_pops(l).iter().any(|k| pops.contains(k))).cloned().collect()
+                },
             })
             .collect(),
         ExportView::Teacher => p
@@ -161,17 +202,23 @@ fn entities(p: &Project, view: ExportView) -> Vec<Entity> {
 
 fn cell_text(p: &Project, l: &Lesson, view: ExportView) -> String {
     let subject = p.subject(l.subject_id).map(|s| s.short_name.as_str()).unwrap_or("?");
-    let class = p.class(l.class_id).map(|c| c.name.as_str()).unwrap_or("");
-    let teacher = p.lesson_teacher(l).and_then(|t| p.teacher(t)).map(|t| t.short_name.as_str()).unwrap_or("");
-    let room = l.room_id.and_then(|r| p.room(r)).map(|r| r.short_name.as_str()).unwrap_or("");
-    let details: Vec<&str> = match view {
-        ExportView::Class => vec![teacher, room],
-        ExportView::Teacher => vec![class, room],
-        ExportView::Room => vec![class, teacher],
+    let audience = match l.group_id.and_then(|g| p.group(g)) {
+        Some(g) => g.name.clone(),
+        None => p.class(l.class_id).map(|c| c.name.clone()).unwrap_or_default(),
     };
-    let details: Vec<String> = details.into_iter().filter(|s| !s.is_empty()).map(escape_html).collect();
+    let group = l.group_id.and_then(|g| p.group(g)).map(|g| g.name.clone()).unwrap_or_default();
+    let teacher = p.lesson_teacher(l).and_then(|t| p.teacher(t)).map(|t| t.short_name.clone()).unwrap_or_default();
+    let room = l.room_id.and_then(|r| p.room(r)).map(|r| r.short_name.clone()).unwrap_or_default();
+    let details: Vec<String> = match view {
+        ExportView::Class | ExportView::Group => vec![group, teacher, room],
+        ExportView::Teacher => vec![audience, room],
+        ExportView::Room => vec![audience, teacher],
+    };
+    let details: Vec<String> = details.into_iter().filter(|s| !s.is_empty()).map(|s| escape_html(&s)).collect();
+    let align =
+        l.align_id.and_then(|a| p.alignment(a)).map(|a| format!("<span class=\"a\">⇄ {}</span>", escape_html(&a.name))).unwrap_or_default();
     format!(
-        "<strong>{}</strong><span>{}</span><span class=\"t\">{}–{}</span>",
+        "<strong>{}</strong><span>{}</span><span class=\"t\">{}–{}</span>{align}",
         escape_html(subject),
         details.join(" · "),
         fmt_time(l.start),
@@ -191,7 +238,37 @@ fn grid(p: &Project, lessons: &[Lesson], week: Week, view: ExportView) -> String
         html.push_str(&format!("<th>{}</th>", capitalize(day_name(d.day))));
     }
     html.push_str("</tr></thead><tbody>");
-    // Cellules déjà couvertes par un cours (rowspan).
+    // V2.3 : les cours qui se superposent dans le temps (groupes en parallèle, séances
+    // alignées) forment un bloc affiché dans une seule case ; un vrai conflit (élèves,
+    // professeur ou salle communs) est signalé.
+    let blocks: Vec<Vec<(Minutes, Minutes, Vec<&Lesson>)>> = days
+        .iter()
+        .map(|d| {
+            let mut ls: Vec<&Lesson> = lessons.iter().filter(|l| l.day == d.day && l.weeks.includes(week)).collect();
+            ls.sort_by_key(|l| (l.start, l.group_id.and_then(|g| p.groups.iter().position(|x| x.id == g)), l.id));
+            let mut out: Vec<(Minutes, Minutes, Vec<&Lesson>)> = vec![];
+            for l in ls {
+                match out.last_mut() {
+                    Some(b) if l.start < b.1 => {
+                        b.1 = b.1.max(l.end());
+                        b.2.push(l);
+                    }
+                    _ => out.push((l.start, l.end(), vec![l])),
+                }
+            }
+            out
+        })
+        .collect();
+    let conflict = |b: &[&Lesson]| -> bool {
+        b.iter().enumerate().any(|(i, a)| {
+            b[i + 1..].iter().any(|c| {
+                a.overlaps_in_time(c)
+                    && (p.lesson_pops(a).iter().any(|k| p.lesson_pops(c).contains(k))
+                        || (a.room_id.is_some() && a.room_id == c.room_id)
+                        || (p.lesson_teacher(a).is_some() && p.lesson_teacher(a) == p.lesson_teacher(c)))
+            })
+        })
+    };
     let mut covered: Vec<Vec<bool>> = vec![vec![false; rows.len()]; days.len()];
     for (ri, &t) in rows.iter().enumerate() {
         html.push_str(&format!("<tr><th class=\"time\">{}</th>", if t % 60 == 0 { fmt_time(t) } else { String::new() }));
@@ -199,22 +276,32 @@ fn grid(p: &Project, lessons: &[Lesson], week: Week, view: ExportView) -> String
             if covered[di][ri] {
                 continue;
             }
-            let here: Vec<&Lesson> = lessons.iter().filter(|l| l.day == d.day && l.weeks.includes(week) && l.start == t).collect();
-            if let Some(l) = here.first() {
-                let span = (l.duration / step).max(1) as usize;
-                for k in ri..(ri + span).min(rows.len()) {
-                    covered[di][k] = true;
+            if let Some((bs, be, b)) = blocks[di].iter().find(|b| b.0 == t) {
+                let span = ((be - bs) / step).max(1) as usize;
+                for row in covered[di].iter_mut().skip(ri).take(span) {
+                    *row = true;
                 }
-                let color = p.subject(l.subject_id).map(|x| safe_color(&x.color)).unwrap_or("#cccccc");
-                let extra = if here.len() > 1 { " conflict" } else { "" };
-                html.push_str(&format!(
-                    "<td class=\"lesson{extra}\" rowspan=\"{span}\" style=\"background:{color};color:{}\">{}</td>",
-                    text_color(color),
-                    cell_text(p, l, view)
-                ));
-            } else if lessons.iter().any(|l| l.day == d.day && l.weeks.includes(week) && l.start < t && t < l.end()) {
-                // Chevauchement (planning invalide) : case occupée par un autre cours.
-                html.push_str("<td class=\"busy\"></td>");
+                let extra = if conflict(b) { " conflict" } else { "" };
+                if b.len() == 1 {
+                    let l = b[0];
+                    let color = p.subject(l.subject_id).map(|x| safe_color(&x.color)).unwrap_or("#cccccc");
+                    html.push_str(&format!(
+                        "<td class=\"lesson{extra}\" rowspan=\"{span}\" style=\"background:{color};color:{}\">{}</td>",
+                        text_color(color),
+                        cell_text(p, l, view)
+                    ));
+                } else {
+                    html.push_str(&format!("<td class=\"lesson multi{extra}\" rowspan=\"{span}\"><div class=\"par\">"));
+                    for l in b {
+                        let color = p.subject(l.subject_id).map(|x| safe_color(&x.color)).unwrap_or("#cccccc");
+                        html.push_str(&format!(
+                            "<div style=\"background:{color};color:{}\">{}</div>",
+                            text_color(color),
+                            cell_text(p, l, view)
+                        ));
+                    }
+                    html.push_str("</div></td>");
+                }
             } else {
                 let closed = !d.slot_open(t, step);
                 html.push_str(if closed { "<td class=\"closed\"></td>" } else { "<td></td>" });
@@ -232,6 +319,7 @@ pub fn timetable_html(p: &Project, view: ExportView, weeks: ExportWeeks, exporte
         ExportView::Class => "classes",
         ExportView::Teacher => "professeurs",
         ExportView::Room => "salles",
+        ExportView::Group => "groupes",
     };
     let weeks_list: Vec<Week> = match weeks {
         ExportWeeks::Even => vec![Week::Even],
@@ -261,6 +349,10 @@ td.lesson strong{display:block}
 td.lesson span{display:block;font-size:9.5px}
 td.lesson .t{opacity:.8}
 td.conflict{outline:2px solid #c00}
+td.multi{padding:0}
+td.multi .par{display:flex;gap:1px;height:100%}
+td.multi .par>div{flex:1;padding:0 2px;border-left:1px solid #555;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+td.lesson .a{font-size:9px;font-style:italic}
 .legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:11px;margin:10px 0}
 .legend i{display:inline-block;width:12px;height:12px;border:1px solid #555;vertical-align:middle;margin-right:4px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 @page{size:A4 landscape;margin:10mm}

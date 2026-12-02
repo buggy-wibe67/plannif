@@ -14,6 +14,7 @@ use std::time::Instant;
 use edt_core::defaults::{demo_project, new_project, NewProjectInput};
 use edt_core::format::{export_json, import_json};
 use edt_core::generator::{generate, GenerationControl, GenerationMode, GenerationRequest, GenerationResult, Outcome};
+use edt_core::group_ops::{self, GroupDraft};
 use edt_core::issues::{codes, Issue};
 use edt_core::model::*;
 use edt_core::ops::{self, LessonDraft, Refusal};
@@ -356,6 +357,26 @@ impl AppService {
 
     /// Démonstration avec salles partagées (V2.2), générée en mode « avec professeurs »
     /// puis salles affectées ; la proposition est appliquée même si des salles manquent.
+    /// Démonstration V2.3 (groupes, dédoublements, barrette de langues), générée.
+    pub fn create_demo_groups_project(&self) -> ApiResult<StateView> {
+        let p = edt_core::defaults::demo_groups_project(self.new_project_id());
+        self.generate_demo(p)
+    }
+
+    fn generate_demo(&self, mut p: Project) -> ApiResult<StateView> {
+        let r = generate(
+            &p,
+            &GenerationRequest { class_ids: None, time_limit_ms: 20_000, mode: GenerationMode::WithTeachers, ..Default::default() },
+            &GenerationControl::default(),
+        );
+        if let Some(prop) = r.proposal {
+            p.lessons = prop.lessons;
+            p.next_id = prop.next_id;
+        }
+        self.save_project(&p)?;
+        Ok(self.set_open(p))
+    }
+
     pub fn create_demo_rooms_project(&self) -> ApiResult<StateView> {
         let mut p = edt_core::defaults::demo_rooms_project(self.new_project_id());
         let r = generate(
@@ -592,6 +613,7 @@ impl AppService {
             }
             "create_demo_project" => Ok(json!(self.create_demo_project()?)),
             "create_demo_rooms_project" => Ok(json!(self.create_demo_rooms_project()?)),
+            "create_demo_groups_project" => Ok(json!(self.create_demo_groups_project()?)),
             "open_project" => {
                 let p: IdParam = param(params)?;
                 Ok(json!(self.open_project(&p.id)?))
@@ -664,6 +686,7 @@ impl AppService {
                                 edt_core::export::ExportView::Class => "classes",
                                 edt_core::export::ExportView::Teacher => "professeurs",
                                 edt_core::export::ExportView::Room => "salles",
+                                edt_core::export::ExportView::Group => "groupes",
                             };
                             (format!("{safe}-{v}.html"), edt_core::export::timetable_html(&o.project, p.view, p.weeks, &p.date))
                         }
@@ -976,8 +999,12 @@ impl AppService {
                 let p: P = param(params)?;
                 let ((outcome, view), _) = (
                     self.mutate("Affectation automatique des salles", |pr| {
-                        let ids: Vec<u32> =
-                            pr.lessons.iter().filter(|l| p.class_id.is_none_or(|c| l.class_id == c)).map(|l| l.id).collect();
+                        let ids: Vec<u32> = pr
+                            .lessons
+                            .iter()
+                            .filter(|l| p.class_id.is_none_or(|c| pr.lesson_classes(l).contains(&c)))
+                            .map(|l| l.id)
+                            .collect();
                         Ok(edt_core::rooms::assign_rooms(pr, &ids))
                     })?,
                     (),
@@ -994,6 +1021,149 @@ impl AppService {
                 let guard = lock(&self.open);
                 let o = guard.as_ref().ok_or_else(no_project)?;
                 Ok(json!(edt_core::rooms::room_options(&o.project, &p.draft, p.lesson_id)))
+            }
+            // Groupes et alignements (V2.3)
+            "split_population" => {
+                #[derive(Deserialize)]
+                struct P {
+                    key: u32,
+                    names: [String; 2],
+                    #[serde(default)]
+                    headcounts: [Option<u32>; 2],
+                }
+                let p: P = param(params)?;
+                self.state_json("Découpage d'une population", |pr| {
+                    group_ops::split_population(pr, p.key, p.names, p.headcounts).map(|_| ())
+                })
+            }
+            "update_population" => {
+                #[derive(Deserialize)]
+                struct P {
+                    id: u32,
+                    name: String,
+                    headcount: Option<u32>,
+                }
+                let p: P = param(params)?;
+                self.state_json("Modification d'une population", |pr| group_ops::update_population(pr, p.id, &p.name, p.headcount))
+            }
+            "undivide_class" => {
+                #[derive(Deserialize)]
+                struct P {
+                    class_id: u32,
+                }
+                let p: P = param(params)?;
+                self.state_json("Réunion des populations d'une classe", |pr| group_ops::undivide_class(pr, p.class_id))
+            }
+            "split_class_in_two" => {
+                #[derive(Deserialize)]
+                struct P {
+                    class_id: u32,
+                    names: [String; 2],
+                    short_names: [String; 2],
+                    #[serde(default)]
+                    headcounts: [Option<u32>; 2],
+                }
+                let p: P = param(params)?;
+                self.state_json("Dédoublement d'une classe", |pr| {
+                    group_ops::split_class_in_two(pr, p.class_id, p.names, p.short_names, p.headcounts).map(|_| ())
+                })
+            }
+            "upsert_group" => {
+                #[derive(Deserialize)]
+                struct P {
+                    group: GroupDraft,
+                }
+                let p: P = param(params)?;
+                let label = if p.group.id == 0 { "Création d'un groupe" } else { "Modification d'un groupe" };
+                self.state_json(label, |pr| group_ops::upsert_group(pr, &p.group).map(|_| ()))
+            }
+            "group_usage" => {
+                #[derive(Deserialize)]
+                struct P {
+                    id: u32,
+                }
+                let p: P = param(params)?;
+                let guard = lock(&self.open);
+                let o = guard.as_ref().ok_or_else(no_project)?;
+                Ok(json!(group_ops::group_usage(&o.project, p.id)))
+            }
+            "delete_group" => {
+                #[derive(Deserialize)]
+                struct P {
+                    id: u32,
+                    #[serde(default)]
+                    confirm: bool,
+                }
+                let p: P = param(params)?;
+                self.state_json("Suppression d'un groupe", |pr| group_ops::delete_group(pr, p.id, p.confirm).map(|_| ()))
+            }
+            "set_group_teaching" => {
+                #[derive(Deserialize)]
+                struct P {
+                    group_id: u32,
+                    subject_id: u32,
+                    teaching: Option<GroupTeaching>,
+                    #[serde(default)]
+                    confirm: bool,
+                }
+                let p: P = param(params)?;
+                self.state_json("Enseignement d'un groupe", |pr| {
+                    group_ops::set_group_teaching(pr, p.group_id, p.subject_id, p.teaching, p.confirm)
+                })
+            }
+            "split_teaching" => {
+                #[derive(Deserialize)]
+                struct P {
+                    class_id: u32,
+                    subject_id: u32,
+                    class_weekly: u32,
+                    parts: Vec<group_ops::SplitPart>,
+                }
+                let p: P = param(params)?;
+                self.state_json("Répartition classe entière / groupes", |pr| {
+                    group_ops::split_teaching(pr, p.class_id, p.subject_id, p.class_weekly, &p.parts)
+                })
+            }
+            "upsert_alignment" => {
+                #[derive(Deserialize)]
+                struct P {
+                    alignment: Alignment,
+                }
+                let p: P = param(params)?;
+                let label = if p.alignment.id == 0 { "Création d'un alignement" } else { "Modification d'un alignement" };
+                self.state_json(label, |pr| group_ops::upsert_alignment(pr, p.alignment).map(|_| ()))
+            }
+            "delete_alignment" => {
+                #[derive(Deserialize)]
+                struct P {
+                    id: u32,
+                }
+                let p: P = param(params)?;
+                self.state_json("Suppression d'un alignement", |pr| group_ops::delete_alignment(pr, p.id).map(|_| ()))
+            }
+            "alignment_problems" => {
+                #[derive(Deserialize)]
+                struct P {
+                    alignment: Alignment,
+                }
+                let p: P = param(params)?;
+                let guard = lock(&self.open);
+                let o = guard.as_ref().ok_or_else(no_project)?;
+                Ok(json!(group_ops::alignment_problems(&o.project, &p.alignment)))
+            }
+            "add_aligned_session" => {
+                #[derive(Deserialize)]
+                struct P {
+                    align_id: u32,
+                    day: u8,
+                    start: u32,
+                    #[serde(default)]
+                    locked: bool,
+                }
+                let p: P = param(params)?;
+                self.state_json("Ajout d'une séance alignée", |pr| {
+                    group_ops::add_aligned_session(pr, p.align_id, p.day, p.start, p.locked).map(|_| ())
+                })
             }
             // Validation et génération
             "precheck" => {
@@ -1101,6 +1271,67 @@ mod tests {
         let dup = svc.duplicate_project(&pid, None).unwrap();
         assert_ne!(dup.id, pid);
         assert_eq!(svc.list_projects().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn groupes_par_le_repartiteur_annuler_retablir_et_reouverture() {
+        let svc = AppService::in_memory().unwrap();
+        let input = json!({"input": {"name": "Collège Groupes", "school_year": "2026-2027", "class_counts": [0, 2, 0, 0]}});
+        let state = svc.dispatch("create_project", input).unwrap();
+        let pid = state["project"]["id"].as_str().unwrap().to_string();
+        let p0 = svc.state().unwrap().project;
+        let (a, b) = (p0.classes[0].id, p0.classes[1].id);
+        let lv2 = p0.subjects.iter().find(|s| s.short_name == "LV2").unwrap().id;
+        // Assistant : dédoublement de 5A.
+        svc.dispatch(
+            "split_class_in_two",
+            json!({"class_id": a, "names": ["5A gr1", "5A gr2"], "short_names": ["A1", "A2"], "headcounts": [12, 13]}),
+        )
+        .unwrap();
+        let s1 = svc.state().unwrap();
+        assert_eq!(s1.history.undo_label.as_deref(), Some("Dédoublement d'une classe"));
+        assert_eq!(s1.project.class_pops(a).len(), 2);
+        // Groupe commun aux deux classes : 5A-1 + 5B (classe non découpée entière).
+        let a1 = s1.project.class_pops(a)[0];
+        svc.dispatch("upsert_group", json!({"group": {"name": "LV2 commune", "short_name": "LV2C", "population_ids": [a1, b]}})).unwrap();
+        let g = svc.state().unwrap().project.groups.iter().find(|g| g.name == "LV2 commune").unwrap().id;
+        svc.dispatch("set_group_teaching", json!({"group_id": g, "subject_id": lv2, "teaching": {"weekly": 150}})).unwrap();
+        let draft = json!({"class_id": a, "group_id": g, "subject_id": lv2, "day": 0, "start": 480, "duration": 60, "weeks": "both"});
+        svc.dispatch("add_lesson", json!({"draft": draft})).unwrap();
+        let s2 = svc.state().unwrap();
+        assert_eq!(s2.project.lessons.len(), 1);
+        assert_eq!(s2.report, validate(&s2.project));
+        // Annuler jusqu'avant le découpage, puis tout rétablir.
+        for _ in 0..4 {
+            svc.undo().unwrap();
+        }
+        assert_eq!(svc.state().unwrap().project, p0);
+        for _ in 0..4 {
+            svc.redo().unwrap();
+        }
+        assert_eq!(svc.state().unwrap().project, s2.project);
+        // Sauvegarde, réouverture, duplication.
+        svc.save().unwrap();
+        svc.dispatch("close_project", Value::Null).unwrap();
+        let reopened = svc.open_project(&pid).unwrap();
+        assert_eq!(reopened.project, s2.project);
+        let dup = svc.duplicate_project(&pid, None).unwrap();
+        let copy = svc.open_project(&dup.id).unwrap();
+        assert_eq!(copy.project.groups, s2.project.groups);
+        assert_eq!(copy.project.populations, s2.project.populations);
+        assert_eq!(copy.project.lessons, s2.project.lessons);
+        // Suppression expliquée avant confirmation.
+        let err = svc.dispatch("delete_group", json!({"id": g})).unwrap_err();
+        assert!(err.to_string().contains("1 cours"), "{err}");
+    }
+
+    #[test]
+    fn demonstration_groupes() {
+        let svc = AppService::in_memory().unwrap();
+        let st = svc.create_demo_groups_project().unwrap();
+        assert_eq!(st.report.status, PlanningStatus::Complete, "{:?}", st.report.issues.iter().take(3).collect::<Vec<_>>());
+        assert!(st.report.teachers_ready);
+        assert!(!st.project.alignments.is_empty());
     }
 
     #[test]
