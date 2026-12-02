@@ -190,6 +190,7 @@ pub fn registry() -> Vec<Box<dyn Constraint>> {
         Box::new(hard::Volumes),
         Box::new(groups::GroupIntegrity),
         Box::new(groups::Alignments),
+        Box::new(groups::TeachingRules),
         Box::new(teachers::Assignments),
         Box::new(teachers::TeacherOverlap),
         Box::new(teachers::TeacherAvailability),

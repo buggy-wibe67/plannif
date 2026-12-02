@@ -145,7 +145,11 @@ impl Constraint for Durations {
                     None,
                 )
             };
+            // Durée propre à l'enseignement (règle particulière) : acceptée pour lui seul ;
+            // une heure de fin imposée par la matière pour cette durée reste exigée.
+            let own = crate::teaching_rules::duration_from_rule(ctx.project, l);
             match subject.rule(l.duration) {
+                None if own => {}
                 None => {
                     let allowed: Vec<String> = subject.enabled_rules().map(|r| fmt_duration(r.minutes)).collect();
                     out.push(issue(

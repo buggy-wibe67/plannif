@@ -519,6 +519,9 @@ pub fn delete_class(project: &mut Project, id: u32, confirm: bool) -> OpResult<u
     crate::group_ops::remove_alignment_members(project, |m| {
         m.audience == Audience::Class(id) || matches!(m.audience, Audience::Group(g) if emptied.contains(&g))
     });
+    project.teaching_rules.retain(|r| {
+        r.teaching.audience != Audience::Class(id) && !matches!(r.teaching.audience, Audience::Group(g) if emptied.contains(&g))
+    });
     project.groups.retain(|g| !emptied.contains(&g.id));
     for g in project.groups.iter_mut() {
         g.population_ids.retain(|k| *k != id && !pops.contains(k));
@@ -653,6 +656,7 @@ pub fn delete_subject(project: &mut Project, id: u32, confirm: bool) -> OpResult
         g.teachings.remove(&id);
     }
     crate::group_ops::remove_alignment_members(project, |m| m.subject_id == id);
+    project.teaching_rules.retain(|r| r.teaching.subject_id != id);
     Ok(n)
 }
 

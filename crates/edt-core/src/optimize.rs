@@ -102,6 +102,8 @@ struct Mv {
     teaching: usize,
     /// Public (indice) : échanges.
     audience: usize,
+    /// Règle particulière de l'enseignement (créneaux, horaire fixé, semaines).
+    rule: Option<std::rc::Rc<TeachingRule>>,
     /// Bloc de séance alignée (déplacé d'un seul tenant).
     bundle: Option<usize>,
     subj: usize,
@@ -553,6 +555,34 @@ pub(crate) fn optimize(req: OptRequest) -> OptOutput {
             cands.insert((sx, dur), v);
         }
     }
+    // Durées des matières (une fusion ne peut créer qu'une durée autorisée de la matière).
+    let subject_durs: std::collections::HashSet<(usize, u32)> = cands.keys().copied().collect();
+    // Durées propres à des enseignements (règles particulières) : positions ouvertes,
+    // filtrées ensuite par la règle de chaque cours.
+    for r in &p.teaching_rules {
+        let Some(&sx) = subj_idx.get(&r.teaching.subject_id) else { continue };
+        for &d in &r.sessions {
+            let dur = d / step;
+            if dur == 0 || cands.contains_key(&(sx, dur)) {
+                continue;
+            }
+            let rule = p.subjects[sx].rule(d);
+            let mut v = vec![];
+            for (dj, g) in st.geoms.iter().enumerate() {
+                let mut t = 0u32;
+                while t + dur <= 128 && (t + dur) * step <= 24 * 60 {
+                    let m = bits(t, t + dur);
+                    if g.open & m == m && rule.is_none_or(|x| x.allows_end((t + dur) * step)) {
+                        v.push((dj, t));
+                    }
+                    t += 1;
+                }
+            }
+            cands.insert((sx, dur), v);
+        }
+    }
+    let rules: HashMap<TeachingRef, std::rc::Rc<TeachingRule>> =
+        p.teaching_rules.iter().map(|r| (r.teaching, std::rc::Rc::new(r.clone()))).collect();
     let cand_set: std::collections::HashSet<(usize, u32, usize, u32)> =
         cands.iter().flat_map(|(&(sx, dur), v)| v.iter().map(move |&(d, t)| (sx, dur, d, t))).collect();
     // Blocs de séances alignées : (alignement, jour, début, durée, occurrence).
@@ -619,6 +649,7 @@ pub(crate) fn optimize(req: OptRequest) -> OptOutput {
             teaching: teaching_of(TeachingRef { audience: a, subject_id: pl.subject_id }, &mut teachings),
             audience,
             bundle,
+            rule: rules.get(&TeachingRef { audience: a, subject_id: pl.subject_id }).cloned(),
             subj: sx,
             teacher,
             room,
@@ -711,6 +742,13 @@ pub(crate) fn optimize(req: OptRequest) -> OptOutput {
         let l = &st.lessons[k];
         (l.active, l.di, l.start, l.dur, l.weeks)
     };
+    // Une position respecte-t-elle la règle particulière du cours ?
+    let rule_ok = |st: &State, k: usize, pos: Pos| -> bool {
+        match &st.lessons[k].rule {
+            None => true,
+            Some(r) => r.position_ok(days[pos.1].0, pos.2 * step, pos.3 * step) && r.pattern().is_none_or(|w| w == pos.4),
+        }
+    };
     let mut best_pos = snapshot(&st);
     let rooms_of = |st: &State| -> Vec<Option<usize>> { st.lessons.iter().map(|l| l.room).collect() };
     let mut best_rooms = rooms_of(&st);
@@ -764,6 +802,7 @@ pub(crate) fn optimize(req: OptRequest) -> OptOutput {
                 let (d, s0) = list[rng.below(list.len())];
                 if (d, s0) == (st.lessons[i].di, st.lessons[i].start)
                     || !members.iter().all(|&k| cand_set.contains(&(st.lessons[k].subj, dur, d, s0)))
+                    || !members.iter().all(|&k| rule_ok(&st, k, (true, d, s0, dur, weeks)))
                 {
                     continue;
                 }
@@ -852,7 +891,9 @@ pub(crate) fn optimize(req: OptRequest) -> OptOutput {
                     && b.origin.is_none()
                     && st.lessons[i].origin.is_none()
                     && b.weeks == weeks
-                    && cands.contains_key(&(sx, dur + b.dur)))
+                    && st.lessons[i].rule.is_none()
+                    && b.rule.is_none()
+                    && subject_durs.contains(&(sx, dur + b.dur)))
                 .then_some(j)
             };
             let merge = kind >= 9;
@@ -900,6 +941,10 @@ pub(crate) fn optimize(req: OptRequest) -> OptOutput {
                     (true, d, s0, dur, nw)
                 }
             };
+            // Règles particulières (créneaux autorisés, horaire fixé, semaines).
+            if !rule_ok(&st, i, new_i) || partner.is_some_and(|j| !merge && !rule_ok(&st, j, (true, old_i.1, old_i.2, old_i.3, old_i.4))) {
+                continue;
+            }
             // Retrait, repositionnement, vérification des contraintes obligatoires.
             st.put(i, false);
             if let Some(j) = partner {

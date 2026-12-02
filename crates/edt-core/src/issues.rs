@@ -181,6 +181,11 @@ pub mod codes {
     pub const ALIGNEMENT_INCOMPLET: &str = "ALIGNEMENT_INCOMPLET";
     pub const ALIGNEMENT_CONTRADICTOIRE: &str = "ALIGNEMENT_CONTRADICTOIRE";
     pub const POPULATION_VOLUME_ECART: &str = "POPULATION_VOLUME_ECART";
+    // Enseignements particuliers
+    /// Cours contraire à la règle de son enseignement (semaines, durée, horaire).
+    pub const ENSEIGNEMENT_REGLE: &str = "ENSEIGNEMENT_REGLE";
+    /// Règle d'enseignement incohérente (volume, horaire fixé, créneaux…).
+    pub const ENSEIGNEMENT_INCOHERENT: &str = "ENSEIGNEMENT_INCOHERENT";
     // Incomplétude
     pub const VOLUME_INCOMPLET: &str = "VOLUME_INCOMPLET";
     // Préférences

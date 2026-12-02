@@ -575,6 +575,60 @@ impl Alignment {
     }
 }
 
+/// Plage horaire d'un jour (début inclus, fin exclue).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct TimeRange {
+    pub day: u8,
+    pub start: Minutes,
+    pub end: Minutes,
+}
+
+/// Règles particulières d'un enseignement (classe ou groupe, matière) : elles ne
+/// concernent que lui, jamais toute la matière ni la disponibilité du professeur, et
+/// s'ajoutent à toutes les autres contraintes (élèves, professeurs, salles, fermetures).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TeachingRule {
+    pub teaching: TeachingRef,
+    /// Semaines du cours : toutes, paires ou impaires (absent = libre).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weeks: Option<WeekPattern>,
+    /// Organisation des séances : durées des séances d'une semaine où le cours a lieu
+    /// (ex. [120] = un seul bloc de 2h ; [60, 60] = deux séances d'1h). Vide = libre
+    /// selon les durées autorisées de la matière. Une durée indiquée ici vaut pour cet
+    /// enseignement seulement.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sessions: Vec<Minutes>,
+    /// Créneaux autorisés : chaque séance doit tenir entièrement dans l'une de ces plages
+    /// (vide = pas de restriction propre).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allowed: Vec<TimeRange>,
+    /// Horaire fixé (jour et début) pour l'unique séance : respecté à chaque génération.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed: Option<SlotPos>,
+}
+
+impl TeachingRule {
+    /// Occurrence des séances (« toutes les semaines » si une organisation est imposée
+    /// sans semaines précisées).
+    pub fn pattern(&self) -> Option<WeekPattern> {
+        self.weeks.or(if self.sessions.is_empty() && self.fixed.is_none() { None } else { Some(WeekPattern::Both) })
+    }
+
+    /// La position est-elle compatible avec les créneaux autorisés et l'horaire fixé ?
+    pub fn position_ok(&self, day: u8, start: Minutes, duration: Minutes) -> bool {
+        if let Some(f) = self.fixed {
+            if f.day != day || f.start != start {
+                return false;
+            }
+        }
+        self.allowed.is_empty() || self.allowed.iter().any(|r| r.day == day && start >= r.start && start + duration <= r.end)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.weeks.is_none() && self.sessions.is_empty() && self.allowed.is_empty() && self.fixed.is_none()
+    }
+}
+
 /// Cours placé dans l'emploi du temps d'une classe.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Lesson {
@@ -661,6 +715,9 @@ pub struct Project {
     /// Alignements de séances (V2.3).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub alignments: Vec<Alignment>,
+    /// Règles particulières d'enseignements (durées, semaines, horaires).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub teaching_rules: Vec<TeachingRule>,
     /// Prochain identifiant libre (classes, matières, cours).
     pub next_id: u32,
 }
@@ -766,6 +823,11 @@ impl Project {
     }
 
     // -------------------------------------------------------------- populations, groupes
+
+    /// Règle particulière d'un enseignement.
+    pub fn teaching_rule(&self, t: TeachingRef) -> Option<&TeachingRule> {
+        self.teaching_rules.iter().find(|r| r.teaching == t)
+    }
 
     pub fn group(&self, id: u32) -> Option<&Group> {
         self.groups.iter().find(|g| g.id == id)

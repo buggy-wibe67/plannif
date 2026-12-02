@@ -275,6 +275,7 @@ pub fn delete_group(project: &mut Project, id: u32, confirm: bool) -> OpResult<G
     }
     project.lessons.retain(|l| l.group_id != Some(id));
     remove_alignment_members(project, |m| m.audience == Audience::Group(id));
+    project.teaching_rules.retain(|r| r.teaching.audience != Audience::Group(id));
     project.groups.retain(|x| x.id != id);
     Ok(usage)
 }
@@ -360,6 +361,7 @@ pub fn set_group_teaching(
                 gm.teachings.remove(&subject_id);
                 p.lessons.retain(|l| !lessons.contains(&l.id));
                 let t = TeachingRef { audience: Audience::Group(group_id), subject_id };
+                p.teaching_rules.retain(|r| r.teaching != t);
                 remove_alignment_members(p, |m| *m == t);
             }
         }

@@ -1207,16 +1207,54 @@ fn build_search<'a>(
             continue;
         }
         let teachers: Vec<usize> = m.teacher.into_iter().collect();
+        let rule = project.teaching_rule(*t);
+        let rule_ok = |c: &Cand| rule.is_none_or(|r| r.position_ok(day_ids[c.day], c.start, c.dur));
+        // Organisation imposée : une unité par durée, nombre exact de séances, occurrence
+        // fixée (un bloc de 2h reste un bloc de 2h).
+        if let Some(r) = rule.filter(|r| !r.sessions.is_empty()) {
+            let pat = Pat::of(r.pattern().unwrap_or(WeekPattern::Both));
+            for (d, n) in crate::teaching_rules::expected_sessions(r) {
+                let kept_d: Minutes = fixed
+                    .iter()
+                    .copied()
+                    .chain(replaced.iter().copied())
+                    .filter(|l| l.teaching() == *t && l.duration == d)
+                    .map(|l| l.duration * l.weeks.multiplicity())
+                    .sum();
+                let rem = (n as Minutes * d * pat.mult()).saturating_sub(kept_d);
+                if rem == 0 {
+                    continue;
+                }
+                let srule = subject.rule(d);
+                let cands: Vec<Cand> =
+                    positions(d, &|end| srule.is_none_or(|x| x.allows_end(end)), &teachers).into_iter().filter(rule_ok).collect();
+                let coin = (d * pat.mult() / step) as usize;
+                let reach = (0..=(rem / step) as usize).map(|k| coin > 0 && k % coin == 0).collect();
+                let rooms_needed = m.needs_room;
+                units.push(Unit {
+                    members: vec![m.clone()],
+                    remaining: rem,
+                    cands,
+                    reach,
+                    only_pat: Some(pat),
+                    align: None,
+                    impossible: false,
+                    rooms_needed,
+                });
+            }
+            continue;
+        }
         let mut rules: Vec<&DurationRule> = subject.enabled_rules().collect();
         rules.sort_by_key(|r| std::cmp::Reverse(r.minutes));
         let mut cands = vec![];
         for r in &rules {
-            cands.extend(positions(r.minutes, &|end| r.allows_end(end), &teachers));
+            cands.extend(positions(r.minutes, &|end| r.allows_end(end), &teachers).into_iter().filter(rule_ok));
         }
         let coins: Vec<usize> = rules.iter().map(|r| (r.minutes / step) as usize).collect();
         let reach = reach_for(remaining, &coins);
         let rooms_needed = m.needs_room;
-        units.push(Unit { members: vec![m], remaining, cands, reach, only_pat: None, align: None, impossible: false, rooms_needed });
+        let only_pat = rule.and_then(|r| r.weeks).map(Pat::of);
+        units.push(Unit { members: vec![m], remaining, cands, reach, only_pat, align: None, impossible: false, rooms_needed });
     }
     // Cours existants replacés : une unité par cours (ou par séance alignée), même durée
     // et même occurrence.
@@ -1241,7 +1279,11 @@ fn build_search<'a>(
                 .unwrap_or_default()
         } else {
             let rules: Vec<Option<&DurationRule>> = subjects.iter().map(|x| x.rule(l.duration)).collect();
+            let trules: Vec<Option<&TeachingRule>> = group.iter().map(|x| project.teaching_rule(x.teaching())).collect();
             positions(l.duration, &|end| rules.iter().all(|r| r.is_none_or(|r| r.allows_end(end))), &[])
+                .into_iter()
+                .filter(|c| trules.iter().all(|r| r.is_none_or(|r| r.position_ok(day_ids[c.day], c.start, c.dur))))
+                .collect()
         };
         let remaining = l.duration * l.weeks.multiplicity();
         let mut reach = vec![false; (remaining / step) as usize + 1];

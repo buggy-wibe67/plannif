@@ -147,6 +147,7 @@ pub fn new_project(id: String, input: &NewProjectInput) -> Project {
         populations: vec![],
         groups: vec![],
         alignments: vec![],
+        teaching_rules: vec![],
     };
     for (lvl, &count) in Level::ALL.iter().zip(input.class_counts.iter()) {
         for i in 0..count {

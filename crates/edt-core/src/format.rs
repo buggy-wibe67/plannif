@@ -19,7 +19,7 @@ pub const FORMAT_NAME: &str = "edt-college";
 /// pause des professeurs, fenêtre déjeuner 11h00–13h30 par défaut) ; 3 = V2.1 (poids des
 /// préférences dans `settings.preferences.weights`, valeurs par défaut si absents) ; 4 = V2.2
 /// (salles, effectif des classes, salles des cours, besoins en salles, mode avec salles).
-pub const FORMAT_VERSION: u32 = 7;
+pub const FORMAT_VERSION: u32 = 8;
 
 #[derive(Serialize, Deserialize)]
 pub struct ProjectFile {
@@ -44,6 +44,7 @@ fn migrate(mut doc: Value, from: u32) -> Result<Value, String> {
                 p.entry("teachers").or_insert_with(|| Value::Array(vec![]));
             }
         }
+        // V7 -> V8 : aucune règle particulière d'enseignement (`#[serde(default)]`).
         // V6 -> V7 : plage de service par défaut (18h–21h), aucune affectation fixée,
         // aucun souhait par niveau (`#[serde(default)]`) : rien n'est réorganisé.
         // V5 -> V6 : aucune population déclarée (chaque classe forme une population
@@ -109,6 +110,15 @@ pub fn check_integrity(p: &Project) -> Result<(), String> {
         }
         if l.align_id.is_some_and(|a| p.alignment(a).is_none()) {
             return Err(format!("le cours {} référence un alignement inexistant", l.id));
+        }
+    }
+    for r in &p.teaching_rules {
+        let ok = match r.teaching.audience {
+            crate::model::Audience::Class(c) => p.class(c).is_some(),
+            crate::model::Audience::Group(g) => p.group(g).is_some(),
+        };
+        if !ok || p.subject(r.teaching.subject_id).is_none() {
+            return Err("une règle d'enseignement référence un enseignement inexistant".into());
         }
     }
     for a in &p.alignments {

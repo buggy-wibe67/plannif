@@ -297,6 +297,16 @@ pub fn class_checks(project: &Project, class: &Class) -> Vec<Issue> {
         if needed == 0 {
             continue;
         }
+        // Règle particulière : incohérences expliquées (bloquantes) ; une organisation
+        // imposée remplace les durées de la matière pour cet enseignement.
+        if let Some(r) = project.teaching_rule(t) {
+            for e in crate::teaching_rules::rule_problems(project, r) {
+                out.push(base(codes::ENSEIGNEMENT_INCOHERENT, format!("{e}.")));
+            }
+            if !r.sessions.is_empty() {
+                continue;
+            }
+        }
         let rules: Vec<&DurationRule> = subject.enabled_rules().collect();
         if rules.is_empty() {
             out.push(base(

@@ -167,6 +167,16 @@ pub const MIGRATIONS: &[&str] = &[
     ALTER TABLE classes ADD COLUMN fixed_assignments_json TEXT NOT NULL DEFAULT '[]';
     ALTER TABLE teachers ADD COLUMN level_wishes_json TEXT NOT NULL DEFAULT '{}';
     "#,
+    // Version 8 : règles particulières des enseignements (semaines, organisation des
+    // séances, créneaux autorisés, horaire fixé).
+    r#"
+    CREATE TABLE teaching_rules (
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        position INTEGER NOT NULL,
+        rule_json TEXT NOT NULL,
+        PRIMARY KEY (project_id, position)
+    );
+    "#,
 ];
 
 #[derive(Serialize, Deserialize, Default)]
@@ -413,6 +423,10 @@ impl Store {
                     serde_json::to_string(&g.teachings)?
                 ])?;
             }
+            let mut ins_rule = tx.prepare("INSERT INTO teaching_rules (project_id, position, rule_json) VALUES (?1, ?2, ?3)")?;
+            for (pos, r) in p.teaching_rules.iter().enumerate() {
+                ins_rule.execute(params![p.id, pos as u32, serde_json::to_string(r)?])?;
+            }
             let mut ins_align = tx.prepare(
                 "INSERT INTO alignments (project_id, id, position, name, members_json, duration_min, weeks, sessions) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             )?;
@@ -639,6 +653,14 @@ impl Store {
                 });
             }
         }
+        let mut teaching_rules = vec![];
+        {
+            let mut stmt = self.conn.prepare("SELECT rule_json FROM teaching_rules WHERE project_id = ?1 ORDER BY position")?;
+            let rows = stmt.query_map([id], |r| r.get::<_, String>(0))?;
+            for row in rows {
+                teaching_rules.push(serde_json::from_str(&row?)?);
+            }
+        }
         let mut alignments = vec![];
         {
             let mut stmt = self.conn.prepare(
@@ -743,6 +765,7 @@ impl Store {
             populations,
             groups,
             alignments,
+            teaching_rules,
             next_id: head.2,
         };
         p.normalize_next_id();

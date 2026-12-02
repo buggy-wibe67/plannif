@@ -228,3 +228,57 @@ impl Constraint for PopulationVolumes {
         }
     }
 }
+
+/// Règles particulières des enseignements : chaque cours respecte les semaines,
+/// l'organisation des séances (bloc continu), les créneaux autorisés et l'horaire fixé
+/// de son enseignement ; pas plus de séances d'une durée que prévu.
+pub struct TeachingRules;
+
+impl Constraint for TeachingRules {
+    fn id(&self) -> &'static str {
+        "teaching_rules"
+    }
+    fn label(&self) -> &'static str {
+        "Règles particulières des enseignements (semaines, durées, horaires)"
+    }
+    fn kind(&self) -> ConstraintKind {
+        ConstraintKind::Hard
+    }
+    fn check(&self, ctx: &Context, out: &mut Vec<Issue>) {
+        let p = ctx.project;
+        for r in &p.teaching_rules {
+            let who = format!(
+                "{} — {}",
+                p.subject(r.teaching.subject_id).map(|s| s.name.clone()).unwrap_or_default(),
+                p.audience_name(r.teaching.audience)
+            );
+            let classes = p.audience_classes(r.teaching.audience);
+            let mine: Vec<&Lesson> = p.lessons.iter().filter(|l| l.teaching() == r.teaching).collect();
+            for l in &mine {
+                if let Some(e) = crate::teaching_rules::lesson_problem(p, l) {
+                    out.push(
+                        Issue::error(codes::ENSEIGNEMENT_REGLE, format!("{who} : {e}."))
+                            .classes(classes.iter().copied())
+                            .subject(r.teaching.subject_id)
+                            .lessons([l.id])
+                            .slot(l.day, l.start, l.end(), None),
+                    );
+                }
+            }
+            for (d, n) in crate::teaching_rules::expected_sessions(r) {
+                let placed: Vec<&&Lesson> = mine.iter().filter(|l| l.duration == d).collect();
+                if placed.len() > n {
+                    out.push(
+                        Issue::error(
+                            codes::ENSEIGNEMENT_REGLE,
+                            format!("{who} : {} séances de {} placées pour {n} prévue(s).", placed.len(), fmt_duration(d)),
+                        )
+                        .classes(classes.iter().copied())
+                        .subject(r.teaching.subject_id)
+                        .lessons(placed.iter().map(|l| l.id)),
+                    );
+                }
+            }
+        }
+    }
+}

@@ -302,7 +302,7 @@ fn anciens_projets_non_reorganises() {
     assert_eq!(r.teachers.len(), p.teachers.len());
     // Un ancien fichier (format 6, sans plage de service) s'ouvre tel quel, avec la plage
     // par défaut.
-    let json = edt_core::format::export_json(&p).replace("\"format_version\": 7", "\"format_version\": 6");
+    let json = edt_core::format::export_json(&p).replace("\"format_version\": 8", "\"format_version\": 6");
     let q = edt_core::format::import_json(&json).unwrap();
     assert_eq!(q.teachers, p.teachers);
     assert_eq!(q.classes, p.classes);
