@@ -191,11 +191,28 @@ pub struct PreferenceWeights {
     pub splits: u32,
     /// Par demi-heure d'écart entre semaine paire et impaire au-delà de la tolérance.
     pub week_balance: u32,
+    /// Par séance placée hors de la salle attitrée du professeur alors que celle-ci
+    /// était compatible (mode avec salles uniquement).
+    #[serde(default = "default_home_room_weight")]
+    pub home_room: u32,
+}
+
+fn default_home_room_weight() -> u32 {
+    2
 }
 
 impl Default for PreferenceWeights {
     fn default() -> Self {
-        PreferenceWeights { class_gaps: 6, teacher_gaps: 3, spread_days: 2, day_balance: 1, subject_spread: 4, splits: 3, week_balance: 2 }
+        PreferenceWeights {
+            class_gaps: 6,
+            teacher_gaps: 3,
+            spread_days: 2,
+            day_balance: 1,
+            subject_spread: 4,
+            splits: 3,
+            week_balance: 2,
+            home_room: 2,
+        }
     }
 }
 
@@ -416,6 +433,10 @@ pub struct Teacher {
     pub unavailable_even: Vec<SlotPos>,
     #[serde(default)]
     pub unavailable_odd: Vec<SlotPos>,
+    /// Salle attitrée (habituelle) : simple préférence, jamais une contrainte.
+    /// Plusieurs professeurs peuvent partager la même salle attitrée.
+    #[serde(default)]
+    pub home_room: Option<u32>,
 }
 
 impl Teacher {
@@ -533,6 +554,18 @@ impl Project {
             .iter()
             .filter(|r| r.active && (kinds.is_empty() || kinds.contains(&r.kind)) && only.is_none_or(|v| v.contains(&r.id)))
             .collect()
+    }
+
+    /// Salle attitrée du professeur de cet enseignement, si elle convient (active, du
+    /// type requis, autorisée pour la classe, de capacité suffisante). Une salle
+    /// attitrée incompatible n'est jamais visée : les contraintes priment.
+    pub fn home_room_for(&self, class_id: u32, subject_id: u32) -> Option<u32> {
+        let home = self.assigned_teacher(class_id, subject_id).and_then(|t| self.teacher(t)).and_then(|t| t.home_room)?;
+        let headcount = self.class(class_id).and_then(|c| c.headcount);
+        self.compatible_rooms(class_id, subject_id)
+            .into_iter()
+            .find(|r| r.id == home && !matches!((r.capacity, headcount), (Some(cap), Some(n)) if n > cap))
+            .map(|r| r.id)
     }
 
     pub fn teacher(&self, id: u32) -> Option<&Teacher> {

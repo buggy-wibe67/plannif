@@ -88,6 +88,8 @@ struct Mv {
     /// Cours existant replacé (identité conservée) ; position verrouillée : non déplaçable.
     origin: Option<u32>,
     pos_fixed: bool,
+    /// Salle attitrée (compatible) du professeur : préférence pénalisée si non obtenue.
+    home: Option<usize>,
     dur: u32,
     di: usize,
     start: u32,
@@ -130,6 +132,8 @@ enum Key {
     ClassSubject(usize, usize),
     /// Équilibre paire / impaire d'une classe.
     ClassBalance(usize),
+    /// Séance hors de la salle attitrée de son professeur.
+    HomeRoom(usize),
 }
 
 struct State<'a> {
@@ -186,6 +190,14 @@ impl State<'_> {
                 let load = |w: usize| -> u32 { (0..self.nd).map(|d| self.cocc[c][w][d].count_ones()).sum() };
                 self.w.week_balance as u64 * week_excess_slots(load(0), load(1), self.week_tolerance, self.step) as u64
             }
+            Key::HomeRoom(i) => {
+                let l = &self.lessons[i];
+                if l.active && l.home.is_some() && l.room != l.home {
+                    self.w.home_room as u64
+                } else {
+                    0
+                }
+            }
             Key::ClassSubject(c, s) => match self.min_sess[c * self.ns + s] {
                 Some(min) => self.w.splits as u64 * self.sess[c * self.ns + s].saturating_sub(min) as u64,
                 None => 0,
@@ -200,6 +212,9 @@ impl State<'_> {
         }
         out.push(Key::ClassSubject(l.class, l.subj));
         out.push(Key::ClassBalance(l.class));
+        if l.home.is_some() {
+            out.push(Key::HomeRoom(i));
+        }
         for &w in wk(l.weeks) {
             out.push(Key::ClassDay(l.class, w, l.di));
             out.push(Key::ClassWeek(l.class, w));
@@ -269,8 +284,10 @@ impl State<'_> {
         }
         let (weeks, di, m) = (self.lessons[i].weeks, self.lessons[i].di, self.mask(i));
         let free = |st: &State, r: usize| wk(weeks).iter().all(|&w| st.rocc[r][w][di] & m == 0 && m & !st.ravail[r][w][di] == 0);
+        // Salle attitrée d'abord si libre, puis la salle actuelle, puis la première libre.
+        let home = self.lessons[i].home.filter(|r| free(self, *r));
         let cur = self.lessons[i].room.filter(|r| self.lessons[i].rooms.contains(r) && free(self, *r));
-        let pick = cur.or_else(|| self.lessons[i].rooms.iter().copied().find(|&r| free(self, r)));
+        let pick = home.or(cur).or_else(|| self.lessons[i].rooms.iter().copied().find(|&r| free(self, r)));
         match pick {
             Some(r) => {
                 self.lessons[i].room = Some(r);
@@ -518,9 +535,15 @@ pub(crate) fn optimize(req: OptRequest) -> OptOutput {
         // Salle imposée : seule cette salle ; position verrouillée : non déplaçable.
         let rooms = if orig.is_some_and(|l| l.room_fixed) { std::rc::Rc::new(room.into_iter().collect()) } else { rooms };
         let pos_fixed = orig.is_some_and(|l| l.locked);
+        let home = if s.rooms.enabled && !orig.is_some_and(|l| l.room_fixed) {
+            p.home_room_for(cid, sid).and_then(|h| room_ids.iter().position(|&x| x == h)).filter(|h| rooms.contains(h))
+        } else {
+            None
+        };
         st.lessons.push(Mv {
             origin,
             pos_fixed,
+            home,
             class_id: cid,
             subject_id: sid,
             active: true,
@@ -564,6 +587,11 @@ pub(crate) fn optimize(req: OptRequest) -> OptOutput {
             for d in 0..nd {
                 all_keys.push(Key::ClassDay(c, wv, d));
             }
+        }
+    }
+    for (i, l) in st.lessons.iter().enumerate() {
+        if l.home.is_some() {
+            all_keys.push(Key::HomeRoom(i));
         }
     }
     if st.track_teachers {
@@ -760,6 +788,7 @@ pub(crate) fn optimize(req: OptRequest) -> OptOutput {
                 Key::ClassWeek(a, b) => (2, a, b, 0),
                 Key::ClassSubject(a, b) => (3, a, b, 0),
                 Key::ClassBalance(a) => (4, a, 0, 0),
+                Key::HomeRoom(a) => (5, a, 0, 0),
             });
             keys.dedup();
             let mut old_sum = 0u64;

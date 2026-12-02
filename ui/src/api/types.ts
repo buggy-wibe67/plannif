@@ -68,6 +68,8 @@ export interface PreferenceWeights {
   subject_spread: number;
   splits: number;
   week_balance: number;
+  /** Par séance hors de la salle attitrée (compatible) du professeur. */
+  home_room: number;
 }
 
 export interface SlotPos {
@@ -83,6 +85,8 @@ export interface Teacher {
   service_target: number | null;
   unavailable_even: SlotPos[];
   unavailable_odd: SlotPos[];
+  /** Salle attitrée : préférence, jamais une contrainte. */
+  home_room: number | null;
 }
 
 export interface DurationRule {
@@ -361,6 +365,7 @@ export interface QualityMetrics {
   week_imbalance_minutes: number;
   same_day_repeats: number;
   extra_sessions: number;
+  home_room_misses: number;
   score: number;
 }
 

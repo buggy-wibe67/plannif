@@ -19,7 +19,7 @@ pub const FORMAT_NAME: &str = "edt-college";
 /// pause des professeurs, fenêtre déjeuner 11h00–13h30 par défaut) ; 3 = V2.1 (poids des
 /// préférences dans `settings.preferences.weights`, valeurs par défaut si absents) ; 4 = V2.2
 /// (salles, effectif des classes, salles des cours, besoins en salles, mode avec salles).
-pub const FORMAT_VERSION: u32 = 4;
+pub const FORMAT_VERSION: u32 = 5;
 
 #[derive(Serialize, Deserialize)]
 pub struct ProjectFile {
@@ -44,6 +44,7 @@ fn migrate(mut doc: Value, from: u32) -> Result<Value, String> {
                 p.entry("teachers").or_insert_with(|| Value::Array(vec![]));
             }
         }
+        // V4 -> V5 : aucune salle attitrée, poids par défaut (`#[serde(default)]`).
         // V3 -> V4 : aucune salle, mode « sans salles », effectifs inconnus (valeurs par
         // défaut `#[serde(default)]`). V2 -> V3 : les poids des préférences absents prennent leurs valeurs par défaut
         // (`#[serde(default)]`) ; aucune autre transformation.

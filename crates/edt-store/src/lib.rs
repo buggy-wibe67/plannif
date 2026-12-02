@@ -120,6 +120,10 @@ pub const MIGRATIONS: &[&str] = &[
     ALTER TABLE classes ADD COLUMN allowed_rooms_json TEXT NOT NULL DEFAULT '{}';
     ALTER TABLE subjects ADD COLUMN room_kinds_json TEXT NOT NULL DEFAULT '[]';
     "#,
+    // Version 5 : salle attitrée (préférence) des professeurs.
+    r#"
+    ALTER TABLE teachers ADD COLUMN home_room INTEGER;
+    "#,
 ];
 
 #[derive(Serialize, Deserialize, Default)]
@@ -345,8 +349,8 @@ impl Store {
                 ])?;
             }
             let mut ins_teacher = tx.prepare(
-                "INSERT INTO teachers (project_id, id, position, name, short_name, subjects_json, service_target, unavailable_json)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                "INSERT INTO teachers (project_id, id, position, name, short_name, subjects_json, service_target, unavailable_json, home_room)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             )?;
             let mut ins_assignment =
                 tx.prepare("INSERT INTO class_assignments (project_id, class_id, subject_id, teacher_id) VALUES (?1, ?2, ?3, ?4)")?;
@@ -383,7 +387,8 @@ impl Store {
                     t.short_name,
                     serde_json::to_string(&t.subject_ids)?,
                     t.service_target,
-                    serde_json::to_string(&unavailable)?
+                    serde_json::to_string(&unavailable)?,
+                    t.home_room
                 ])?;
             }
         }
@@ -521,7 +526,7 @@ impl Store {
         let mut teachers = vec![];
         {
             let mut stmt = self.conn.prepare(
-                "SELECT id, name, short_name, subjects_json, service_target, unavailable_json FROM teachers WHERE project_id = ?1 ORDER BY position",
+                "SELECT id, name, short_name, subjects_json, service_target, unavailable_json, home_room FROM teachers WHERE project_id = ?1 ORDER BY position",
             )?;
             let rows = stmt.query_map([id], |r| {
                 Ok((
@@ -531,10 +536,11 @@ impl Store {
                     r.get::<_, String>(3)?,
                     r.get::<_, Option<u32>>(4)?,
                     r.get::<_, String>(5)?,
+                    r.get::<_, Option<u32>>(6)?,
                 ))
             })?;
             for row in rows {
-                let (tid, name, short_name, subjects, target, unavailable) = row?;
+                let (tid, name, short_name, subjects, target, unavailable, home_room) = row?;
                 let u: UnavailableJson = serde_json::from_str(&unavailable)?;
                 teachers.push(Teacher {
                     id: tid,
@@ -544,6 +550,7 @@ impl Store {
                     service_target: target,
                     unavailable_even: u.even,
                     unavailable_odd: u.odd,
+                    home_room,
                 });
             }
         }
@@ -644,6 +651,20 @@ mod tests {
         )
         .unwrap();
         ops::set_class_override(&mut p, c, fr, Some(300)).unwrap();
+        let salle = ops::upsert_room(
+            &mut p,
+            edt_core::model::Room {
+                id: 0,
+                name: "Salle 12".into(),
+                short_name: "S12".into(),
+                kind: edt_core::model::RoomKind::Ordinary,
+                capacity: Some(30),
+                active: true,
+                unavailable_even: vec![],
+                unavailable_odd: vec![],
+            },
+        )
+        .unwrap();
         ops::upsert_teacher(
             &mut p,
             Teacher {
@@ -654,6 +675,7 @@ mod tests {
                 service_target: Some(18 * 60),
                 unavailable_even: vec![SlotPos { day: 2, start: 480 }],
                 unavailable_odd: vec![SlotPos { day: 2, start: 480 }, SlotPos { day: 4, start: 960 }],
+                home_room: Some(salle),
             },
         )
         .unwrap();

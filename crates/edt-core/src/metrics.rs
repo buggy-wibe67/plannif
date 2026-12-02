@@ -231,6 +231,14 @@ pub struct ScoreParts {
     pub subject_spread: u64,
     pub splits: u64,
     pub week_balance: u64,
+    #[serde(default)]
+    pub home_room: u64,
+}
+
+/// Le cours est-il placé hors de la salle attitrée de son professeur alors que
+/// celle-ci convenait ? (Une salle imposée au cours n'est jamais pénalisée.)
+pub fn is_home_room_miss(project: &Project, l: &Lesson) -> bool {
+    !l.room_fixed && project.home_room_for(l.class_id, l.subject_id).is_some_and(|h| l.room_id != Some(h))
 }
 
 /// Écart entre les semaines compté dans le score (créneaux au-delà de la tolérance).
@@ -259,6 +267,10 @@ pub struct QualityMetrics {
     pub same_day_repeats: u32,
     /// Séances de plus que le minimum nécessaire (fractionnements).
     pub extra_sessions: u32,
+    /// Séances placées hors de la salle attitrée (compatible) de leur professeur
+    /// (mode avec salles ; salles imposées exclues).
+    #[serde(default)]
+    pub home_room_misses: u32,
     /// Score pondéré des préférences (plus bas = meilleur).
     pub score: u64,
     pub parts: ScoreParts,
@@ -388,6 +400,14 @@ fn quality_impl(project: &Project, w: &PreferenceWeights, include_teachers: bool
             }
         }
     }
+    if s.rooms.enabled {
+        for l in &project.lessons {
+            if is_home_room_miss(project, l) {
+                m.home_room_misses += 1;
+                parts.home_room += w.home_room as u64;
+            }
+        }
+    }
     m.class_amplitude = amplitude(&class_spans);
     m.teacher_amplitude = amplitude(&teacher_spans);
     m.score = parts.class_gaps
@@ -396,7 +416,8 @@ fn quality_impl(project: &Project, w: &PreferenceWeights, include_teachers: bool
         + parts.day_balance
         + parts.subject_spread
         + parts.splits
-        + parts.week_balance;
+        + parts.week_balance
+        + parts.home_room;
     m.parts = parts;
     m
 }

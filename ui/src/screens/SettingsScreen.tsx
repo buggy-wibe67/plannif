@@ -24,6 +24,7 @@ const WEIGHTS: [keyof PreferenceWeights, string, string][] = [
   ["subject_spread", "Répartir une matière sur plusieurs jours", "par séance en trop le même jour"],
   ["splits", "Éviter les fractionnements (EPS…)", "par séance en trop"],
   ["week_balance", "Équilibrer semaine paire et impaire", "par demi-heure d'écart au-delà de la tolérance"],
+  ["home_room", "Salle attitrée des professeurs (mode avec salles)", "par séance placée ailleurs alors que la salle convenait"],
 ];
 
 export function IssueList({ issues, empty, onOpen }: { issues: Issue[]; empty?: string; onOpen?: (i: Issue) => void }) {

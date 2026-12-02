@@ -1,6 +1,6 @@
 {
   "format": "edt-college",
-  "format_version": 4,
+  "format_version": 5,
   "project": {
     "id": "specialises-36",
     "name": "Banc d'essai specialises-36",
@@ -79,7 +79,8 @@
           "day_balance": 1,
           "subject_spread": 4,
           "splits": 3,
-          "week_balance": 2
+          "week_balance": 2,
+          "home_room": 2
         }
       },
       "teacher_lunch": {
@@ -1378,7 +1379,8 @@
             "day": 0,
             "start": 990
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 50,
@@ -1447,7 +1449,8 @@
             "day": 0,
             "start": 990
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 51,
@@ -1475,7 +1478,8 @@
             "day": 1,
             "start": 570
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 52,
@@ -1486,7 +1490,8 @@
         ],
         "service_target": 1080,
         "unavailable_even": [],
-        "unavailable_odd": []
+        "unavailable_odd": [],
+        "home_room": null
       },
       {
         "id": 53,
@@ -1563,7 +1568,8 @@
             "day": 4,
             "start": 690
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 54,
@@ -1574,7 +1580,8 @@
         ],
         "service_target": 1080,
         "unavailable_even": [],
-        "unavailable_odd": []
+        "unavailable_odd": [],
+        "home_room": null
       },
       {
         "id": 55,
@@ -1643,7 +1650,8 @@
             "day": 1,
             "start": 990
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 56,
@@ -1654,7 +1662,8 @@
         ],
         "service_target": 1080,
         "unavailable_even": [],
-        "unavailable_odd": []
+        "unavailable_odd": [],
+        "home_room": null
       },
       {
         "id": 57,
@@ -1665,7 +1674,8 @@
         ],
         "service_target": 1080,
         "unavailable_even": [],
-        "unavailable_odd": []
+        "unavailable_odd": [],
+        "home_room": null
       },
       {
         "id": 58,
@@ -1676,7 +1686,8 @@
         ],
         "service_target": 1080,
         "unavailable_even": [],
-        "unavailable_odd": []
+        "unavailable_odd": [],
+        "home_room": null
       },
       {
         "id": 59,
@@ -1745,7 +1756,8 @@
             "day": 1,
             "start": 990
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 60,
@@ -1773,7 +1785,8 @@
             "day": 1,
             "start": 930
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 61,
@@ -1850,7 +1863,8 @@
             "day": 1,
             "start": 690
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 62,
@@ -1927,7 +1941,8 @@
             "day": 0,
             "start": 690
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 63,
@@ -2020,7 +2035,8 @@
             "day": 4,
             "start": 690
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 64,
@@ -2031,7 +2047,8 @@
         ],
         "service_target": 1080,
         "unavailable_even": [],
-        "unavailable_odd": []
+        "unavailable_odd": [],
+        "home_room": null
       },
       {
         "id": 65,
@@ -2100,7 +2117,8 @@
             "day": 1,
             "start": 990
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 66,
@@ -2111,7 +2129,8 @@
         ],
         "service_target": 1080,
         "unavailable_even": [],
-        "unavailable_odd": []
+        "unavailable_odd": [],
+        "home_room": null
       },
       {
         "id": 67,
@@ -2180,7 +2199,8 @@
             "day": 3,
             "start": 990
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 68,
@@ -2257,7 +2277,8 @@
             "day": 3,
             "start": 690
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 69,
@@ -2268,7 +2289,8 @@
         ],
         "service_target": 1080,
         "unavailable_even": [],
-        "unavailable_odd": []
+        "unavailable_odd": [],
+        "home_room": null
       },
       {
         "id": 70,
@@ -2345,7 +2367,8 @@
             "day": 0,
             "start": 690
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 71,
@@ -2422,7 +2445,8 @@
             "day": 0,
             "start": 690
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 72,
@@ -2491,7 +2515,8 @@
             "day": 1,
             "start": 990
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 73,
@@ -2584,7 +2609,8 @@
             "day": 4,
             "start": 690
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 74,
@@ -2595,7 +2621,8 @@
         ],
         "service_target": 1080,
         "unavailable_even": [],
-        "unavailable_odd": []
+        "unavailable_odd": [],
+        "home_room": null
       },
       {
         "id": 75,
@@ -2606,7 +2633,8 @@
         ],
         "service_target": 1080,
         "unavailable_even": [],
-        "unavailable_odd": []
+        "unavailable_odd": [],
+        "home_room": null
       },
       {
         "id": 76,
@@ -2683,7 +2711,8 @@
             "day": 0,
             "start": 690
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 77,
@@ -2694,7 +2723,8 @@
         ],
         "service_target": 1080,
         "unavailable_even": [],
-        "unavailable_odd": []
+        "unavailable_odd": [],
+        "home_room": null
       },
       {
         "id": 78,
@@ -2705,7 +2735,8 @@
         ],
         "service_target": 1080,
         "unavailable_even": [],
-        "unavailable_odd": []
+        "unavailable_odd": [],
+        "home_room": null
       },
       {
         "id": 79,
@@ -2716,7 +2747,8 @@
         ],
         "service_target": 1080,
         "unavailable_even": [],
-        "unavailable_odd": []
+        "unavailable_odd": [],
+        "home_room": null
       },
       {
         "id": 80,
@@ -2744,7 +2776,8 @@
             "day": 4,
             "start": 990
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 81,
@@ -2813,7 +2846,8 @@
             "day": 4,
             "start": 990
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 82,
@@ -2890,7 +2924,8 @@
             "day": 3,
             "start": 690
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 83,
@@ -2959,7 +2994,8 @@
             "day": 0,
             "start": 990
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 84,
@@ -3029,7 +3065,8 @@
             "day": 4,
             "start": 990
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 85,
@@ -3041,7 +3078,8 @@
         ],
         "service_target": 1080,
         "unavailable_even": [],
-        "unavailable_odd": []
+        "unavailable_odd": [],
+        "home_room": null
       },
       {
         "id": 86,
@@ -3111,7 +3149,8 @@
             "day": 1,
             "start": 990
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 87,
@@ -3123,7 +3162,8 @@
         ],
         "service_target": 1080,
         "unavailable_even": [],
-        "unavailable_odd": []
+        "unavailable_odd": [],
+        "home_room": null
       },
       {
         "id": 88,
@@ -3200,7 +3240,8 @@
             "day": 0,
             "start": 690
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 89,
@@ -3269,7 +3310,8 @@
             "day": 4,
             "start": 990
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 90,
@@ -3280,7 +3322,8 @@
         ],
         "service_target": 1080,
         "unavailable_even": [],
-        "unavailable_odd": []
+        "unavailable_odd": [],
+        "home_room": null
       },
       {
         "id": 91,
@@ -3349,7 +3392,8 @@
             "day": 4,
             "start": 990
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 92,
@@ -3377,7 +3421,8 @@
             "start": 930
           }
         ],
-        "unavailable_odd": []
+        "unavailable_odd": [],
+        "home_room": null
       },
       {
         "id": 93,
@@ -3405,7 +3450,8 @@
             "day": 1,
             "start": 930
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 94,
@@ -3474,7 +3520,8 @@
             "day": 3,
             "start": 990
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 95,
@@ -3485,7 +3532,8 @@
         ],
         "service_target": 1080,
         "unavailable_even": [],
-        "unavailable_odd": []
+        "unavailable_odd": [],
+        "home_room": null
       },
       {
         "id": 96,
@@ -3578,7 +3626,8 @@
             "day": 4,
             "start": 690
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 97,
@@ -3589,7 +3638,8 @@
         ],
         "service_target": 1080,
         "unavailable_even": [],
-        "unavailable_odd": []
+        "unavailable_odd": [],
+        "home_room": null
       },
       {
         "id": 98,
@@ -3600,7 +3650,8 @@
         ],
         "service_target": 1080,
         "unavailable_even": [],
-        "unavailable_odd": []
+        "unavailable_odd": [],
+        "home_room": null
       },
       {
         "id": 99,
@@ -3677,7 +3728,8 @@
             "day": 3,
             "start": 690
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 100,
@@ -3746,7 +3798,8 @@
             "day": 0,
             "start": 990
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 101,
@@ -3815,7 +3868,8 @@
             "day": 4,
             "start": 990
           }
-        ]
+        ],
+        "home_room": null
       },
       {
         "id": 102,
@@ -3826,7 +3880,8 @@
         ],
         "service_target": 1080,
         "unavailable_even": [],
-        "unavailable_odd": []
+        "unavailable_odd": [],
+        "home_room": null
       },
       {
         "id": 103,
@@ -3854,7 +3909,8 @@
             "start": 990
           }
         ],
-        "unavailable_odd": []
+        "unavailable_odd": [],
+        "home_room": null
       },
       {
         "id": 104,
@@ -3939,7 +3995,8 @@
             "day": 1,
             "start": 990
           }
-        ]
+        ],
+        "home_room": null
       }
     ],
     "rooms": [],

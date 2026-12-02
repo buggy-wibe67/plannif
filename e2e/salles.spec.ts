@@ -110,6 +110,16 @@ test("génération en mode avec salles et contrôle", async () => {
   await expect(page.locator(".issue-error .issue-code", { hasText: /^SALLE_/ })).toHaveCount(0);
 });
 
+test("salle attitrée d'un professeur (préférence)", async () => {
+  await nav("Professeurs").click();
+  await page.getByRole("button", { name: "Ajouter un professeur" }).click();
+  await page.getByPlaceholder("Mme Martin", { exact: true }).fill("M. Attitré");
+  await page.getByPlaceholder("MAR", { exact: true }).fill("ATT");
+  await page.getByLabel("Salle attitrée").selectOption({ label: "Salle 2" });
+  await page.locator("section.card").getByRole("button", { name: "Enregistrer", exact: true }).click();
+  await expect(page.locator("tr", { hasText: "M. Attitré" }).locator("td").nth(4)).toHaveText("S2");
+});
+
 test("sauvegarde et réouverture avec salles", async () => {
   await nav("Emplois du temps").click();
   await page.getByRole("button", { name: "Classe", exact: true }).click();
@@ -127,6 +137,8 @@ test("sauvegarde et réouverture avec salles", async () => {
   await expect(page.getByLabel("Mode avec salles")).toBeChecked();
   await nav("Classes").click();
   await expect(page.getByLabel("Effectif de 6A")).toHaveValue("28");
+  await nav("Professeurs").click();
+  await expect(page.locator("tr", { hasText: "M. Attitré" }).locator("td").nth(4)).toHaveText("S2");
 });
 
 test("exports CSV et HTML imprimable", async () => {

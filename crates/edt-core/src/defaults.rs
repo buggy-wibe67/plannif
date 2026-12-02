@@ -307,6 +307,7 @@ pub fn staff_classes(project: &mut Project, class_ids: &[u32], max_weekly: Minut
                         service_target: Some(18 * 60),
                         unavailable_even: vec![],
                         unavailable_odd: vec![],
+                        home_room: None,
                     });
                     current = Some((id, 0));
                 }

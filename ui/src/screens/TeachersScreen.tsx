@@ -6,7 +6,7 @@ import { TeacherServicePanel } from "../components/TeacherServicePanel";
 import { useStore } from "../store";
 import { fmtDuration, parseDuration } from "../util/time";
 
-const EMPTY: Teacher = { id: 0, name: "", short_name: "", subject_ids: [], service_target: null, unavailable_even: [], unavailable_odd: [] };
+const EMPTY: Teacher = { id: 0, name: "", short_name: "", subject_ids: [], service_target: null, unavailable_even: [], unavailable_odd: [], home_room: null };
 
 function TeacherEditor({ teacher, onDone }: { teacher: Teacher; onDone: (id: number | null) => void }) {
   const { state, run, confirm, notify } = useStore();
@@ -58,6 +58,26 @@ function TeacherEditor({ teacher, onDone }: { teacher: Teacher; onDone: (id: num
         <label>
           Objectif de service hebdomadaire (facultatif)
           <input value={target} placeholder="ex. 18h" onChange={(e) => setTarget(e.target.value)} />
+        </label>
+        <label>
+          Salle attitrée (facultative)
+          <select
+            aria-label="Salle attitrée"
+            value={draft.home_room ?? ""}
+            onChange={(e) => setDraft({ ...draft, home_room: e.target.value === "" ? null : Number(e.target.value) })}
+          >
+            <option value="">Aucune</option>
+            {project.rooms.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+                {r.active ? "" : " (inactive)"}
+              </option>
+            ))}
+          </select>
+          <span className="small muted">
+            Préférence : essayée d'abord quand elle convient ; une autre salle reste possible (type, capacité, salle imposée et disponibilités priment).
+            Plusieurs professeurs peuvent la partager, jamais en même temps.
+          </span>
         </label>
       </div>
       <h3>Matières enseignées</h3>
@@ -140,6 +160,7 @@ export function TeachersScreen() {
                     <th>Nom</th>
                     <th>Matières</th>
                     <th>Objectif</th>
+                    <th>Salle attitrée</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -158,6 +179,7 @@ export function TeachersScreen() {
                       <td>{t.name}</td>
                       <td className="small">{subjectNames(t) || <span className="muted">aucune</span>}</td>
                       <td>{t.service_target !== null ? fmtDuration(t.service_target) : "—"}</td>
+                      <td>{t.home_room !== null ? (project.rooms.find((r) => r.id === t.home_room)?.short_name ?? "?") : "—"}</td>
                     </tr>
                   ))}
                 </tbody>

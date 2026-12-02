@@ -987,7 +987,17 @@ fn build_search<'a>(
                     .collect();
                 // Sans exigence de type, les salles ordinaires d'abord (les salles
                 // spécialisées restent libres pour les matières qui en ont besoin).
-                v.sort_by_key(|r| (subject.room_kinds.is_empty() && r.kind != RoomKind::Ordinary, r.capacity.unwrap_or(u32::MAX), r.id));
+                // Salle attitrée du professeur d'abord (préférence ; les autres salles
+                // compatibles restent des alternatives du retour arrière).
+                let home = class.assignments.get(&subject.id).and_then(|tid| project.teacher(*tid)).and_then(|t| t.home_room);
+                v.sort_by_key(|r| {
+                    (
+                        Some(r.id) != home,
+                        subject.room_kinds.is_empty() && r.kind != RoomKind::Ordinary,
+                        r.capacity.unwrap_or(u32::MAX),
+                        r.id,
+                    )
+                });
                 v.iter().filter_map(|r| room_ids.iter().position(|&x| x == r.id)).collect()
             } else {
                 vec![]
@@ -1043,7 +1053,17 @@ fn build_search<'a>(
                     .into_iter()
                     .filter(|r| !matches!((r.capacity, class.headcount), (Some(cap), Some(n)) if n > cap))
                     .collect();
-                v.sort_by_key(|r| (subject.room_kinds.is_empty() && r.kind != RoomKind::Ordinary, r.capacity.unwrap_or(u32::MAX), r.id));
+                // Salle attitrée du professeur d'abord (préférence ; les autres salles
+                // compatibles restent des alternatives du retour arrière).
+                let home = class.assignments.get(&subject.id).and_then(|tid| project.teacher(*tid)).and_then(|t| t.home_room);
+                v.sort_by_key(|r| {
+                    (
+                        Some(r.id) != home,
+                        subject.room_kinds.is_empty() && r.kind != RoomKind::Ordinary,
+                        r.capacity.unwrap_or(u32::MAX),
+                        r.id,
+                    )
+                });
                 v.iter().filter_map(|r| room_ids.iter().position(|&x| x == r.id)).collect()
             };
             let only_pat = Some(match l.weeks {

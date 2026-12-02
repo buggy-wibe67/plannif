@@ -72,6 +72,12 @@ const ROWS: Row[] = [
     show: (s) => `${s.metrics.extra_sessions} séance(s)`,
   },
   {
+    label: "Hors salle attitrée",
+    help: "Séances placées ailleurs que dans la salle attitrée du professeur alors que celle-ci convenait (préférence, mode avec salles).",
+    value: (s) => s.metrics.home_room_misses ?? 0,
+    show: (s) => `${s.metrics.home_room_misses ?? 0} séance(s)`,
+  },
+  {
     label: "Score des préférences",
     help: "Somme pondérée des préférences (poids réglables dans Paramètres). Plus bas = meilleur.",
     value: (s) => s.metrics.score,

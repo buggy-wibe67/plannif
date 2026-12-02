@@ -278,6 +278,11 @@ pub fn delete_room(project: &mut Project, id: u32, confirm: bool) -> OpResult<us
         }
         c.allowed_rooms.retain(|_, v| !v.is_empty());
     }
+    for t in &mut project.teachers {
+        if t.home_room == Some(id) {
+            t.home_room = None;
+        }
+    }
     project.rooms.retain(|r| r.id != id);
     Ok(used.len())
 }
@@ -613,6 +618,11 @@ fn check_teacher(project: &Project, t: &Teacher) -> OpResult<()> {
     }
     if let Some(sid) = t.subject_ids.iter().find(|&&sid| project.subject(sid).is_none()) {
         return Err(Refusal::new(codes::INTROUVABLE, format!("Matière #{sid} introuvable.")));
+    }
+    if let Some(rid) = t.home_room {
+        if project.room(rid).is_none() {
+            return Err(Refusal::new(codes::INTROUVABLE, format!("Salle attitrée #{rid} introuvable.")));
+        }
     }
     if let Some(m) = t.service_target {
         if m % step != 0 || m > 60 * 60 {
