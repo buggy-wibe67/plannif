@@ -1,12 +1,13 @@
-# EDT Collège — emplois du temps de collège (V2.1)
+# EDT Collège — emplois du temps de collège (V2.2)
 
 Application de bureau hors ligne pour créer et gérer les emplois du temps des classes d'un
 collège français : assistant de création, matières et volumes horaires, horaires et pause
 du midi, semaines paires / impaires, **professeurs** (matières, disponibilités,
 affectations, services), édition manuelle avec contrôle immédiat des contraintes,
 génération automatique coordonnée entre les classes puis amélioration des préférences
-(trous, répartition), génération partielle explicite, annuler / rétablir, sauvegarde
-locale et échange JSON.
+(trous, répartition), génération partielle explicite, annuler / rétablir, **salles**
+(types, capacités, disponibilités, besoins des matières, génération avec salles),
+exports CSV et HTML imprimable, sauvegarde locale et échange JSON.
 
 - Moteur métier, validation et génération : **Rust** (`crates/edt-core`)
 - Application de bureau : **Tauri 2** (`src-tauri`)
@@ -15,7 +16,15 @@ locale et échange JSON.
 
 Sans compte, sans service en ligne, sans dépendance payante.
 
-## Limites de la V2
+## Limites (V2.2)
+
+- Salles : une salle au plus par cours ; pas encore de ressources multiples, de
+  regroupements ni de dédoublements. En génération avec salles, la salle de chaque
+  séance est choisie sans retour arrière sur ce choix : un échec n'est pas une preuve
+  d'impossibilité (résultat « aucune solution trouvée avec les salles »). Un cours à
+  salle imposée garde aussi sa position lors d'une génération.
+- Exports : CSV et page HTML imprimable (PDF via l'impression du navigateur) ; pas de
+  PDF natif.
 
 - Un seul professeur par enseignement d'une classe ; pas encore de salles, de groupes,
   d'enseignements partagés entre professeurs ni de cours communs à plusieurs classes.
@@ -117,7 +126,13 @@ cargo run --release -p edt-core --example bench              # rapidité, config
 4. **Emplois du temps** (vue par classe ou par professeur) : cliquer pour ajouter,
    glisser pour déplacer, « Générer… » (mode « classes seules » ou « avec professeurs »)
    pour une proposition à accepter ou rejeter.
-5. **Validation** : erreurs, conflits de professeurs (cliquables), heures restantes,
+5. **Salles** (facultatif) : salles (saisie en série possible), types de salles par
+   matière, effectifs dans **Classes**, puis « Mode avec salles ». La salle d'un cours se
+   choisit dans son formulaire (salles compatibles et libres listées) ; vue par salle
+   dans **Emplois du temps** ; « Exporter… » pour le CSV ou la page imprimable. Projets →
+   « Démonstration avec salles » pour un exemple (8 classes, salles spécialisées
+   partagées).
+6. **Validation** : erreurs, conflits de professeurs et de salles (cliquables), heures restantes,
    préférences. **Ctrl+S** pour enregistrer, **Ctrl+Z** / **Ctrl+Maj+Z** pour annuler /
    rétablir.
 

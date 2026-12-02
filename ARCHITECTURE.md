@@ -49,6 +49,8 @@
 | `generator` | Moteur de recherche (ci-dessous) : phase 1 recherche, phase 2 amélioration, assemblage et vérification. |
 | `metrics` | Indicateurs de qualité (trous, amplitude, étalement, équilibre, répétitions, fractionnements) et score pondéré par `PreferenceWeights`. Fonctions par journée partagées avec `optimize`. |
 | `optimize` | Recuit simulé à graine fixe sur une solution complète d'une composante (déplacement, échange, fusion), contraintes obligatoires vérifiées à chaque mouvement sur masques de bits, meilleure solution conservée. |
+| `rooms` | Salles possibles pour un cours (`room_options`, raisons des refus) et affectation gloutonne des salles à des cours placés (`assign_rooms`, sans déplacer de cours). |
+| `export` | CSV et page HTML autonome imprimable (échappement, couleurs filtrées). |
 | `benchsets` | Jeux de mesure reproductibles (`bench/`). Réservé aux mesures et aux tests. |
 | `format` | JSON versionné (`format`, `format_version`, `project`), migrations, contrôle d'intégrité à l'import. |
 
@@ -151,6 +153,27 @@ refusent une tâche d'un autre projet (`GENERATION_AUTRE_PROJET`) et la libèren
 `accept_proposal` refuse aussi un projet modifié depuis le lancement (`PROJET_MODIFIE`,
 y compris après annuler / rétablir). L'interface oublie la tâche au changement de
 projet.
+
+### V2.2 : salles
+
+- Modèle : `Room`, `RoomKind`, `Class.headcount` (`Option`), `Class.allowed_rooms`,
+  `Subject.room_kinds`, `Lesson.room_id` / `room_fixed`, `Settings.rooms.enabled`
+  (format JSON 4, migration SQLite 4 : table `rooms`, colonnes ajoutées).
+  `Project::compatible_rooms` centralise types + salles autorisées + activation.
+- Contraintes `constraints/rooms.rs` (registre) : `RoomAssignment`, `RoomOverlap`.
+- Recherche (mode avec salles) : masques `u128` d'occupation et de disponibilité par
+  salle ; un placement est faisable s'il existe une salle compatible libre
+  (`pick_room`, première par ordre de préférence : salles ordinaires d'abord pour les
+  matières sans exigence, puis plus petite capacité) ; la salle est enregistrée dans le
+  mouvement et libérée au retour arrière ; les enseignements utilisant une salle sont
+  recomptés (MRV). Le choix de la salle n'est pas énuméré : `Exhausted` devient
+  `ClassStatus::Unproven` / `Outcome::NotFound`, jamais une preuve. Les composantes
+  (professeurs) sont fusionnées si leurs salles compatibles se recoupent ; les classes
+  exclues d'une génération partielle restent des cours conservés (`kept_search`).
+- Optimisation : chaque séance garde ou choisit une salle compatible libre à sa
+  nouvelle position (`fits`), occupation des salles mise à jour.
+- `check_locked_preserved` : un cours verrouillé sans salle peut en recevoir une ; une
+  salle imposée doit être conservée.
 
 ## Historique (annuler / rétablir)
 

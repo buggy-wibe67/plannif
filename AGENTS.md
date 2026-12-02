@@ -58,6 +58,8 @@ dans `ARCHITECTURE.md`, l'état vérifié dans `HANDOFF.md`, les tâches dans `T
 - Deux modes de génération (`GenerationMode`) : toute évolution du générateur doit
   préserver le mode « classes seules » (V1) et ne jamais qualifier de « complet avec
   professeurs » un résultat sans affectations complètes (`teachers_complete`).
+- Codes liés aux salles : préfixe `SALLE_`. Un placement « avec salles » non trouvé n'est
+  jamais une preuve d'impossibilité tant que le choix de salle n'est pas exhaustif.
 - Codes liés aux professeurs : préfixe `PROF_` ou `AFFECTATION_` (voir
   `precheck::is_teacher_code`).
 

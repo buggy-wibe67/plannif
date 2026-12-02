@@ -1,5 +1,101 @@
 # HANDOFF — état vérifié et reprise
 
+Dernière mise à jour : 2026-12-02 après-midi (session Claude, **V2.2 salles et
+exports**, branche `v2.2-salles`).
+
+## V2.2 — salles et exports
+
+### Point de départ et dépendance
+
+- Partie de `origin/v2.1-consolidation` (`3a7929e`), poussée par l'utilisateur.
+  **La V2.1 n'est pas fusionnée dans `main`** (`main` = `eeed46e`) : `v2.2-salles`
+  dépend de `v2.1-consolidation` ; fusionner d'abord la V2.1.
+- Comme en V2.1 : travail dans un clone de l'environnement cloud (Ubuntu 24.04,
+  Rust 1.97, Node 22) ; pas de terminal sur le poste ; **push GitHub refusé (403)** :
+  commits livrés sous forme de *git bundle* vérifié.
+
+### Commits
+
+1. `068342e` Salles : modèle, persistance, validation, affectation manuelle et automatique.
+2. `c03dd69` Interface des salles : écran Salles, effectifs, salle des cours, vue par salle.
+3. `b23f0ef` Génération avec salles intégrée à la recherche et à l'optimisation.
+4. `75ec576` Exports CSV et HTML imprimable des emplois du temps.
+5. `b1ca0cf` Exemple d'export HTML (vérification visuelle).
+6. Documentation et HANDOFF (ce commit).
+
+### Terminé et utilisable
+
+- Salles : création / modification / suppression sûre (confirmation, retrait des
+  affectations), saisie en série, désactivation, types, capacité facultative,
+  disponibilités paire / impaire.
+- Effectif facultatif des classes (inconnu ≠ 0) ; capacité bloquante seulement si les
+  deux sont connus.
+- Besoins : types par matière (alternatives), salles autorisées par enseignement, salle
+  d'un cours et salle imposée (distincte du verrou de position ; une position verrouillée
+  peut recevoir une salle).
+- Validation : conflits de salle (semaines communes), disponibilités, types,
+  restrictions, capacité, salle inactive / inconnue ; mode avec salles = salle exigée.
+  Les déplacements contrôlent classe, professeur et salle ; refus expliqués.
+- Génération : mode sans salles inchangé ; mode avec salles intégré à la recherche et à
+  l'amélioration, composantes fusionnées par salles partagées, cours conservés hors
+  périmètre respectés, preuve `SALLE_AUCUNE_COMPATIBLE`, jamais de fausse preuve
+  (résultat « aucune solution trouvée avec les salles »). Démonstration avec salles :
+  solution complète avec professeurs et salles.
+- Interface : écran Salles, effectifs dans Classes, salle dans le formulaire du cours
+  (salles compatibles et libres pour le créneau, raisons sinon), salle affichée dans les
+  cours, vue par salle, mode salles affiché dans la génération, annuler / rétablir pour
+  toutes les opérations de salles.
+- Données : migration SQLite 4, format JSON 4 ; anciens projets ouverts sans salles en
+  mode sans salles, cours et paramètres conservés.
+- Exports : CSV UTF-8 et page HTML imprimable (classe / professeur / salle, semaines).
+
+### Tests réellement exécutés (environnement cloud)
+
+| Vérification | Commande | Résultat |
+|---|---|---|
+| Tests existants (point de départ `3a7929e`) | `cargo test --workspace --exclude edt-college` | 80 réussis en fin de session V2.1 ; **non relancés** avant les premières modifications de cette session |
+| Tests Rust | `cargo test --workspace --exclude edt-college` | **99 réussis** |
+| Formatage | `cargo fmt --all --check` | OK |
+| Interface | `npm run build` | OK |
+| Tests d'interface | `EDT_E2E_CHANNEL=chrome npx playwright test` | **10 réussis** (5 V2.1 + 5 salles/exports) |
+| Paquet / fenêtre Tauri | voir ci-dessous | voir ci-dessous |
+
+Tests ajoutés : `tests/rooms.rs` (15 : conflit entre classes, paire/impaire,
+capacité connue / inconnue, indisponibilité, type et salle imposée, position
+verrouillée avec salle libre, suppression et désactivation, saisie en série, ancien
+projet et format, mode avec salles, génération avec salles partagées, salle imposée et
+verrou conservés, classes reliées uniquement par une salle, salle saturée sans fausse
+preuve, aucune salle compatible, mode sans salles inchangé), `tests/exports.rs` (2),
+test unitaire d'échappement, service (persistance, annuler / rétablir, suppression,
+export / import JSON avec salles), `e2e/salles.spec.ts` (création des salles → besoins →
+affectation (capacité refusée) → génération (impossibilité démontrée pour une classe puis
+génération partielle) → contrôle → sauvegarde → réouverture → exports CSV et HTML).
+
+### Reste à faire / limites
+
+- Choix de salle sans retour arrière : l'échec de la recherche avec salles n'est pas une
+  preuve (annoncé comme tel).
+- Une salle par cours ; pas de ressources multiples, regroupements, dédoublements.
+- Salle imposée : la génération conserve aussi la position du cours.
+- PDF : via l'impression du navigateur (pas de PDF natif).
+- Vérifications sur le poste Debian 13 et avec Rust 1.93.1 non faites.
+
+### Commandes
+
+```bash
+git fetch <bundle> v2.2-salles:v2.2-salles && git checkout v2.2-salles
+npm ci
+cargo test --workspace --exclude edt-college
+npm run test:e2e
+npm run tauri dev
+npm run tauri build -- --bundles deb
+```
+
+---
+
+# Historique : V2.1
+
+
 Dernière mise à jour : 2026-12-02 (session Claude, consolidation V2.1, branche
 `v2.1-consolidation`).
 

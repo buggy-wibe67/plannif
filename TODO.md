@@ -15,6 +15,23 @@
 - [ ] Comportement sur des établissements réels (services très chargés, nombreuses
       indisponibilités) : seuls les jeux de `bench/` ont été mesurés.
 
+## Fait en V2.2
+
+- [x] Salles (modèle, écran, saisie en série, suppression sûre, désactivation).
+- [x] Effectif des classes, capacité conditionnelle, besoins en salles.
+- [x] Validation des salles, affectation manuelle, vue par salle.
+- [x] Génération et amélioration avec salles intégrées à la recherche.
+- [x] Exports CSV et HTML imprimable.
+
+## Salles : suite
+
+- [ ] Choix de salle avec retour arrière (ou classes de salles équivalentes) pour que
+      l'épuisement de la recherche avec salles redevienne une preuve.
+- [ ] Ressources multiples par cours, regroupements, dédoublements.
+- [ ] Salle imposée sans position fixe lors de la génération (aujourd'hui la position
+      est conservée).
+- [ ] Préférence « même salle pour une classe » dans le score.
+
 ## Fait en V2.1
 
 - [x] Capacité des professeurs par composante ; génération partielle explicite.

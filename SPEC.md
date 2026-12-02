@@ -1,4 +1,4 @@
-# Spécification fonctionnelle (V2.1)
+# Spécification fonctionnelle (V2.2)
 
 Logiciel de création et de gestion des emplois du temps d'un collège français. Hors ligne,
 sans compte, interface en français.
@@ -194,6 +194,54 @@ enregistré comme **« Complet (classes seules) »**, jamais comme complet avec 
 - Un projet incomplet ou comportant des conflits peut être enregistré ; son état est
   clairement signalé (« Incomplet », « Invalide », « Complet (classes seules) »).
 
+## Salles (V2.2)
+
+- Écran « Salles » : nom, libellé court, type (ordinaire, sciences, technologie,
+  informatique, arts, musique, installation sportive, autre), capacité facultative,
+  disponibilités (toutes semaines, exceptions paire / impaire), activation. Une salle
+  désactivée reste référencée par l'historique mais ne doit plus recevoir de cours
+  (`SALLE_INACTIVE`). Saisie en série : « Créer plusieurs salles sur ce modèle »
+  (préfixe, numéros ; type, capacité et disponibilités copiés).
+- Suppression d'une salle utilisée : confirmation citant les cours concernés ; leur salle
+  est alors retirée (les cours restent en place) ainsi que des salles autorisées. Aucune
+  référence invalide ne subsiste.
+- Classes : effectif facultatif ; vide = **inconnu** (jamais 0). La capacité n'est
+  bloquante (`SALLE_CAPACITE`) que si l'effectif et la capacité sont connus.
+- Besoins : types de salles compatibles par matière (plusieurs = alternatives ; aucun =
+  tout type convient ; aucun type spécialisé imposé par défaut) ; salles autorisées
+  facultatives pour un enseignement d'une classe ; salle d'un cours (au plus une) et
+  **salle imposée** (distincte de la position verrouillée). Une position verrouillée
+  n'empêche pas d'affecter ou de changer la salle.
+- Contraintes obligatoires (toute salle affectée, quel que soit le mode) : salle
+  existante et active, pas deux cours simultanés dans une salle sur une semaine commune
+  (`SALLE_CHEVAUCHEMENT`), disponibilités (`SALLE_INDISPONIBLE`), type
+  (`SALLE_TYPE_INCOMPATIBLE`), salles autorisées (`SALLE_NON_AUTORISEE`), capacité. Le
+  diagnostic précise « salle imposée » le cas échéant. Un déplacement contrôle à la fois
+  la classe, le professeur et la salle.
+- Deux modes : **sans salles** (défaut, anciens projets) et **avec salles** : un planning
+  n'est complet que si chaque cours a une salle valide (`SALLE_MANQUANTE`, incomplet).
+- Génération en mode avec salles : chaque séance reçoit pendant la recherche une salle
+  compatible, disponible et libre ; classes, professeurs et salles sont contrôlés
+  ensemble ; l'amélioration déplace les cours avec leur salle. Des classes sans
+  professeur commun mais pouvant partager une salle sont recherchées ensemble ; les cours
+  conservés (autres classes, verrouillés, salles imposées, classes exclues d'une
+  génération partielle) occupent leurs salles. Preuve avant recherche : aucune salle
+  compatible et assez grande pour un enseignement (`SALLE_AUCUNE_COMPATIBLE`). Le choix
+  de salle n'étant pas exhaustif, un échec de la recherche est annoncé « aucune solution
+  trouvée avec les salles — pas une preuve d'impossibilité ». Les cours à salle imposée
+  sont conservés avec leur position ; les cours verrouillés sans salle reçoivent une
+  salle.
+- Emplois du temps : salle affichée dans les cours (`*` = imposée), vue par salle avec
+  indisponibilités et problèmes, accès au cours depuis un conflit de salle.
+
+## Exports (V2.2)
+
+- CSV : une ligne par cours (classe, professeur, salle, jour, début, fin, matière,
+  occurrence), UTF-8 avec BOM, séparateur `;`, guillemets doublés.
+- Page HTML autonome imprimable : vue classe, professeur ou salle ; semaine paire,
+  impaire ou les deux ; titre, établissement, légende, date d'export ; une grille par
+  page (A4 paysage) ; impression ou PDF depuis le navigateur. Données échappées.
+
 ## Édition manuelle
 
 - Ajout (clic sur une case ou bouton), modification et suppression par formulaire,
@@ -289,7 +337,8 @@ enregistré comme **« Complet (classes seules) »**, jamais comme complet avec 
 ## Données
 
 - Sauvegarde locale SQLite, réouverture, duplication, suppression.
-- Export / import JSON versionné (format 3 : classes, affectations, matières,
+- Export / import JSON versionné (format 4 : salles, effectifs, besoins en salles,
+  salles des cours, mode avec salles ; format 3 : classes, affectations, matières,
   professeurs, paramètres dont poids des préférences, cours, occurrences, verrous). Les
   fichiers au format 1 (V1) sont migrés : aucun professeur, cours et paramètres
   conservés ; format 2 : poids par défaut. Une erreur d'import
