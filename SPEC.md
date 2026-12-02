@@ -1,4 +1,4 @@
-# Spécification fonctionnelle (V2.2)
+# Spécification fonctionnelle (V2.3)
 
 Logiciel de création et de gestion des emplois du temps d'un collège français. Hors ligne,
 sans compte, interface en français.
@@ -23,8 +23,11 @@ V2 :
 - Contraintes des professeurs ; génération coordonnée entre les classes ; vue par
   professeur.
 
-**Hors périmètre** (affiché dans l'aide) : salles, groupes, enseignements partagés entre
-plusieurs professeurs, cours communs à plusieurs classes, vacances et dates réelles,
+V2.2 : salles, exports. V2.3 : populations, groupes, cours communs à plusieurs classes,
+dédoublements et alignements (voir plus bas).
+
+**Hors périmètre** (affiché dans l'aide) : enseignements partagés entre plusieurs
+professeurs (co-intervention), plusieurs salles pour un cours, vacances et dates réelles,
 récréations, versions web et mobile.
 
 ## Classes
@@ -129,11 +132,13 @@ Obligatoires (erreur, code stable, message en français, classes / cours / crén
 
 | Code | Règle |
 |---|---|
-| `CHEVAUCHEMENT` | Pas de chevauchement pour une même classe sur une semaine commune. |
+| `CHEVAUCHEMENT` | Pas de chevauchement pour une même population d'élèves sur une semaine commune (V2.3 : classe entière, groupes). |
 | `JOUR_FERME`, `HORS_HORAIRES`, `CRENEAU_FERME`, `HORS_GRILLE` | Jours, horaires, créneaux ouverts, alignement. |
 | `DUREE_NON_AUTORISEE`, `FIN_DE_SEANCE_NON_AUTORISEE` | Durées autorisées par matière. |
-| `PAUSE_DEJEUNER` | Pause du midi. |
-| `VOLUME_DEPASSE` | Volume placé > attendu sur le cycle. |
+| `PAUSE_DEJEUNER` | Pause du midi (par population). |
+| `VOLUME_DEPASSE` | Volume placé > attendu sur le cycle (par enseignement : classe entière ou groupe). |
+| `GROUPE_INVALIDE`, `EFFECTIF_INCOHERENT` | Groupe sans population ou population inexistante ; effectifs connus incohérents (V2.3). |
+| `ALIGNEMENT_ROMPU`, `ALIGNEMENT_DEPASSE` | Séance alignée incomplète ou incohérente ; trop de séances alignées (V2.3). |
 | `VERROU_NON_RESPECTE` | Cours verrouillés conservés à l'identique par la génération. |
 | `REFERENCE_INVALIDE` | Classe / matière / professeur existant. |
 | `AFFECTATION_INCOMPATIBLE` | Le professeur affecté enseigne la matière (corrigible depuis « Affectations »). |
@@ -251,6 +256,134 @@ enregistré comme **« Complet (classes seules) »**, jamais comme complet avec 
 - Emplois du temps : salle affichée dans les cours (`*` = imposée), vue par salle avec
   indisponibilités et problèmes, accès au cours depuis un conflit de salle.
 
+## Groupes, dédoublements et alignements (V2.3)
+
+### Populations élémentaires (sans données nominatives)
+
+- Aucun nom d'élève n'est demandé. Chaque classe peut être découpée en **populations
+  élémentaires disjointes** (ex. 6A = 6A-1 + 6A-2) ; elles forment une partition de la
+  classe. Une classe non découpée est une population (même identifiant que la classe) :
+  c'est le cas de toutes les classes des projets antérieurs.
+- Découper une population (ou une classe) en deux : les groupes qui la contenaient
+  contiennent les deux nouvelles (mêmes élèves) ; aucun cours n'est supprimé ni modifié.
+  « Réunir » annule le découpage d'une classe, refusé si un groupe n'en contient qu'une
+  partie (il faudrait inventer sa composition).
+- Pour des découpages différents selon les matières (langues et sciences), l'utilisateur
+  découpe les populations jusqu'à leurs **intersections** (6A-1a, 6A-1b…) : l'application
+  n'invente jamais quels élèves se recoupent.
+- Effectifs facultatifs par population ; vide = inconnu, jamais 0. Si l'effectif de la
+  classe et ceux de toutes ses populations sont connus, la somme doit être égale ; des
+  effectifs connus supérieurs à celui de la classe sont refusés (`EFFECTIF_INCOHERENT`).
+
+### Groupes
+
+- Un groupe (nom, libellé court) référence une ou plusieurs populations, d'une ou de
+  plusieurs classes (ex. groupe d'espagnol = 6A-1 + 6B-2). Une classe entière choisie
+  désigne toutes ses populations. Les références (cours, enseignements, alignements)
+  utilisent l'identifiant : un renommage les préserve.
+- **Deux groupes partagent des élèves si leurs populations se recoupent**, jamais d'après
+  leurs noms. L'écran Groupes indique, pour chaque groupe, les élèves, les classes
+  d'origine, l'effectif calculé (connu seulement si chaque population l'est ; aucune
+  population n'est comptée deux fois) et les groupes qui partagent des élèves.
+- Suppression : les enseignements, cours et alignements concernés sont d'abord expliqués
+  (`CONFIRMATION_REQUISE`) ; refusée si des cours verrouillés en dépendent. Les cours des
+  classes entières ne sont jamais touchés.
+- Assistant « dédoubler une classe » : deux populations complémentaires et un groupe pour
+  chacune, effectifs facultatifs ; les cours existants restent en place.
+- La composition d'un groupe n'impose aucun alignement horaire.
+
+### Enseignements et volumes
+
+- Un enseignement concerne une **classe entière** (affectation de la classe) ou un
+  **groupe** (enseignement du groupe) : matière, professeur, salles autorisées, volume
+  hebdomadaire moyen (cycle = double).
+- Heures reçues par une population dans une matière = somme des enseignements qui la
+  contiennent (classe entière + groupes). Exemple : 1h en classe entière + 30 min en
+  moyenne en groupe = 1h30 par élève. Deux cours de demi-groupes sont deux séances
+  distinctes : leurs durées ne s'additionnent pas pour un même élève.
+- Un cours commun à plusieurs classes compte pour chaque population participante, **une
+  seule fois** dans le service du professeur et dans l'occupation de sa salle.
+- **Répartition explicite** (« Répartir une matière ») : le volume de la classe entière
+  est **remplacé** par la valeur saisie et chaque groupe choisi reçoit son volume (et son
+  professeur) ; c'est le moyen d'éviter de doubler les heures. Un écart entre les heures
+  reçues par une population et le volume prévu au niveau est signalé
+  (`POPULATION_VOLUME_ECART`, avertissement sans pénalité : une option peut le justifier).
+- Validation : volume placé de chaque enseignement (`VOLUME_INCOMPLET`, `VOLUME_DEPASSE`) ;
+  rapport des heures reçues par population ; services des professeurs avec enseignements
+  de groupe.
+
+### Contraintes
+
+- Deux cours simultanés (semaine commune) sont **autorisés** si leurs populations sont
+  disjointes et leurs ressources compatibles, **interdits** s'ils partagent au moins une
+  population (`CHEVAUCHEMENT`), en particulier une classe entière et l'un de ses
+  sous-groupes.
+- Professeurs et salles inchangés : un professeur n'assure jamais deux séances distinctes
+  simultanées, même pour des groupes disjoints ; une salle ne reçoit qu'un cours à la fois.
+- Capacité d'une salle : effectif du **public réel** (population comptée une fois), bloquante
+  seulement si effectif et capacité sont connus.
+- Jours, horaires et créneaux fermés sont communs à l'établissement : un cours de groupe
+  respecte donc les créneaux ouverts de toutes ses classes.
+- Pause déjeuner (90 min dans 11h00–13h30 par défaut), volumes, trous et charge
+  quotidienne sont calculés **par population**, sur les cours qu'elle suit réellement —
+  jamais sur l'union des cours de la vue classe. Règles de semaines, durées et verrous
+  inchangées.
+
+### Alignements
+
+- Un alignement réunit des enseignements dont des séances doivent avoir le **même jour,
+  la même heure de début, la même durée et les mêmes semaines** : nom, enseignements,
+  durée, occurrence, nombre de séances sur le cycle. Exemples : groupe 1 en SVT pendant
+  que le groupe 2 est en technologie ; groupes de langues de plusieurs classes au même
+  horaire. Chaque séance alignée comprend exactement un cours de chaque enseignement
+  (`ALIGNEMENT_ROMPU` sinon) ; pas plus de séances que prévu (`ALIGNEMENT_DEPASSE`) ;
+  séances manquantes = incomplet (`ALIGNEMENT_INCOMPLET`).
+- Contradictions expliquées précisément (`ALIGNEMENT_CONTRADICTOIRE`, à l'enregistrement
+  et dans les contrôles préalables) : publics qui partagent des élèves, même professeur,
+  durée non autorisée ou sans position ouverte (heures de fin imposées), volume aligné
+  supérieur à celui d'un enseignement, enseignement figurant deux fois. Au plus 8
+  enseignements.
+- Un dédoublement est enregistré comme des enseignements de groupes et des séances
+  liées, jamais comme une exception au contrôle des conflits.
+- Une séance alignée est ajoutée, déplacée, verrouillée et supprimée **d'un seul
+  tenant** ; un déplacement impossible pour l'un de ses cours est refusé avec
+  l'explication et rien ne bouge. Son public, sa matière, sa durée et ses semaines sont
+  fixés par l'alignement.
+
+### Génération et optimisation
+
+- Occupation par population ; séances alignées recherchées ensemble (une unité de
+  recherche par séance alignée, salles choisies pour chacun de ses cours avec retour
+  arrière) ; disponibilités des professeurs ; salles attitrées (préférence) ; salles
+  imposées indépendantes des positions verrouillées.
+- Composantes : classes liées par un groupe, un alignement, un professeur (mode avec
+  professeurs) ou une salle compatible (mode avec salles). Le périmètre demandé est
+  élargi aux classes liées par des groupes ou des alignements (annoncé dans le message).
+- Impossibilité démontrée, limite de temps, annulation, meilleure proposition, aperçu,
+  génération partielle et validation indépendante : inchangés.
+- L'amélioration déplace une séance alignée en entier (jamais échangée ni fusionnée) et
+  conserve les volumes par enseignement et par population.
+
+### Interface
+
+- Écran **Groupes** : modèle expliqué, populations, assistant, groupes et enseignements,
+  répartition, alignements (contradictions affichées avant l'enregistrement, placement
+  d'une séance), heures reçues par population.
+- **Emplois du temps** : vue par groupe ; vue classe avec cours communs et cours de
+  groupes, cours parallèles côte à côte (étiquette du groupe, ⇄ séance alignée), filtre
+  par population ou groupe, pause et heures par population ; groupes affichés dans les
+  vues professeur et salle. Le formulaire de cours permet de choisir le public.
+- Toutes ces modifications sont annulables et rétablissables.
+
+## Exports (V2.2, étendus en V2.3)
+
+- CSV : une ligne par cours, sans doublon pour un cours commun ; colonnes classe(s)
+  d'origine, professeur, salle, jour, début, fin, matière, occurrence, public (classe
+  entière / groupe), groupe, alignement.
+- HTML : vue par groupe en plus des vues classe, professeur et salle ; un cours commun
+  apparaît dans chaque vue pertinente ; les cours parallèles sont regroupés dans une case
+  (un vrai conflit est encadré) ; les séances alignées sont repérées.
+
 ## Exports (V2.2)
 
 - CSV : une ligne par cours (classe, professeur, salle, jour, début, fin, matière,
@@ -354,15 +487,21 @@ enregistré comme **« Complet (classes seules) »**, jamais comme complet avec 
 ## Données
 
 - Sauvegarde locale SQLite, réouverture, duplication, suppression.
-- Export / import JSON versionné (format 5 : salle attitrée des professeurs et son
+- Export / import JSON versionné (format 6 : populations, groupes, alignements, public et
+  alignement des cours ; format 5 : salle attitrée des professeurs et son
   poids ; format 4 : salles, effectifs, besoins en salles,
   salles des cours, mode avec salles ; format 3 : classes, affectations, matières,
   professeurs, paramètres dont poids des préférences, cours, occurrences, verrous). Les
   fichiers au format 1 (V1) sont migrés : aucun professeur, cours et paramètres
   conservés ; format 2 : poids par défaut. Une erreur d'import
   n'écrase pas le projet ouvert ; l'import crée un nouveau projet.
-- Base SQLite : migrations 2 (professeurs) et 3 (affectations) ; une base V1 est migrée à
+- Base SQLite : migrations 2 (professeurs), 3 (affectations), 4 (salles), 5 (salle
+  attitrée), 6 (populations, groupes, alignements) ; les projets antérieurs s'ouvrent sans
+  modification de leurs emplois du temps (chaque classe = une population entière) ; une base V1 est migrée à
   l'ouverture, ses projets restent utilisables en mode « classes seules ».
+- Démonstration avec groupes (V2.3) : 2 classes de 5e en demi-groupes, dédoublement
+  sciences / technologie aligné, barrette de LV2 commune aux deux classes (les volumes
+  de langue remplacent ceux de la classe), professeurs et salles partagés, générée.
 - Projet de démonstration : une classe par niveau, mercredi après-midi libéré, 11
   professeurs partagés entre les 4 classes, indisponibilités (dont exceptions paire /
   impaire), emploi du temps généré en mode « avec professeurs »

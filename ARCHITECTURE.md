@@ -4,7 +4,7 @@
 
 ```
 ┌──────────────────────────── ui/ (React + TypeScript) ────────────────────────────┐
-│ écrans : Projets · Classes · Matières · Paramètres · Emplois du temps · Validation │
+│ écrans : Projets · Classes · Groupes · Matières · Professeurs · Salles · … · EDT   │
 │ ui/src/api/backend.ts : call(method, params)                                       │
 └───────────────┬───────────────────────────────────────────┬──────────────────────┘
                 │ Tauri : invoke("api", {method, params})   │ Navigateur : POST /api/<method>
@@ -187,6 +187,66 @@ projet.
 - Salle attitrée : `Teacher.home_room` (format JSON 5, migration SQLite 5 :
   `teachers.home_room`), `Project::home_room_for` (convenance), poids
   `PreferenceWeights.home_room` (`serde(default)`).
+
+### V2.3 : populations, groupes, alignements
+
+- **Modèle** (`model.rs`) : `Population` (partie disjointe d'une classe), `Group`
+  (clés de population, enseignements `GroupTeaching` : volume, professeur, salles),
+  `Audience` (`Class` | `Group`), `TeachingRef` (public + matière), `Alignment`
+  (membres, durée, occurrence, nombre de séances) ; `Lesson.group_id` /
+  `align_id` (absents = classe entière / non aligné). **Clé de population** : identifiant
+  d'une population, ou identifiant d'une classe non découpée (les identifiants sont
+  uniques dans le projet) — ainsi un projet V2.2 n'a rien à migrer et ses résultats sont
+  identiques. `Lesson.class_id` d'un cours de groupe = première classe du groupe
+  (`normalize_group_lessons`), pour l'affichage et le tri. Aides : `class_pops`,
+  `expand_pops`, `audience_pops`, `audience_classes`, `audience_headcount` (chaque
+  population comptée une fois, inconnu si une population l'est), `teaching_teacher`,
+  `teaching_weekly`, `teachings`, `alignment_instances`, `aligned_with`.
+- **Validation** (`constraints/`) : `Context.by_pop` (cours suivis par chaque population),
+  `pops_of`, `share_pops`, `pops_label`. Chevauchements, déjeuner et préférences par
+  population (problèmes identiques de plusieurs populations regroupés) ; volumes par
+  enseignement ; professeurs et salles : un cours = une occupation ; « déjà signalé »
+  remplacé par « population commune » (deux demi-groupes d'une classe avec le même
+  professeur sont bien signalés). `constraints/groups.rs` : `GroupIntegrity`,
+  `Alignments` (obligatoires), `PopulationVolumes` (avertissement). Rapport :
+  `groups`, `populations`, `LunchBlock.pop`, `ClassReport.groups_remaining`.
+- **Édition** (`group_ops.rs`) : découpage / réunion de populations, groupes (référence
+  stable, suppression expliquée), enseignements de groupe, `split_teaching`
+  (remplacement explicite), `split_class_in_two`, alignements (`alignment_problems` :
+  explications), séances alignées (`add_aligned_session`, `move_aligned` atomique) ;
+  `ops` : séance alignée déplacée / verrouillée / supprimée en entier, public d'un cours
+  (`LessonDraft.group_id`). Tout passe par `guarded` (refus si nouvelle violation).
+- **Recherche** (`generator.rs`) : l'unité de recherche a des **membres** (un cours
+  chacun : public, populations, professeur, salles, cours d'origine). Une unité
+  ordinaire = un enseignement ; une unité alignée = une séance alignée (durée et
+  occurrence fixées, position valable pour tous ses membres). Occupation par population
+  (`pocc`, capacité restante `prem`), professeurs et salles inchangés. Salles : une
+  affectation **distincte** par membre, énumérée avec retour arrière (`room_combos`),
+  salles interchangeables dédupliquées au niveau (unité, membre) — exhaustivité
+  conservée ; chemin rapide sans allocation pour un seul membre. Membres incompatibles
+  (population ou professeur communs) : `impossible`, l'épuisement reste une preuve.
+  Volume libre d'un enseignement = attendu − cours conservés / replacés − séances
+  alignées restantes. Devenir d'un cours (`fate`) : une séance alignée est conservée,
+  replacée ou régénérée **en entier**. Composantes : groupes et alignements lient leurs
+  classes (`linked_classes`), puis professeurs et salles ; `expand_scope` élargit le
+  périmètre demandé.
+- **Contrôles préalables** : par enseignement (classe entière ou groupe rattaché à sa
+  première classe), capacité par population, `alignment_checks` (bloque la composante).
+- **Amélioration** (`optimize.rs`) : `PlacedLesson` structuré ; clés de score par
+  population (`ClassDay`, `ClassWeek`, `ClassBalance`) et par enseignement
+  (`ClassSubject`) — identiques à `metrics::quality` (calculé lui aussi par population) ;
+  blocs alignés déplacés ensemble (toutes les positions vérifiées pour chaque membre),
+  jamais échangés ni fusionnés.
+- **Persistance** : migration SQLite 6 (`populations`, `student_groups`, `alignments`,
+  colonnes `lessons.group_id`, `lessons.align_id`), format JSON 6 (champs absents si
+  vides : un projet sans groupes exporte le même JSON qu'en V2.2, au numéro de format
+  près). **Exports** : une ligne CSV par cours avec classes d'origine ; vue HTML par
+  groupe ; cours superposés regroupés en un bloc.
+- **Interface** : `ui/src/util/groups.ts` (lecture du modèle, sans règle métier),
+  `GroupsScreen`, vue groupe et filtre par population dans `TimetableScreen`, cours
+  parallèles en colonnes dans `TimetableGrid`, public dans `LessonForm`.
+- Coût mesuré (`bench/results/groupes-30s.md`) : mêmes solutions que la V2.2 sur les
+  jeux sans groupes, temps +10 à +30 %.
 
 ## Historique (annuler / rétablir)
 

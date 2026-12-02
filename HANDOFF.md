@@ -1,7 +1,116 @@
 # HANDOFF — état vérifié et reprise
 
-Dernière mise à jour : 2026-12-02 vers 19h50 (session Claude, **préparation d'un poste
-Debian 13 et correction du test e2e des salles**, branche `v2.2-salles`).
+Dernière mise à jour : 2026-12-02 en soirée (session Claude, **V2.3 : groupes,
+dédoublements et alignements**, branche `v2.3-groupes`, créée depuis `v2.2-salles` à
+`8368d80`).
+
+## V2.3 — groupes, dédoublements et alignements
+
+### Environnement réellement utilisé
+
+Machine **ServeurIA** (Debian 13, Intel Core i7-4710HQ, 8 fils), compte `ia`, dépôt
+`/home/ia/Musique/plannif`. Rust 1.99.0 (`stable`, surcharge rustup limitée au dossier ;
+défaut 1.85.1 inchangé), Node 22.23.2, Chromium Debian 156 pour les tests d'interface.
+Rien n'a été exécuté sur le poste `/home/ghost`. `Cargo.lock` et `package-lock.json` :
+inchangés depuis la V2.2.
+
+### Commits (sur `v2.3-groupes`)
+
+1. `8652adf` Modèle et validation : populations, groupes, publics, alignements ;
+   validation par population ; opérations ; migration SQLite 6 ; format JSON 6.
+2. `9e67095` Générateur : populations, séances alignées (unités à plusieurs cours,
+   salles avec retour arrière par cours), contrôles préalables, amélioration par blocs,
+   démonstration avec groupes.
+3. `8376a0b` Commandes de l'application, exports, persistance testée.
+4. `6beb3b1` Interface : écran Groupes, vue par groupe, filtre par population, cours
+   parallèles, formulaire (public), tests d'interface du scénario complet.
+5. `41555c6` Mesures (jeux reproductibles avec groupes, non-régression V2.2).
+6. Documentation (ce commit).
+
+### Utilisable
+
+- Populations élémentaires disjointes par classe (sans noms), découpage d'une population
+  ou d'une classe (les groupes suivent), réunion (refusée si un groupe n'a qu'une partie
+  de la classe), effectifs facultatifs (inconnu ≠ 0) et cohérents.
+- Groupes d'une ou plusieurs classes : création, modification (références conservées),
+  suppression expliquée puis confirmée, effectif calculé, groupes partageant des élèves ;
+  assistant de dédoublement ; enseignements de groupe (volume, professeur) ; répartition
+  explicite classe entière / groupes (remplacement, aperçu des heures par élève).
+- Contraintes : chevauchement par population (classe entière contre sous-groupe,
+  groupes qui se recoupent), groupes disjoints simultanés autorisés, professeur et salle
+  uniques, capacité selon le public réel, déjeuner / trous / charge / volumes par
+  population, écart de volume par population signalé.
+- Alignements : création avec contradictions expliquées (élèves ou professeur communs,
+  durée, positions, volume), séances alignées ajoutées, déplacées, verrouillées,
+  supprimées d'un seul tenant (refus expliqué, rien ne bouge).
+- Génération et amélioration : séances alignées placées ensemble, salles choisies avec
+  retour arrière pour chaque cours, salles attitrées, salles imposées indépendantes,
+  composantes liées par groupes / alignements / professeurs / salles, périmètre élargi
+  aux classes liées (annoncé), impossibilité démontrée distincte de la limite de temps,
+  annulation, aperçu, validation indépendante.
+- Interface : écran Groupes, vue par groupe, vue classe (cours communs, cours parallèles
+  côte à côte, filtre par population ou groupe), public dans le formulaire ; tout est
+  annulable. Exports CSV (une ligne par cours, classes d'origine, public, groupe,
+  alignement) et HTML (vue par groupe, cours parallèles regroupés).
+- Données : migration SQLite 6, format JSON 6 ; anciens projets ouverts sans
+  modification (chaque classe = une population entière). Démonstration avec groupes.
+
+### Tests réellement exécutés (ServeurIA, 2026-12-02)
+
+| Vérification | Commande | Résultat |
+|---|---|---|
+| Formatage | `cargo fmt --all --check` | OK |
+| Tests Rust | `cargo test --locked --workspace --exclude edt-college` | **133 réussis** (107 avant ; +14 `tests/groups.rs`, +9 `tests/groups_generation.rs`, +1 SQLite, +2 répartiteur) |
+| Clippy edt-core | `cargo clippy -p edt-core` | 15 avertissements (16 avant ; aucun nouveau) |
+| Interface | `npm run build` | OK |
+| Tests d'interface | `RUSTUP_TOOLCHAIN=stable EDT_E2E_EXECUTABLE=/usr/bin/chromium npm run test:e2e` | **16 réussis** (11 + 5 `e2e/groupes.spec.ts`) |
+| Application de bureau | `cargo build --locked -p edt-college` | OK |
+| Fenêtre de développement | `GDK_BACKEND=x11 RUSTUP_TOOLCHAIN=stable XDG_DATA_HOME=<temporaire> npm run tauri dev` | fenêtre « Emplois du temps – Collège » affichée, interface V2.3 chargée (écran Groupes compris), base créée au schéma 6 (tables `populations`, `student_groups`, `alignments`) ; contenu visuel non capturé (Wayland) |
+| Mesures | `cargo run --release -p edt-core --example groups_bench -- 30000` ; `rooms_bench` et `quality` en V2.2 et V2.3 | `bench/results/groupes-30s.md` |
+| Interface dans le navigateur | serveur de développement (base temporaire), démonstration avec groupes | vue classe (complet, cours parallèles côte à côte, étiquettes de groupes) et écran Groupes vérifiés visuellement |
+
+Tests ajoutés : `tests/groups.rs` (groupes disjoints simultanés, groupes qui se
+recoupent, classe entière contre sous-groupe, regroupement de plusieurs classes et jour
+fermé, volumes élèves et service, doublement signalé, capacité d'un regroupement sans
+double comptage, effectifs, déjeuner et trous par population, alignement valide et
+contradictions, déplacement atomique, renommage et suppression, découpage sans perte) ;
+`tests/groups_generation.rs` (démonstration complète, amélioration préservant
+alignements et volumes, périmètre élargi, impossibilité d'alignement démontrée,
+contradiction bloquante, annulation, 4 classes, exports, JSON et ancien format 5) ;
+`edt-store` (aller-retour groupes / alignements / cours alignés verrouillés) ; `edt-app`
+(répartiteur : dédoublement, groupe commun, cours, annuler / rétablir, sauvegarde,
+réouverture, duplication, suppression expliquée ; démonstration) ;
+`e2e/groupes.spec.ts` (création des groupes → répartition / affectations → alignement →
+génération → validation → sauvegarde → réouverture).
+
+Mesures (limite 30 s) : jeux avec groupes 2 / 4 / 8 / 16 classes tous complets (1re
+solution 7 / 20 / 72 / 288 ms). Sans groupes, mêmes solutions et scores qu'en V2.2, temps
++10 à +30 % (calculs par population).
+
+### Limites connues / reste à faire
+
+- Salles autorisées d'un enseignement de groupe : non modifiables dans l'interface
+  (modèle, validation, génération prêts).
+- Séance alignée : placement depuis l'écran Groupes ou la génération, pas par clic dans
+  la grille.
+- Pas de contrôle préalable de capacité des salles : un manque de salle donne une limite
+  de temps annoncée comme telle (constaté sur un jeu à un seul gymnase pour 16 classes).
+- Surcoût de temps de 10 à 30 % sur les projets sans groupes.
+- Fenêtre Tauri : lancée (fenêtre, chargement, base au schéma 6) mais contenu visuel
+  non vérifié sur ce poste (capture impossible sous Wayland) ; à regarder à l'écran.
+- Établissements réels avec options multiples : non mesurés.
+
+### Commandes
+
+```bash
+rustup override set stable            # si la chaîne par défaut est < 1.92
+npm ci
+cargo test --locked --workspace --exclude edt-college
+npm run build
+EDT_E2E_EXECUTABLE=/usr/bin/chromium npm run test:e2e
+cargo run --release -p edt-core --example groups_bench -- 30000
+npm run tauri dev
+```
 
 ## Préparation du poste « ServeurIA » (2026-12-02 soir)
 

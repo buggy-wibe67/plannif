@@ -1,4 +1,4 @@
-# EDT Collège — emplois du temps de collège (V2.2)
+# EDT Collège — emplois du temps de collège (V2.3)
 
 Application de bureau hors ligne pour créer et gérer les emplois du temps des classes d'un
 collège français : assistant de création, matières et volumes horaires, horaires et pause
@@ -7,7 +7,9 @@ affectations, services), édition manuelle avec contrôle immédiat des contrain
 génération automatique coordonnée entre les classes puis amélioration des préférences
 (trous, répartition), génération partielle explicite, annuler / rétablir, **salles**
 (types, capacités, disponibilités, besoins des matières, génération avec salles),
-exports CSV et HTML imprimable, sauvegarde locale et échange JSON.
+**groupes** (populations élémentaires sans noms d'élèves, demi-groupes, groupes de
+plusieurs classes, cours communs, dédoublements et alignements de séances), exports CSV
+et HTML imprimable, sauvegarde locale et échange JSON.
 
 - Moteur métier, validation et génération : **Rust** (`crates/edt-core`)
 - Application de bureau : **Tauri 2** (`src-tauri`)
@@ -16,18 +18,24 @@ exports CSV et HTML imprimable, sauvegarde locale et échange JSON.
 
 Sans compte, sans service en ligne, sans dépendance payante.
 
-## Limites (V2.2)
+## Limites (V2.3)
 
-- Salles : une salle au plus par cours ; pas encore de ressources multiples, de
-  regroupements ni de dédoublements. En génération avec salles, la salle de chaque
-  séance est choisie sans retour arrière sur ce choix : un échec n'est pas une preuve
-  d'impossibilité (résultat « aucune solution trouvée avec les salles »). Un cours à
-  salle imposée garde aussi sa position lors d'une génération.
+- Un seul professeur et au plus une salle par enseignement ; pas de co-intervention.
+- Groupes : les élèves ne sont jamais nommés ; les découpages différents selon les
+  matières doivent être décrits par des populations d'intersection (l'application
+  n'invente pas qui est avec qui). Les salles autorisées d'un enseignement de groupe
+  existent dans le modèle et sont contrôlées, mais ne sont pas encore modifiables dans
+  l'interface. Une séance alignée se place depuis l'écran Groupes (ou par la génération),
+  pas en cliquant dans la grille.
+- Contrôles préalables : la capacité totale d'une salle face aux enseignements qui ne
+  peuvent utiliser qu'elle n'est pas estimée ; un manque de salle se traduit par une
+  limite de temps (annoncée comme telle), pas par une preuve rapide.
+- Génération : recherche exacte avec retour arrière (salles comprises) ; une limite de
+  temps n'est jamais présentée comme une impossibilité. Les calculs par population
+  coûtent environ 10 à 30 % de temps en plus que la V2.2 sur les jeux sans groupes
+  (mêmes résultats).
 - Exports : CSV et page HTML imprimable (PDF via l'impression du navigateur) ; pas de
   PDF natif.
-
-- Un seul professeur par enseignement d'une classe ; pas encore de salles, de groupes,
-  d'enseignements partagés entre professeurs ni de cours communs à plusieurs classes.
 - L'objectif de service des professeurs est informatif (écarts affichés, non bloquants).
 - La pause des professeurs est une règle distincte, désactivée par défaut.
 - Cycle abstrait de deux semaines (paire / impaire) : pas de dates réelles ni de vacances.
@@ -37,7 +45,8 @@ Sans compte, sans service en ligne, sans dépendance payante.
 
 ## Prérequis
 
-- Rust ≥ 1.92 (testé avec 1.93.1) — <https://rustup.rs>
+- Rust ≥ 1.92 (V2.3 testée avec 1.99.0 ; si la chaîne par défaut est plus ancienne :
+  `rustup override set stable` dans le dossier du projet) — <https://rustup.rs>
 - Node.js ≥ 20.19 (testé avec 20.19.2) et npm
 - Dépendances système de Tauri 2 : <https://tauri.app/start/prerequisites/>
   - Debian / Ubuntu :
@@ -107,6 +116,7 @@ avec une base **temporaire** distincte : aucune donnée utilisateur n'est touch�
 ```bash
 npx playwright install chromium        # une fois (ou EDT_E2E_CHANNEL=chrome si Google Chrome est installé)
 npm run test:e2e
+EDT_E2E_EXECUTABLE=/usr/bin/chromium npm run test:e2e   # Chromium du système (Debian)
 ```
 
 Mesures du générateur :
@@ -114,6 +124,8 @@ Mesures du générateur :
 ```bash
 cargo run --release -p edt-core --example quality -- 30000   # qualité, jeux reproductibles (bench/)
 cargo run --release -p edt-core --example bench              # rapidité, configurations V2
+cargo run --release -p edt-core --example rooms_bench        # salles (V2.2)
+cargo run --release -p edt-core --example groups_bench       # groupes et alignements (V2.3)
 ```
 
 ## Démarrage rapide
@@ -132,12 +144,36 @@ cargo run --release -p edt-core --example bench              # rapidité, config
    dans **Emplois du temps** ; « Exporter… » pour le CSV ou la page imprimable. Projets →
    « Démonstration avec salles » pour un exemple (8 classes, salles spécialisées
    partagées).
-6. **Validation** : erreurs, conflits de professeurs et de salles (cliquables), heures restantes,
+6. **Groupes** (facultatif) : découper une classe (assistant « dédoubler »), créer des
+   groupes d'une ou plusieurs classes (ex. langues), leur donner des enseignements
+   (volume, professeur), « Répartir une matière » entre classe entière et groupes sans
+   doubler les heures, créer des **alignements** (dédoublement, barrette). Projets →
+   « Démonstration avec groupes » pour un exemple complet. Dans **Emplois du temps**,
+   vue par groupe et filtre par population.
+7. **Validation** : erreurs, conflits de professeurs et de salles (cliquables), heures restantes,
    préférences. **Ctrl+S** pour enregistrer, **Ctrl+Z** / **Ctrl+Maj+Z** pour annuler /
    rétablir.
 
 Un fichier de démonstration est aussi fourni : `demo/college-demo.edt.json` (Projets →
 Importer).
+
+## Groupes et alignements : mesures (V2.3)
+
+`cargo run --release -p edt-core --example groups_bench -- 30000`, 2026-12-02, poste
+Debian 13 (Intel Core i7-4710HQ, 8 fils), jeux reproductibles (paires de 5e en
+demi-groupes, dédoublement sciences / technologie aligné, barrette de LV2 commune à deux
+classes, professeurs et salles partagés, mode avec professeurs et avec salles). Détail et
+comparaison avec la V2.2 : `bench/results/groupes-30s.md`.
+
+| Classes | Groupes | Alignements | 1re solution | Total avec amélioration | Score (sans → avec) |
+|---|---|---|---|---|---|
+| 2 | 6 | 5 | 7 ms | 1,7 s | 330 → 20 |
+| 4 | 12 | 10 | 20 ms | 2,9 s | 897 → 56 |
+| 8 | 24 | 20 | 72 ms | 5,4 s | 1 872 → 153 |
+| 16 | 48 | 40 | 0,29 s | 9,9 s | 4 035 → 362 |
+
+Toutes complètes et revalidées (0 erreur, volumes par population exacts). Aucune autre
+taille n'a été mesurée.
 
 ## Qualité des propositions (V2.1)
 

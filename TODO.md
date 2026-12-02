@@ -2,11 +2,10 @@
 
 ## À vérifier (non testé à ce jour)
 
-- [ ] Sur le poste de développement (Debian 13) : `cargo test`, `npm run test:e2e`,
-      lancement de la fenêtre Tauri, export JSON par la **boîte de dialogue native** puis
-      réimportation, redémarrage et réouverture, `npm run tauri build` (paquet .deb).
-      Tout cela a été vérifié dans l'environnement cloud de développement (Ubuntu 24.04,
-      voir `HANDOFF.md`), pas encore sur le poste.
+- [ ] Sur un poste Debian 13 avec écran : contenu de la fenêtre Tauri, export JSON par la
+      **boîte de dialogue native** puis réimportation, `npm run tauri build` (paquet .deb).
+      `cargo test`, `npm run test:e2e` et la compilation de `edt-college` ont été
+      exécutés sur le poste ServeurIA (Debian 13), voir `HANDOFF.md`.
 - [ ] Compilation avec Rust 1.93.1 (version du poste) : la V2.1 n'a été compilée qu'avec
       Rust 1.97 ; aucune API récente n'a été utilisée volontairement.
 - [ ] Compilation et exécution sous **Windows** et **macOS**.
@@ -14,6 +13,37 @@
       que dans l'environnement cloud.
 - [ ] Comportement sur des établissements réels (services très chargés, nombreuses
       indisponibilités) : seuls les jeux de `bench/` ont été mesurés.
+
+## Fait en V2.3
+
+- [x] Populations élémentaires disjointes (sans noms), découpage / réunion, effectifs
+      facultatifs cohérents.
+- [x] Groupes d'une ou plusieurs classes, enseignements de groupe, répartition explicite
+      classe entière / groupes, assistant de dédoublement.
+- [x] Chevauchements, déjeuner, trous, charge et volumes par population ; cours commun
+      compté une fois pour le professeur et la salle ; capacité selon le public réel.
+- [x] Alignements (séances simultanées) : contradictions expliquées, ajout / déplacement
+      / verrou / suppression atomiques.
+- [x] Génération et amélioration avec populations, séances alignées et salles (retour
+      arrière par cours) ; composantes et périmètre élargis aux classes liées.
+- [x] Interface (écran Groupes, vue par groupe, filtre par population, cours parallèles),
+      exports, migration SQLite 6, format JSON 6, démonstration, mesures.
+
+## Groupes : suite
+
+- [ ] Modifier dans l'interface les salles autorisées d'un enseignement de groupe
+      (modèle, validation et génération prêts).
+- [ ] Placer une séance alignée directement depuis la grille (aujourd'hui : écran
+      Groupes ou génération) ; glisser-déposer d'une séance alignée déjà possible.
+- [ ] Contrôle préalable de capacité des salles (heures exigées d'une salle unique ou
+      d'un type rare face à ses créneaux), pour transformer certaines limites de temps en
+      preuves rapides.
+- [ ] Réduire le surcoût des calculs par population (+10 à +30 % de temps sur les jeux
+      sans groupes) : chemins rapides dans l'amélioration.
+- [ ] Mesurer des établissements réels avec options multiples (langues, latin, options
+      sportives) et découpages croisés.
+- [ ] Co-intervention (plusieurs professeurs pour un cours) et plusieurs salles par
+      cours.
 
 ## Fait en V2.2
 
@@ -29,7 +59,7 @@
       redevient une preuve.
 - [x] Salle imposée sans position fixe (quatre combinaisons salle imposée / verrou).
 - [x] Salle attitrée des professeurs (préférence pondérée).
-- [ ] Ressources multiples par cours, regroupements, dédoublements.
+- [ ] Ressources multiples par cours (regroupements et dédoublements : faits en V2.3).
 - [ ] Mesurer la recherche exhaustive sur de grands cas réellement impossibles.
 - [ ] Préférence « même salle pour une classe » dans le score.
 
@@ -61,8 +91,8 @@
 ## Versions suivantes (hors V2.1)
 
 - [ ] Enseignements partagés entre plusieurs professeurs (co-intervention, alternance).
-- [ ] Salles (capacité, spécialisées : sciences, EPS, technologie).
-- [ ] Groupes, langues, options et cours communs à plusieurs classes (barrettes).
+- [x] Salles (capacité, spécialisées : sciences, EPS, technologie) — V2.2.
+- [x] Groupes, langues, options et cours communs à plusieurs classes (barrettes) — V2.3.
 - [ ] Objectif de service bloquant / paramétrable (heures supplémentaires).
 - [ ] Calendrier réel (dates, vacances) ; récréations.
 - [ ] Version web (servir `dist/` + `AppService::dispatch`, ou `edt-core` en WebAssembly).
