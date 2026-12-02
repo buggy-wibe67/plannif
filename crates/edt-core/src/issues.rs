@@ -168,6 +168,11 @@ pub mod codes {
     pub const SALLE_CAPACITE: &str = "SALLE_CAPACITE";
     pub const SALLE_MANQUANTE: &str = "SALLE_MANQUANTE";
     pub const SALLE_AUCUNE_COMPATIBLE: &str = "SALLE_AUCUNE_COMPATIBLE";
+    /// Contrôle préalable (V2.3.1) : demande supérieure aux créneaux libres d'un ensemble
+    /// de salles (insuffisance démontrée).
+    pub const SALLE_CAPACITE_INSUFFISANTE: &str = "SALLE_CAPACITE_INSUFFISANTE";
+    /// Contrôle préalable (V2.3.1) : salles presque saturées (risque, non bloquant).
+    pub const SALLE_CAPACITE_TENDUE: &str = "SALLE_CAPACITE_TENDUE";
     // Groupes et alignements (V2.3)
     pub const GROUPE_INVALIDE: &str = "GROUPE_INVALIDE";
     pub const EFFECTIF_INCOHERENT: &str = "EFFECTIF_INCOHERENT";

@@ -535,6 +535,35 @@ pub fn alignment_problems(project: &Project, a: &Alignment) -> Vec<String> {
             ));
         }
     }
+    // Mode avec salles : les cours d'une séance alignée ont lieu en même temps et exigent
+    // des salles distinctes. Condition nécessaire (Hall) : tout sous-ensemble de k cours
+    // doit disposer d'au moins k salles possibles différentes.
+    if project.settings.rooms.enabled && a.members.len() <= MAX_ALIGNED {
+        let sets: Vec<Vec<u32>> =
+            a.members.iter().map(|m| project.fitting_rooms(m.audience, m.subject_id).iter().map(|r| r.id).collect()).collect();
+        let n = sets.len();
+        for mask in 1u32..(1 << n) {
+            let k = mask.count_ones() as usize;
+            if k < 2 {
+                continue;
+            }
+            let mut union: Vec<u32> = (0..n).filter(|i| mask & (1 << i) != 0).flat_map(|i| sets[i].clone()).collect();
+            union.sort_unstable();
+            union.dedup();
+            if union.len() < k && !sets.iter().enumerate().any(|(i, v)| mask & (1 << i) != 0 && v.is_empty()) {
+                let who: Vec<String> = (0..n).filter(|i| mask & (1 << i) != 0).map(|i| label(&a.members[i])).collect();
+                let rooms: Vec<String> = union.iter().filter_map(|&r| project.room(r)).map(|r| r.name.clone()).collect();
+                out.push(format!(
+                    "{} cours simultanés ({}) ne disposent que de {} salle(s) possible(s) ({}) : il faut une salle distincte par cours",
+                    k,
+                    who.join(", "),
+                    union.len(),
+                    if rooms.is_empty() { "aucune".to_string() } else { rooms.join(", ") }
+                ));
+                break;
+            }
+        }
+    }
     out
 }
 

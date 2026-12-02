@@ -411,10 +411,11 @@ fn salle_saturee_impossibilite_demontree() {
         &GenerationControl::default(),
     );
     assert_ne!(r.outcome, Outcome::Complete);
-    if r.outcome != Outcome::TimeLimit {
-        assert_eq!(r.outcome, Outcome::Partial, "{}", r.message);
-        assert!(r.classes.iter().all(|c| c.status == ClassStatus::Infeasible));
-    }
+    // V2.3.1 : la pénurie est démontrée dès les contrôles préalables (3h de labo sur le
+    // cycle… pour 12h de sciences), sans lancer la recherche.
+    assert_eq!(r.outcome, Outcome::Infeasible, "{}", r.message);
+    assert!(r.classes.iter().all(|c| c.status == ClassStatus::Infeasible));
+    assert!(r.precheck.iter().any(|i| i.code == codes::SALLE_CAPACITE_INSUFFISANTE), "{:?}", r.precheck);
     if let Some(prop) = &r.proposal {
         let mut q = p.clone();
         q.lessons = prop.lessons.clone();
@@ -463,14 +464,75 @@ fn retour_arriere_sur_le_choix_de_salle() {
 
 #[test]
 fn petite_impossibilite_de_salles_demontree() {
+    // La salle A seule pour deux heures, un seul créneau : pénurie démontrée dès les
+    // contrôles préalables (V2.3.1).
     let (p, _, _) = one_slot_two_labs(false);
     let r =
         generate(&p, &GenerationRequest { class_ids: None, time_limit_ms: 20_000, ..Default::default() }, &GenerationControl::default());
+    assert_eq!(r.outcome, Outcome::Infeasible, "{} : {}", r.title, r.message);
+    assert!(r.classes.iter().all(|c| c.status == ClassStatus::Infeasible), "{:?}", r.classes);
+    let i = r.precheck.iter().find(|i| i.code == codes::SALLE_CAPACITE_INSUFFISANTE).expect("pénurie démontrée");
+    assert!(i.message.contains("Salle A") && i.message.contains("4h") && i.message.contains("2h"), "{}", i.message);
+}
+
+#[test]
+fn impossibilite_de_salles_demontree_par_la_recherche() {
+    // Les capacités suffisent sur le cycle (contrôle préalable muet, au plus un
+    // avertissement), mais pas aux bons moments : le même professeur impose deux heures
+    // différentes ; A est fermée à 9h, B (réservée à la première classe) aussi. Seule la
+    // recherche exhaustive (horaires et salles) le démontre.
+    let mut p = project(2);
+    for s in p.subjects.iter_mut() {
+        if s.short_name != "SCI" {
+            s.volumes.clear();
+        } else {
+            s.volumes.insert(Level::Sixieme, 60);
+        }
+    }
+    for d in p.settings.days.iter_mut() {
+        d.enabled = d.day == 0;
+        d.end = 10 * 60;
+        d.closed_slots.clear();
+    }
+    let at9: Vec<SlotPos> = vec![SlotPos { day: 0, start: 9 * 60 }, SlotPos { day: 0, start: 9 * 60 + 30 }];
+    let mut ra = room("A", RoomKind::Science, None);
+    ra.unavailable_even = at9.clone();
+    ra.unavailable_odd = at9.clone();
+    let mut rb = room("B", RoomKind::Science, None);
+    rb.unavailable_even = at9.clone();
+    rb.unavailable_odd = at9;
+    let a = ops::upsert_room(&mut p, ra).unwrap();
+    let b = ops::upsert_room(&mut p, rb).unwrap();
+    let sci = sid(&p, "SCI");
+    ops::set_subject_room_kinds(&mut p, sci, vec![RoomKind::Science]).unwrap();
+    let (c1, c2) = (p.classes[0].id, p.classes[1].id);
+    ops::set_allowed_rooms(&mut p, c1, sci, vec![a, b]).unwrap();
+    ops::set_allowed_rooms(&mut p, c2, sci, vec![a]).unwrap();
+    let t = ops::upsert_teacher(
+        &mut p,
+        Teacher {
+            id: 0,
+            name: "M. Sci".into(),
+            short_name: "SCI".into(),
+            subject_ids: vec![sci],
+            service_target: None,
+            unavailable_even: vec![],
+            unavailable_odd: vec![],
+            home_room: None,
+        },
+    )
+    .unwrap();
+    ops::assign_many(&mut p, t, sci, &[c1, c2]).unwrap();
+    p.settings.rooms.enabled = true;
+    let r = generate(
+        &p,
+        &GenerationRequest { class_ids: None, time_limit_ms: 20_000, mode: GenerationMode::WithTeachers, ..Default::default() },
+        &GenerationControl::default(),
+    );
+    assert!(!r.precheck.iter().any(|i| i.code == codes::SALLE_CAPACITE_INSUFFISANTE), "aucune fausse pénurie : {:?}", r.precheck);
     assert_eq!(r.outcome, Outcome::Partial, "{} : {}", r.title, r.message);
     assert!(r.classes.iter().all(|c| c.status == ClassStatus::Infeasible), "{:?}", r.classes);
     assert!(r.classes[0].explanation.contains("Impossibilité démontrée"));
-    // Une seule des deux classes a son cours dans la proposition partielle.
-    assert_eq!(r.proposal.unwrap().lessons.len(), 1);
 }
 
 #[test]

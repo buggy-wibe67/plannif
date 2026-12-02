@@ -26,6 +26,25 @@ pub struct Precheck {
     /// Professeurs dont la charge dépasse les disponibilités (détail pour l'interface).
     #[serde(default)]
     pub capacity: Vec<TeacherCapacity>,
+    /// Ensembles de salles dont la demande dépasse ou approche la capacité (V2.3.1).
+    #[serde(default)]
+    pub room_capacity: Vec<RoomCapacity>,
+}
+
+/// Demande d'un ensemble de salles comparée à ses créneaux libres sur le cycle (V2.3.1).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoomCapacity {
+    pub room_ids: Vec<u32>,
+    pub room_names: Vec<String>,
+    /// Heures restant à placer sur le cycle par les enseignements qui ne peuvent utiliser
+    /// que ces salles.
+    pub needed_minutes: Minutes,
+    /// Créneaux ouverts, disponibles et libres (cours conservés déduits) de ces salles,
+    /// sur le cycle, chaque salle comptée une fois.
+    pub available_minutes: Minutes,
+    /// Vrai : insuffisance démontrée (bloquant) ; faux : capacité tendue (avertissement).
+    pub proven: bool,
+    pub teachings: Vec<CapacityTeaching>,
 }
 
 /// Charge d'un professeur supérieure à ses disponibilités : **preuve** d'impossibilité
@@ -77,6 +96,9 @@ impl Precheck {
         for issues in self.per_teacher.values() {
             v.extend(issues.iter().cloned());
         }
+        // Un même problème rattaché à plusieurs classes n'est listé qu'une fois.
+        let mut seen = std::collections::HashSet::new();
+        v.retain(|i| seen.insert(i.key()));
         v
     }
 }
@@ -412,6 +434,148 @@ pub fn alignment_checks(project: &Project, scope: &[u32]) -> Vec<Issue> {
     out
 }
 
+/// Seuil de l'avertissement « capacité tendue » : demande ≥ 90 % des créneaux libres.
+const ROOM_TIGHT_PERCENT: u64 = 90;
+
+/// Capacité des salles (V2.3.1), mode avec salles uniquement. **Condition nécessaire**
+/// (lemme de Hall) : pour tout ensemble de salles U, les enseignements qui ne peuvent
+/// utiliser **que** des salles de U doivent tenir dans les créneaux libres de U. Chaque
+/// minute de cours occupe une minute d'une salle distincte ; une salle n'est comptée
+/// qu'une fois dans U ; un cours commun (enseignement de groupe) n'est compté qu'une fois ;
+/// les séances alignées, simultanées, n'exigent rien de moins. Une violation est donc
+/// une **preuve** d'impossibilité. Les ensembles U examinés : les salles possibles de
+/// chaque enseignement, et toutes les salles actives d'un même type. Prudence :
+/// - la demande déduit tous les cours conservés de l'enseignement, même sans salle
+///   (sous-estimation) ;
+/// - la capacité compte tous les créneaux ouverts et disponibles, pause déjeuner comprise
+///   (surestimation).
+///
+/// Le contrôle peut donc laisser passer un cas impossible, jamais refuser un cas soluble.
+/// Une demande d'au moins 90 % de la capacité donne un simple avertissement.
+pub fn room_capacity_checks(project: &Project, scope: &[u32]) -> (Vec<Issue>, Vec<RoomCapacity>) {
+    let s = &project.settings;
+    if !s.rooms.enabled {
+        return (vec![], vec![]);
+    }
+    let step = s.grid_step.max(1);
+    let fixed = fixed_lessons(project, scope);
+    // Créneaux libres de chaque salle active sur le cycle.
+    let free_of = |r: &Room| -> Minutes {
+        let mut total = 0;
+        for w in Week::ALL {
+            for d in s.enabled_days() {
+                let mut t = d.start;
+                while t + step <= d.end {
+                    let busy = fixed
+                        .iter()
+                        .any(|l| l.room_id == Some(r.id) && l.day == d.day && l.weeks.includes(w) && l.start <= t && t < l.end());
+                    if d.slot_open(t, step) && r.is_available(w, d.day, t) && !busy {
+                        total += step;
+                    }
+                    t += step;
+                }
+            }
+        }
+        total
+    };
+    let free: std::collections::BTreeMap<u32, Minutes> = project.rooms.iter().filter(|r| r.active).map(|r| (r.id, free_of(r))).collect();
+    // Demande restante de chaque enseignement du périmètre et ses salles possibles.
+    struct Need {
+        t: TeachingRef,
+        rooms: Vec<u32>,
+        minutes: Minutes,
+    }
+    let needs: Vec<Need> = project
+        .teachings_of_classes(scope)
+        .into_iter()
+        .filter_map(|t| {
+            let expected = 2 * project.teaching_weekly(t.audience, t.subject_id);
+            let kept: Minutes = fixed.iter().filter(|l| l.teaching() == t).map(|l| l.duration * l.weeks.multiplicity()).sum();
+            let minutes = expected.saturating_sub(kept);
+            let mut rooms: Vec<u32> = project.fitting_rooms(t.audience, t.subject_id).iter().map(|r| r.id).collect();
+            rooms.sort_unstable();
+            (minutes > 0 && !rooms.is_empty()).then_some(Need { t, rooms, minutes })
+        })
+        .collect();
+    // Ensembles de salles examinés.
+    let mut sets: Vec<Vec<u32>> = needs.iter().map(|n| n.rooms.clone()).collect();
+    for kind in RoomKind::ALL {
+        let v: Vec<u32> = project.rooms.iter().filter(|r| r.active && r.kind == kind).map(|r| r.id).collect();
+        if !v.is_empty() {
+            sets.push(v);
+        }
+    }
+    sets.sort();
+    sets.dedup();
+    let mut issues = vec![];
+    let mut details = vec![];
+    for u in sets {
+        let concerned: Vec<&Need> = needs.iter().filter(|n| n.rooms.iter().all(|r| u.contains(r))).collect();
+        if concerned.is_empty() {
+            continue;
+        }
+        let needed: Minutes = concerned.iter().map(|n| n.minutes).sum();
+        let available: Minutes = u.iter().map(|r| free.get(r).copied().unwrap_or(0)).sum();
+        let proven = needed > available;
+        let tight = !proven && needed as u64 * 100 >= available as u64 * ROOM_TIGHT_PERCENT;
+        if !proven && !tight {
+            continue;
+        }
+        let names: Vec<String> = u.iter().filter_map(|&r| project.room(r)).map(|r| r.name.clone()).collect();
+        let teachings: Vec<CapacityTeaching> = concerned
+            .iter()
+            .map(|n| CapacityTeaching {
+                class_id: project.audience_main_class(n.t.audience).unwrap_or(0),
+                class_name: project.audience_name(n.t.audience),
+                subject_id: n.t.subject_id,
+                subject_name: project.subject(n.t.subject_id).map(|x| x.name.clone()).unwrap_or_default(),
+                minutes: n.minutes,
+            })
+            .collect();
+        let list: Vec<String> =
+            teachings.iter().map(|x| format!("{} {} ({})", x.subject_name, x.class_name, fmt_duration(x.minutes))).collect();
+        let classes: Vec<u32> = concerned.iter().flat_map(|n| project.audience_classes(n.t.audience)).collect();
+        let what = if names.len() == 1 { format!("Salle {}", names[0]) } else { format!("Salles {}", names.join(", ")) };
+        let mut issue = if proven {
+            Issue::error(
+                codes::SALLE_CAPACITE_INSUFFISANTE,
+                format!(
+                    "{what} : {} à placer sur le cycle par les enseignements qui ne peuvent utiliser que ces salles, pour {} de créneaux ouverts, disponibles et libres. Insuffisance démontrée : ajoutez une salle compatible, élargissez les types ou salles autorisés, ou réduisez les volumes. Enseignements : {}.",
+                    fmt_duration(needed),
+                    fmt_duration(available),
+                    list.join(", ")
+                ),
+            )
+        } else {
+            Issue::new(
+                codes::SALLE_CAPACITE_TENDUE,
+                Severity::Warning,
+                format!(
+                    "{what} : {} à placer sur le cycle pour {} de créneaux libres ({} %). Ce n'est pas une impossibilité, mais la recherche peut être longue. Enseignements : {}.",
+                    fmt_duration(needed),
+                    fmt_duration(available),
+                    needed as u64 * 100 / (available.max(1) as u64),
+                    list.join(", ")
+                ),
+            )
+        }
+        .classes(classes);
+        for &r in &u {
+            issue = issue.room(r);
+        }
+        issues.push(issue);
+        details.push(RoomCapacity {
+            room_ids: u.clone(),
+            room_names: names,
+            needed_minutes: needed,
+            available_minutes: available,
+            proven,
+            teachings,
+        });
+    }
+    (issues, details)
+}
+
 /// Contrôles préalables complets pour les classes visées (mode « classes seules »).
 pub fn precheck(project: &Project, class_ids: &[u32]) -> Precheck {
     precheck_mode(project, class_ids, GenerationMode::ClassesOnly)
@@ -429,6 +593,7 @@ pub fn is_teacher_code(code: &str) -> bool {
 pub fn precheck_mode(project: &Project, class_ids: &[u32], mode: GenerationMode) -> Precheck {
     let mut global = global_checks(project);
     let mut per_class = BTreeMap::new();
+    let mut room_capacity = vec![];
     if global.iter().all(|i| i.severity != Severity::Error) {
         for c in project.classes.iter().filter(|c| class_ids.contains(&c.id)) {
             per_class.insert(c.id, class_checks(project, c));
@@ -438,6 +603,19 @@ pub fn precheck_mode(project: &Project, class_ids: &[u32], mode: GenerationMode)
         for i in alignment_checks(project, class_ids) {
             let first = i.class_ids.iter().copied().find(|c| class_ids.contains(c)).unwrap_or(i.class_ids[0]);
             per_class.entry(first).or_insert_with(Vec::new).push(i);
+        }
+        // Capacité des salles : une insuffisance démontrée bloque chaque classe concernée
+        // (listée une seule fois) ; une capacité tendue n'est qu'un avertissement.
+        let (room_issues, rc) = room_capacity_checks(project, class_ids);
+        room_capacity = rc;
+        for i in room_issues {
+            if i.severity == Severity::Error {
+                for &c in i.class_ids.iter().filter(|c| class_ids.contains(c)) {
+                    per_class.entry(c).or_insert_with(Vec::new).push(i.clone());
+                }
+            } else {
+                global.push(i);
+            }
         }
         global.extend(locked_cross_checks(project, class_ids, mode));
         if mode == GenerationMode::WithTeachers {
@@ -452,10 +630,10 @@ pub fn precheck_mode(project: &Project, class_ids: &[u32], mode: GenerationMode)
                     },
                 }
             }
-            return Precheck { global, per_class, per_teacher, capacity };
+            return Precheck { global, per_class, per_teacher, capacity, room_capacity };
         }
     }
-    Precheck { global, per_class, per_teacher: BTreeMap::new(), capacity: vec![] }
+    Precheck { global, per_class, per_teacher: BTreeMap::new(), capacity: vec![], room_capacity }
 }
 
 /// Cours conservés par une génération des classes `scope` : cours des autres classes,
